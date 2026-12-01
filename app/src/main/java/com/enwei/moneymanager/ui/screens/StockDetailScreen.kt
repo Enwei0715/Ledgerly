@@ -95,7 +95,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
     // 第一次打開這頁：介紹分頁、K 線與價格提醒
     com.enwei.moneymanager.ui.components.PageTour("stock", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step("sd.tabs", "三個分頁", "「走勢」為 K 線與技術指標；「分析」為評分、營收、趨勢推估與持股紀律；「資訊」為除權息、新聞與公司簡介。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "K 線操作", "兩指撥開或捏合縮放、左右拖曳；兩指按住不動可量測兩點價差；點選 K 棒顯示當日開高低收，漲停、跌停的 K 棒加框標示；上方可切換 60 分、日、週、月 K 與顯示區間。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "K 線操作", "兩指撥開或捏合縮放、左右拖曳；兩指按住不動可量測兩點價差；點選 K 棒顯示當日開高低收；現價到漲停、跌停時加框；上方可切換 60 分、日、週、月 K 與顯示區間。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "均線與指標", "下方可加入或移除均線、布林通道，並切換成交量、RSI、MACD 或 KD 指標。"),
         com.enwei.moneymanager.ui.components.Coach.Step("sd.alert", "價格提醒", "設定目標價與停損價；台股交易時段約每 15 分鐘檢查一次，到價時發出通知。"),
     ))
@@ -293,7 +293,10 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                 fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Row {
-                            Text("%.2f".format(last), fontSize = AppText.display, color = color, fontWeight = FontWeight.SemiBold)
+                            // 台股現價到漲停或跌停：價格加框
+                            val lim = if (market == Market.TW && c.size >= 2) twLimit(prev, last) else 0
+                            Text("%.2f".format(last), fontSize = AppText.display, color = color, fontWeight = FontWeight.SemiBold,
+                                modifier = if (lim != 0) Modifier.border(1.5.dp, color, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp) else Modifier)
                             Text("  ${if (chg >= 0) "▲" else "▼"} ${"%.2f".format(kotlin.math.abs(chg))}（${"%+.2f".format(chg / prev * 100)}%）",
                                 fontSize = AppText.body, color = color, modifier = Modifier.padding(top = 10.dp))
                         }
@@ -449,10 +452,6 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(dateLabel, fontSize = AppText.caption, maxLines = 1, modifier = Modifier.weight(1f),
                                             color = if (shown == picked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                                        // 漲停／跌停：加框標示
-                                        val lim = if (daily && market == Market.TW && sel > 0) twLimit(kb.close[sel - 1], kb.close[sel]) else 0
-                                        if (lim != 0) Text(if (lim > 0) "漲停" else "跌停", fontSize = AppText.caption, color = upC, fontWeight = FontWeight.Medium, maxLines = 1,
-                                            modifier = Modifier.padding(end = 6.dp).border(1.dp, upC, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
                                         chg?.let { Text("%+.2f%%".format(it), fontSize = AppText.caption, color = upC, fontWeight = FontWeight.Medium) }
                                         kb.volume.getOrNull(sel)?.let {
                                             Text("　量 ${"%,.0f".format(it / 1000)} 張", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -488,7 +487,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                 (if (showSignals) stt?.lines.orEmpty().map { (nm, v) ->
                                     Triple(v, when (nm) { "移動停損" -> Color(0xFFFF7043); "停損" -> Color(0xFF2E7D32); else -> Color(0xFFD81B60) }, nm)
                                 } else emptyList())
-                            CandleChart(kb, from, n, showBB, mas.sorted(), limits = daily && market == Market.TW, signals = visibleSignals, labeledLevels = if (showLevels) chartLevels else chartLevels.filter { it.third.contains("均價") },
+                            CandleChart(kb, from, n, showBB, mas.sorted(), signals = visibleSignals, labeledLevels = if (showLevels) chartLevels else chartLevels.filter { it.third.contains("均價") },
                                 onZoom = { z -> count = (count / z).coerceIn(10f, usable.toFloat()); back = back.coerceIn(0f, (usable - count).coerceAtLeast(0f)) },
                                 onPan = { bars -> back = (back + bars).coerceIn(0f, (usable - count).coerceAtLeast(0f)) },
                                 selected = sel,
@@ -833,8 +832,6 @@ private fun CandleChart(
     signals: List<com.enwei.moneymanager.core.TradeSignals.Signal> = emptyList(),
     /** 價位線（價格、顏色、名稱）：在圖右邊標名稱與價格 */
     labeledLevels: List<Triple<Double, Color, String>> = emptyList(),
-    /** 台股日 K：漲停、跌停的 K 棒加框 */
-    limits: Boolean = false,
 ) {
     val bb = remember(System.identityHashCode(b)) { Technicals.bollinger(b.close) }
     // 月線、季線（畫交叉標記用）
@@ -936,15 +933,6 @@ private fun CandleChart(
             val minBody = 2.5.dp.toPx()
             val bh = maxOf(minBody, bot - top)
             drawRect(col, Offset(i * cw + cw * 0.15f, (top + bot) / 2 - bh / 2), Size(cw * 0.7f, bh))
-            if (limits && j > 0) {
-                val lim = twLimit(b.close[j - 1], c)
-                if (lim != 0) {
-                    val pad = 3.dp.toPx()
-                    val yt = minOf(y(b.high[j]), (top + bot) / 2 - bh / 2) - pad
-                    val yb = maxOf(y(b.low[j]), (top + bot) / 2 + bh / 2) + pad
-                    drawRect(if (lim > 0) up else down, Offset(i * cw + cw * 0.02f, yt), Size(cw * 0.96f, yb - yt), style = Stroke(1.5.dp.toPx()))
-                }
-            }
             val v = b.volume.getOrNull(j) ?: 0.0
             val vh = ((v / maxVol) * (size.height - volTop)).toFloat()
             drawRect(col.copy(alpha = 0.5f), Offset(i * cw + cw * 0.15f, size.height - vh), Size(cw * 0.7f, vh))
