@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
-import com.enwei.moneymanager.data.stockScore
+import com.enwei.moneymanager.data.scoreCached
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,7 +95,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
     // 第一次打開這頁：介紹分頁、K 線與價格提醒
     com.enwei.moneymanager.ui.components.PageTour("stock", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step("sd.tabs", "三個分頁", "「走勢」為 K 線與技術指標；「分析」為評分、營收、趨勢推估與持股紀律；「資訊」為除權息、新聞與公司簡介。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "K 線操作", "兩指撥開或捏合縮放、左右拖曳；兩指按住不動可量測兩點價差；點選 K 棒顯示當日開高低收；上方可切換 60 分、日、週、月 K 與顯示區間。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "K 線操作", "兩指撥開或捏合縮放、左右拖曳；兩指按住不動可量測兩點價差；點選 K 棒顯示當日開高低收，漲停、跌停的 K 棒加框標示；上方可切換 60 分、日、週、月 K 與顯示區間。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "均線與指標", "下方可加入或移除均線、布林通道，並切換成交量、RSI、MACD 或 KD 指標。"),
         com.enwei.moneymanager.ui.components.Coach.Step("sd.alert", "價格提醒", "設定目標價與停損價；台股交易時段約每 15 分鐘檢查一次，到價時發出通知。"),
     ))
@@ -139,12 +140,25 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
     // 即時價的資料時間：之後抓到比它舊的（例如證交所暫時失敗改用延遲的 Yahoo）就不採用，數字不會跳回去
     var liveSrcAt by remember { mutableStateOf(0L) }
     var liveAt by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(symbol) {
+    // 讀不到價格時的原因：沒網路、來源沒回應，或代號不存在；沒網路時每 5 秒檢查一次，連上就自動重讀
+    var reload by remember { mutableStateOf(0) }
+    var failWhy by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(symbol, reload) {
+        loading = true; failWhy = null
         // K 線與即時價同時抓，一打開就是即時價（Yahoo 的日 K 可能延遲）
         val liveJob = async { runCatching { com.enwei.moneymanager.net.QuoteService.live(market, symbol) }.getOrNull() }
         val b0 = InvestData.bars(symbol, "5y", tw = market == Market.TW)
         val l0 = liveJob.await()
-        bars = if (b0 != null && l0 != null) b0.withLive(l0) else b0
+        bars = if (b0 != null && l0 != null) b0.withLive(l0) else b0 ?: bars
+        if (b0 == null) {
+            val net = com.enwei.moneymanager.work.AiHealth.networkProblem(MoneyApp.instance, background = false)
+            failWhy = when {
+                net != null -> "沒有網路連線，無法讀取價格；連上網路後會自動重新讀取"
+                market == Market.TW && com.enwei.moneymanager.net.TwData.cached().isNotEmpty() && com.enwei.moneymanager.net.TwData.nameOf(symbol) == null ->
+                    "查無這個代號的價格資料，請確認代號是否正確"
+                else -> "報價來源暫時沒有回應，讀不到價格資料"
+            }
+        }
         if (l0 != null) {
             liveSrcAt = l0.at; liveAt = System.currentTimeMillis()
             // 存起來：返回觀察清單、持股時也是這個即時價
@@ -248,7 +262,20 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                 }
             }
             val b = bars
-            if (!loading && b == null) Text("無法取得這檔股票的價格資料（代號可能不正確）", color = MaterialTheme.colorScheme.error)
+            if (!loading && b == null) {
+                val why = failWhy ?: "讀不到價格資料"
+                LaunchedEffect(why) {
+                    // 沒網路：等連上後自動重讀
+                    if (why.startsWith("沒有網路")) {
+                        while (com.enwei.moneymanager.work.AiHealth.networkProblem(MoneyApp.instance, background = false) != null) kotlinx.coroutines.delay(5_000)
+                        reload++
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(why, color = MaterialTheme.colorScheme.error, fontSize = AppText.secondary, modifier = Modifier.weight(1f))
+                    if (!why.startsWith("沒有網路")) TextButton(onClick = { reload++ }) { Text("重試") }
+                }
+            }
             if (b != null && b.close.isNotEmpty()) {
                 val c = b.close
                 val last = c.last()
@@ -422,6 +449,10 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(dateLabel, fontSize = AppText.caption, maxLines = 1, modifier = Modifier.weight(1f),
                                             color = if (shown == picked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        // 漲停／跌停：加框標示
+                                        val lim = if (daily && market == Market.TW && sel > 0) twLimit(kb.close[sel - 1], kb.close[sel]) else 0
+                                        if (lim != 0) Text(if (lim > 0) "漲停" else "跌停", fontSize = AppText.caption, color = upC, fontWeight = FontWeight.Medium, maxLines = 1,
+                                            modifier = Modifier.padding(end = 6.dp).border(1.dp, upC, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
                                         chg?.let { Text("%+.2f%%".format(it), fontSize = AppText.caption, color = upC, fontWeight = FontWeight.Medium) }
                                         kb.volume.getOrNull(sel)?.let {
                                             Text("　量 ${"%,.0f".format(it / 1000)} 張", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -457,7 +488,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                 (if (showSignals) stt?.lines.orEmpty().map { (nm, v) ->
                                     Triple(v, when (nm) { "移動停損" -> Color(0xFFFF7043); "停損" -> Color(0xFF2E7D32); else -> Color(0xFFD81B60) }, nm)
                                 } else emptyList())
-                            CandleChart(kb, from, n, showBB, mas.sorted(), signals = visibleSignals, labeledLevels = if (showLevels) chartLevels else chartLevels.filter { it.third.contains("均價") },
+                            CandleChart(kb, from, n, showBB, mas.sorted(), limits = daily && market == Market.TW, signals = visibleSignals, labeledLevels = if (showLevels) chartLevels else chartLevels.filter { it.third.contains("均價") },
                                 onZoom = { z -> count = (count / z).coerceIn(10f, usable.toFloat()); back = back.coerceIn(0f, (usable - count).coerceAtLeast(0f)) },
                                 onPan = { bars -> back = (back + bars).coerceIn(0f, (usable - count).coerceAtLeast(0f)) },
                                 selected = sel,
@@ -802,6 +833,8 @@ private fun CandleChart(
     signals: List<com.enwei.moneymanager.core.TradeSignals.Signal> = emptyList(),
     /** 價位線（價格、顏色、名稱）：在圖右邊標名稱與價格 */
     labeledLevels: List<Triple<Double, Color, String>> = emptyList(),
+    /** 台股日 K：漲停、跌停的 K 棒加框 */
+    limits: Boolean = false,
 ) {
     val bb = remember(System.identityHashCode(b)) { Technicals.bollinger(b.close) }
     // 月線、季線（畫交叉標記用）
@@ -894,11 +927,24 @@ private fun CandleChart(
         for (i in 0 until n) {
             val j = from + i
             val o = b.open[j]; val c = b.close[j]
-            val col = if (c >= o) up else down
+            // 開收同價（十字線、一字漲跌停）：依和前一天比漲或跌上色
+            val col = if (c > o) up else if (c < o) down else if (j > 0 && c < b.close[j - 1]) down else up
             val cx = i * cw + cw / 2
             drawLine(col, Offset(cx, y(b.high[j])), Offset(cx, y(b.low[j])), 1.2f)
             val top = y(maxOf(o, c)); val bot = y(minOf(o, c))
-            drawRect(col, Offset(i * cw + cw * 0.15f, top), Size(cw * 0.7f, maxOf(1f, bot - top)))
+            // 實體至少 2.5dp 高：一字漲停（開高低收同價）不會只剩一條看不見的細線
+            val minBody = 2.5.dp.toPx()
+            val bh = maxOf(minBody, bot - top)
+            drawRect(col, Offset(i * cw + cw * 0.15f, (top + bot) / 2 - bh / 2), Size(cw * 0.7f, bh))
+            if (limits && j > 0) {
+                val lim = twLimit(b.close[j - 1], c)
+                if (lim != 0) {
+                    val pad = 3.dp.toPx()
+                    val yt = minOf(y(b.high[j]), (top + bot) / 2 - bh / 2) - pad
+                    val yb = maxOf(y(b.low[j]), (top + bot) / 2 + bh / 2) + pad
+                    drawRect(if (lim > 0) up else down, Offset(i * cw + cw * 0.02f, yt), Size(cw * 0.96f, yb - yt), style = Stroke(1.5.dp.toPx()))
+                }
+            }
             val v = b.volume.getOrNull(j) ?: 0.0
             val vh = ((v / maxVol) * (size.height - volTop)).toFloat()
             drawRect(col.copy(alpha = 0.5f), Offset(i * cw + cw * 0.15f, size.height - vh), Size(cw * 0.7f, vh))
@@ -1261,17 +1307,40 @@ internal fun PriceLadder(points: List<Triple<String, Double, Color>>) {
 
 
 /** 月營收：近 13 個月營收長條（億元），顏色依年增率；附最新一個月的年增、月增。 */
-/** 評分：與每日報告選股同一套的五大面向分數與總分。 */
+/** 台股升降單位（依價位） */
+private fun twTick(p: Double) = when { p < 10 -> 0.01; p < 50 -> 0.05; p < 100 -> 0.1; p < 500 -> 0.5; p < 1000 -> 1.0; else -> 5.0 }
+
+/**
+ * 漲停（1）、跌停（-1）或都不是（0）：漲停價＝前一日收盤 ×1.1 依升降單位無條件捨去，跌停價＝×0.9 無條件進位；
+ * 收盤在漲停價（跌停價）半個升降單位內就算。
+ */
+internal fun twLimit(prev: Double, close: Double): Int {
+    if (prev <= 0 || close <= 0) return 0
+    val upRaw = prev * 1.1
+    val tu = twTick(upRaw)
+    val upP = kotlin.math.floor(upRaw / tu + 1e-9) * tu
+    val dnRaw = prev * 0.9
+    val td = twTick(dnRaw)
+    val dnP = kotlin.math.ceil(dnRaw / td - 1e-9) * td
+    return when {
+        close >= upP - tu * 0.5 -> 1
+        close <= dnP + td * 0.5 -> -1
+        else -> 0
+    }
+}
+
+/** 評分：與每日報告選股同一套的五大面向分數與總分。先顯示記下的，過期才重算（一個交易日算一次）。 */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ScoreCard(symbol: String, name: String) {
-    // null＝計算中；讀不到資料時整張卡不顯示
-    val res by produceState<Result<com.enwei.moneymanager.data.StockEngine.Candidate?>?>(null, symbol) {
-        value = runCatching { com.enwei.moneymanager.MoneyApp.repo.stockScore(symbol, name) }
+    val cache by com.enwei.moneymanager.data.ScoreStore.all.collectAsStateWithLifecycle()
+    var busy by remember(symbol) { mutableStateOf(!com.enwei.moneymanager.data.ScoreStore.fresh(symbol)) }
+    LaunchedEffect(symbol) {
+        if (busy) { runCatching { com.enwei.moneymanager.MoneyApp.repo.scoreCached(symbol, name) }; busy = false }
     }
-    val r = res
-    if (r != null && r.getOrNull() == null) return
-    val c = r?.getOrNull()
+    val c = cache[symbol]
+    // 算不出來（資料不足、讀不到）又沒有記下的：整張卡不顯示
+    if (c == null && !busy) return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun tone(v: Int) = if (v >= 65) StockUp else if (v <= 35) StockDown else null
     com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth()) {
@@ -1279,24 +1348,27 @@ private fun ScoreCard(symbol: String, name: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("評分", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
-                if (c == null) Text("計算中…", fontSize = AppText.caption, color = muted)
-                else Text("${c.score} 分", fontSize = AppText.section, fontWeight = FontWeight.SemiBold,
-                    color = if (c.score >= 65) StockUp else if (c.score <= 40) StockDown else MaterialTheme.colorScheme.onSurface)
+                if (c != null) {
+                    Text("${c.score} 分", fontSize = AppText.section, fontWeight = FontWeight.SemiBold,
+                        color = if (c.score >= 65) StockUp else if (c.score <= 40) StockDown else MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.width(8.dp))
+                    val d = java.time.LocalDate.ofEpochDay(c.dataDay)
+                    Text(if (busy) "更新中…" else "${d.monthValue}/${d.dayOfMonth} 收盤", fontSize = AppText.caption, color = muted, maxLines = 1)
+                } else Text("計算中…", fontSize = AppText.caption, color = muted)
                 Spacer(Modifier.weight(1f))
                 com.enwei.moneymanager.ui.components.HelpIcon("分數怎麼算", com.enwei.moneymanager.ui.components.HelpText.SCORES)
             }
-            if (c != null) {
+            if (c != null && c.parts.size == 5) {
                 Row(Modifier.fillMaxWidth()) {
-                    listOf("趨勢" to c.sTrend, "籌碼" to c.sChip, "基本" to c.sFund, "消息" to c.sNews, "穩定" to c.sRisk).forEach { (l, v) ->
+                    listOf("趨勢", "籌碼", "基本", "消息", "穩定").zip(c.parts).forEach { (l, v) ->
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("$v", fontSize = AppText.body, fontWeight = FontWeight.SemiBold, color = tone(v) ?: MaterialTheme.colorScheme.onSurface)
                             Text(l, fontSize = AppText.label, color = muted, maxLines = 1)
                         }
                     }
                 }
-                val tags = c.tags()
-                if (tags.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    tags.forEach { t ->
+                if (c.tags.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    c.tags.forEach { t ->
                         val neg = t.contains("弱於") || t.contains("跌破") || t.contains("連賣") || t.contains("年減") || Regex("[-−]\\d").containsMatchIn(t)
                         androidx.compose.material3.Surface(color = (if (neg) StockDown else StockUp).copy(alpha = 0.10f), shape = RoundedCornerShape(4.dp)) {
                             Text(t, fontSize = AppText.label, color = if (neg) StockDown else StockUp, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))

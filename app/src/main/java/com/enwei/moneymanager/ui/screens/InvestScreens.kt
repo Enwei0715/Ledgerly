@@ -48,6 +48,7 @@ import com.enwei.moneymanager.ui.components.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.enwei.moneymanager.data.prefetchScores
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,6 +149,11 @@ fun StockContent(nav: NavController, refreshTick: Int = 0, onMessage: (String) -
     var view by com.enwei.moneymanager.ui.components.rememberTab("stock.view", 0)
     val closedFold = com.enwei.moneymanager.ui.components.rememberFold("invest.closed", false)
     val heldSyms = open.map { it.symbol.uppercase() }.toSet()
+    // 觀察清單與持股的評分：先顯示記下的，背景補算過期的（一個交易日算一次）
+    val scores by com.enwei.moneymanager.data.ScoreStore.all.collectAsStateWithLifecycle()
+    LaunchedEffect(settings.watchlist, heldSyms) {
+        com.enwei.moneymanager.MoneyApp.instance.appScope.launch { runCatching { repo.prefetchScores(settings.watchlist + heldSyms) } }
+    }
     // 報價時間：不是今天的要寫日期，才不會把上週五的價格當成現在的價格；收盤後不寫「每 30 秒更新」
     val quoteTime = if (settings.lastQuoteUpdate > 0) {
         val at = java.time.Instant.ofEpochMilli(settings.lastQuoteUpdate).atZone(java.time.ZoneId.systemDefault())
@@ -278,7 +284,13 @@ fun StockContent(nav: NavController, refreshTick: Int = 0, onMessage: (String) -
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(nm.ifBlank { sym }, fontSize = AppText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(sym + if (held) " · 已持有" else "", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(sym + if (held) " · 已持有" else "", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                scores[sym.uppercase()]?.let { sc ->
+                                    Text(" · ${sc.score} 分", fontSize = AppText.caption, maxLines = 1,
+                                        color = if (sc.score >= 65) StockUp else if (sc.score <= 40) StockDown else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             // 盤中超過 5 分鐘沒更新的報價先以灰字顯示，更新後才是正常顏色，不會把舊價當成現價

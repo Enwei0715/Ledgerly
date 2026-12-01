@@ -3628,3 +3628,10 @@ AI 暫時無法完成檢討，請稍後再試	AI couldn't finish the review. Try
 評分	Score
 計算中…	Calculating…
 「走勢」為 K 線與技術指標；「分析」為評分、營收、趨勢推估與持股紀律；「資訊」為除權息、新聞與公司簡介。	"Chart" has candles and indicators; "Analysis" has the score, revenue, trend projections and holding rules; "Info" has dividends, news and the company profile.
+漲停	Limit up
+跌停	Limit down
+沒有網路連線，無法讀取價格；連上網路後會自動重新讀取	No internet connection, so prices can't be loaded. They will reload automatically once you're back online.
+查無這個代號的價格資料，請確認代號是否正確	No price data for this symbol. Please check that the symbol is correct.
+報價來源暫時沒有回應，讀不到價格資料	The quote source is not responding right now, so prices can't be loaded.
+讀不到價格資料	Prices could not be loaded
+兩指撥開或捏合縮放、左右拖曳；兩指按住不動可量測兩點價差；點選 K 棒顯示當日開高低收，漲停、跌停的 K 棒加框標示；上方可切換 60 分、日、週、月 K 與顯示區間。	Pinch to zoom and drag sideways; hold two fingers still to measure the price change between two points; tap a candle for its OHLC (limit-up and limit-down candles are boxed); switch 60-min, daily, weekly or monthly bars and the range above.

@@ -13,6 +13,8 @@ import com.enwei.moneymanager.MoneyApp
 import com.enwei.moneymanager.core.Market
 import com.enwei.moneymanager.core.TaiwanHolidays
 import com.enwei.moneymanager.data.advisorSnapshot
+import com.enwei.moneymanager.data.prefetchScores
+import com.enwei.moneymanager.data.scoreTargets
 import com.enwei.moneymanager.data.saveGuardPeaks
 import com.enwei.moneymanager.data.quoteKey
 import com.enwei.moneymanager.net.QuoteService
@@ -32,6 +34,8 @@ class StockAlertWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val s = repo.settings.value
         val now = java.time.ZonedDateTime.now(ZoneId.of("Asia/Taipei"))
         val t = now.toLocalTime()
+        // 觀察清單與持股的評分：每個交易日收盤後算一次存起來（已是最新的略過，不會每 15 分鐘重算）
+        if (s.featureStocks) runCatching { repo.prefetchScores(repo.scoreTargets()) }
         if (!TaiwanHolidays.isBusinessDay(now.toLocalDate()) || t.isBefore(LocalTime.of(9, 0)) || t.isAfter(LocalTime.of(13, 40))) return Result.success()
         if (!s.stockAlertsOn && s.priceAlerts.isEmpty()) return Result.success()
         runCatching { check(applicationContext) }

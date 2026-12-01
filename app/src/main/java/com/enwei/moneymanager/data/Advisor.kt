@@ -148,6 +148,78 @@ private object MarketTables {
     }
 }
 
+/** 記下的評分：[dataDay] 是用到哪一天收盤的資料；[parts] 依序為趨勢、籌碼、基本、消息、穩定。 */
+@kotlinx.serialization.Serializable
+data class ScoreSnap(val dataDay: Long, val at: Long, val score: Int, val parts: List<Int>, val tags: List<String>)
+
+/**
+ * 評分快取：存在手機裡，一個交易日算一次（收盤 13:35 後換成當天的資料，盤中與假日沿用上一個交易日收盤算的）。
+ * 觀察清單、持股在背景先算好，打開個股頁直接顯示。
+ */
+object ScoreStore {
+    private val prefs by lazy { com.enwei.moneymanager.MoneyApp.instance.getSharedPreferences("stock_scores", android.content.Context.MODE_PRIVATE) }
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val _all = kotlinx.coroutines.flow.MutableStateFlow<Map<String, ScoreSnap>>(emptyMap())
+    @Volatile private var loaded = false
+    val all: kotlinx.coroutines.flow.StateFlow<Map<String, ScoreSnap>> get() { ensure(); return _all }
+
+    private fun ensure() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            _all.value = prefs.all.mapNotNull { (k, v) -> runCatching { k to json.decodeFromString(ScoreSnap.serializer(), v as String) }.getOrNull() }.toMap()
+            loaded = true
+        }
+    }
+
+    /** 最近一個收盤資料已經完整的交易日 */
+    fun dataDay(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Taipei"))): Long {
+        var d = now.toLocalDate()
+        if (!(com.enwei.moneymanager.core.TaiwanHolidays.isBusinessDay(d) && now.toLocalTime() >= java.time.LocalTime.of(13, 35))) {
+            d = d.minusDays(1)
+            repeat(30) { if (!com.enwei.moneymanager.core.TaiwanHolidays.isBusinessDay(d)) d = d.minusDays(1) }
+        }
+        return d.toEpochDay()
+    }
+
+    fun get(code: String): ScoreSnap? { ensure(); return _all.value[code] }
+    fun fresh(code: String): Boolean = get(code)?.dataDay == dataDay()
+
+    fun put(code: String, c: StockEngine.Candidate) {
+        ensure()
+        val snap = ScoreSnap(dataDay(), System.currentTimeMillis(), c.score, listOf(c.sTrend, c.sChip, c.sFund, c.sNews, c.sRisk), c.tags())
+        runCatching { prefs.edit().putString(code, json.encodeToString(ScoreSnap.serializer(), snap)).apply() }
+        _all.value = _all.value + (code to snap)
+    }
+}
+
+/** 讀評分：今天算過就直接用；沒有或過期才重算（讀不到資料時沿用上一次的）。 */
+suspend fun Repository.scoreCached(code: String, name: String, force: Boolean = false): ScoreSnap? {
+    if (!force && ScoreStore.fresh(code)) return ScoreStore.get(code)
+    stockScore(code, name)?.let { ScoreStore.put(code, it) }
+    return ScoreStore.get(code)
+}
+
+private val prefetchLock = kotlinx.coroutines.sync.Mutex()
+
+/** 先把觀察清單與持股的台股評分算好（已是最新的略過）。 */
+suspend fun Repository.prefetchScores(codes: Collection<String>) {
+    if (!settings.value.featureStocks) return
+    val todo = codes.map { it.uppercase() }.distinct().filter { it.matches(Regex("[0-9]{4,6}[A-Z]?")) && !ScoreStore.fresh(it) }
+    if (todo.isEmpty() || prefetchLock.isLocked) return
+    prefetchLock.withLock {
+        for (c in todo) {
+            if (ScoreStore.fresh(c)) continue
+            runCatching { stockScore(c, com.enwei.moneymanager.net.TwData.nameOf(c).orEmpty()) }.getOrNull()?.let { ScoreStore.put(c, it) }
+        }
+    }
+}
+
+/** 觀察清單＋持股的台股代號 */
+suspend fun Repository.scoreTargets(): List<String> =
+    (settings.value.watchlist + holdingsByBroker.first().values.flatten().filter { it.market == Market.TW && it.shares > 0.0001 }.map { it.symbol })
+        .map { it.uppercase() }.distinct()
+
 /** 單一台股的評分（與每日報告選股同一套：趨勢、籌碼、基本面、消息、風險）。 */
 suspend fun Repository.stockScore(code: String, name: String): StockEngine.Candidate? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
     if (!code.matches(Regex("[0-9]{4,6}[A-Z]?"))) return@withContext null
@@ -604,6 +676,8 @@ suspend fun Repository.buildDailyReport(ds: NewsDataset, onStep: (String) -> Uni
     val candidates = (enriched.filter { c -> (perInd.merge(c.industry, 1) { a, b -> a + b } ?: 1) <= 3 }.take(25) + enriched.filter { it.holding })
         .distinctBy { it.code }
     val candBy = candidates.associateBy { it.code }
+    // 報告細算過的（含營收歷史與 EPS）存進評分快取，個股頁直接用
+    enriched.forEach { runCatching { ScoreStore.put(it.code, it) } }
     // ⑤ 過去推薦的實際表現（近 30 天，用今天收盤算）
     val past = (listOfNotNull(st.report) + st.history).filter { it.day >= LocalDate.now().toEpochDay() - 30 && it.day < LocalDate.now().toEpochDay() }
     val track = run {
