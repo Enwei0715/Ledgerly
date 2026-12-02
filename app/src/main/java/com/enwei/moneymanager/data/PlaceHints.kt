@@ -482,6 +482,71 @@ object PlaceHints {
         return Guess(best.key, cat, true, sure = sure)
     }
 
+    /** 通知只寫消費類型（例如國泰的「超市/量販」）時：附近要找的店的 OpenStreetMap 類型、常見店名與搜尋半徑 */
+    data class TypeHint(val label: String, val shop: List<String>, val amenity: List<String>, val brands: List<String>, val radius: Int)
+
+    private val hintMarket = TypeHint("超市量販", listOf("supermarket", "wholesale", "department_store", "mall", "hypermarket"), emptyList(),
+        listOf("愛買", "家樂福", "大潤發", "全聯", "好市多", "COSTCO", "Costco", "美廉社", "楓康", "頂好", "惠康", "Jasons", "小北", "喜互惠", "聖德科斯", "裕毛屋", "超市", "量販"), 350)
+    private val hintConv = TypeHint("便利商店", listOf("convenience"), emptyList(), listOf("7-ELEVEN", "7-11", "統一超商", "全家", "萊爾富", "OK"), 120)
+    private val hintDept = TypeHint("百貨", listOf("department_store", "mall"), emptyList(), listOf("百貨", "SOGO", "新光三越", "遠東", "微風", "誠品", "京站", "時代", "購物中心", "Outlet", "OUTLET"), 400)
+    private val hintFuel = TypeHint("加油", emptyList(), listOf("fuel"), listOf("中油", "台塑", "全國", "加油"), 200)
+    private val hintFood = TypeHint("餐飲", emptyList(), listOf("restaurant", "fast_food", "cafe", "food_court"), emptyList(), 80)
+
+    private fun labelKey(m: String) = m.replace(Regex("[\\s/／、・·_\\-]"), "")
+
+    /** 店名其實是消費類型（「超市／量販」「餐飲」…）時回傳要找的店的類型 */
+    fun typeHint(m: String?): TypeHint? {
+        val n = labelKey(m ?: return null)
+        return when (n) {
+            "超市量販", "量販超市", "量販", "量販店", "超市", "超級市場", "超市量販店", "生鮮超市", "超市賣場", "量販賣場" -> hintMarket
+            "便利商店", "超商", "便利店" -> hintConv
+            "百貨", "百貨公司", "百貨商場", "購物中心", "百貨購物中心" -> hintDept
+            "加油", "加油站" -> hintFuel
+            "餐飲", "餐廳", "餐飲業", "飲食", "餐飲美食" -> hintFood
+            else -> null
+        }
+    }
+
+    /** 店名是消費類型或「一般消費」這類說明，不是真的店名：當成沒有店名，改用位置推測，也不學成店名對照 */
+    fun isTypeLabel(m: String?): Boolean = m != null && (typeHint(m) != null ||
+        labelKey(m) in setOf("一般消費", "一般", "其他", "其他消費", "消費", "零售", "國內消費", "實體消費", "實體商店", "刷卡消費"))
+
+    /**
+     * 依消費類型找附近的店（例如「超市/量販」→ 350 公尺內最近的超市或量販店；店名對得上常見品牌的優先）。
+     * 有 Google／Mapbox 金鑰先用它們，否則用 OpenStreetMap。找不到回傳 null。
+     */
+    suspend fun typedNearby(loc: Location, hint: TypeHint): Place? = withContext(Dispatchers.IO) {
+        val slack = loc.accuracy.coerceAtMost(60f)
+        fun brandOf(n: String) = hint.brands.any { n.contains(it, ignoreCase = true) }
+        if (com.enwei.moneymanager.net.PlaceSearch.online && hint.brands.isNotEmpty()) runCatching {
+            com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude)
+                .filter { (it.meters ?: Float.MAX_VALUE) <= hint.radius + slack && brandOf(it.name) }
+                .minByOrNull { it.meters ?: Float.MAX_VALUE }
+        }.getOrNull()?.let { return@withContext Place(it.name, hint.shop.firstOrNull() ?: hint.amenity.firstOrNull()) }
+        runCatching {
+            val r = hint.radius
+            val parts = buildList {
+                if (hint.shop.isNotEmpty()) add("nwr(around:$r,${loc.latitude},${loc.longitude})[name][shop~\"^(${hint.shop.joinToString("|")})$\"];")
+                if (hint.amenity.isNotEmpty()) add("nwr(around:$r,${loc.latitude},${loc.longitude})[name][amenity~\"^(${hint.amenity.joinToString("|")})$\"];")
+            }
+            val els = overpassPost("[out:json][timeout:12];(" + parts.joinToString("") + ");out center 30;") ?: return@runCatching null
+            els.mapNotNull { e ->
+                val o = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                fun num(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                    ?: ((o["center"] as? kotlinx.serialization.json.JsonObject)?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                val tags = o["tags"] as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                fun tag(k: String) = (tags[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val name = (tag("name:zh") ?: tag("name") ?: return@mapNotNull null) + (tag("branch")?.let { " $it" } ?: "")
+                val la = num("lat") ?: return@mapNotNull null
+                val lo = num("lon") ?: return@mapNotNull null
+                Triple(Place(name, tag("shop") ?: tag("amenity")), brandOf(name), dist(loc.latitude, loc.longitude, la, lo))
+            }.filter { it.third <= r + slack + 150f }
+                // 大賣場的中心點可能離收銀台很遠：對得上品牌的優先，再取最近
+                .sortedWith(compareByDescending<Triple<Place, Boolean, Float>> { it.second }.thenBy { it.third })
+                .firstOrNull()?.first
+        }.getOrNull()
+    }
+
     private const val UA = "Ledgerly/2.1 (Android personal finance app)"
 
     /**

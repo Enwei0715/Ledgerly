@@ -1779,7 +1779,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         }
         val tagged = if (p.kind == ParsedKind.TRANSFER_OUT || p.kind == ParsedKind.TRANSFER_IN) "$TRANSFER_TAG\n$raw" else raw
         // 店名對照：使用者曾把銀行通知裡的這個店名改成別的名字（例如公司登記名稱 → 店家招牌名稱），直接用改過的名字
-        val aliased = p.merchant?.trim()?.let { s.merchantAlias[it] }
+        // 通知只寫消費類型（「超市/量販」）時不套用對照：不同家超市都會寫成同一個類型
+        val aliased = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }?.let { s.merchantAlias[it] }
         var merchant = aliased ?: p.merchant ?: when (p.kind) {
             ParsedKind.TRANSFER_OUT -> "轉出"
             ParsedKind.TRANSFER_IN -> "轉入"
@@ -1831,7 +1832,14 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 PlaceHints.note("$notifName → 「$branch」（附近記過的分店）")
             }
             if (weak || categoryId == null) {
-                val g = PlaceHints.fromHistory(appCtx, here, allTx)
+                // 通知只寫消費類型（例如國泰「超市/量販」）：先找這附近記過的同類店，再找附近那一類的店（超市、量販店…）
+                val hint = if (weak) PlaceHints.typeHint(merchant) else null
+                val hinted = hint?.let { h ->
+                    PlaceHints.historyNear(appCtx, here, allTx, h.radius.toFloat()).firstOrNull { m -> h.brands.any { m.contains(it, ignoreCase = true) } }?.let { m ->
+                        PlaceHints.Guess(m, allTx.lastOrNull { it.merchant?.trim() == m && it.categoryId != null }?.categoryId, true)
+                    } ?: PlaceHints.typedNearby(here, h)?.let { pl -> PlaceHints.Guess(pl.name, placeCategory(pl.kind), false, pl.kind) }
+                }
+                val g = hinted ?: PlaceHints.fromHistory(appCtx, here, allTx)
                     // 已知位置的店（手動指定或用店名找到的）：離得夠近就直接用
                     // 已知位置的店只靠距離（80 公尺內最近一家）：不是確定的證據，標成不確定
                     ?: PlaceHints.knownNear(here, allTx.mapNotNull { it.merchant?.trim() }.toSet(), 80f).firstOrNull()?.let { m ->
@@ -1947,7 +1955,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         return hits.values.distinct().singleOrNull()?.let { owner -> owner to hits.filterValues { it == owner }.keys.maxBy { it.length } }
     }
 
-    private fun weakMerchant(m: String?): Boolean = m.isNullOrBlank() || CategoryGuesser.isGenericMerchant(m) || looksRaw(m) ||
+    private fun weakMerchant(m: String?): Boolean = m.isNullOrBlank() || CategoryGuesser.isGenericMerchant(m) || looksRaw(m) || PlaceHints.isTypeLabel(m) ||
         m in setOf("轉出", "轉入", "儲值", "電支儲值", "提款")
 
     /**
