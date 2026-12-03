@@ -62,7 +62,7 @@ object NotificationParser {
      * 寫了扣繳成功、刷卡授權等實際交易字眼的不算（例如自動扣繳卡費成功）。
      */
     private val statementNotice = Regex("帳單(已)?(產生|寄送|寄發|出爐|通知|已出)|電子帳單|本期(應繳|帳單|帳款)|應繳(總)?(金額|款項|帳款)|最低應繳|繳款截止|繳費截止|繳款期限|繳費期限|結帳日")
-    private val statementTxn = Regex("扣繳成功|繳款成功|已扣繳|已繳款|扣款成功|已扣款|授權|刷卡通知|消費通知|交易成功|入帳成功|已入帳")
+    private val statementTxn = Regex("扣繳成功|繳款成功|已(自動)?扣繳|已繳款|扣款成功|已(自動)?扣款|扣(款|繳)完成|授權|刷卡通知|消費通知|交易成功|入帳成功|已入帳")
     fun isStatement(text: String): Boolean = statementNotice.containsMatchIn(text) && !statementTxn.containsMatchIn(text)
     private val softIgnore = listOf("登入", "優惠", "活動", "抽獎", "限時", "加碼")
     private val txnEvidence = Regex("末[四4五5]碼|(刷卡|消費)(金額)?[:：]?\\s*(新臺幣|新台幣|台幣|NT|\\$|TWD|[0-9])|已扣款|付款完成|交易金額")

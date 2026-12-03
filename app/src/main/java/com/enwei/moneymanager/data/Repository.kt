@@ -1608,6 +1608,22 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             }
         }
 
+        // 繳卡費：一般扣款的金額和某張卡的應繳金額很接近、或在繳款日前後（銀行扣款通知常只寫「扣款」，看不出是卡費）。
+        // 先由 AI 依通知內容（商家、對象）與金額、日期判斷；沒有 AI 時金額差 5% 內且在繳款日前後才算。記成轉帳，不算支出。
+        if (p.kind == ParsedKind.NORMAL && p.type == ParsedType.EXPENSE) cardPaymentGuess(raw0, p.amountMinor, occurred, accounts)?.let { (card, why, sure) ->
+            val from = card.autopayFromId?.takeIf { id -> accounts.any { it.id == id } } ?: account?.id?.takeIf { account.type != AccountType.CREDIT_CARD }
+            // 排程已先建立的自動扣繳：改成實際扣款的金額與時間
+            db.txns().all().firstOrNull {
+                it.source == TxnSource.AUTOPAY && it.toAccountId == card.id && kotlin.math.abs(it.date - occurred) <= 5L * 86_400_000
+            }?.let { ap ->
+                return merged(ap, ap.copy(amount = p.amountMinor, date = occurred, accountId = from ?: ap.accountId, rawText = raw),
+                    "卡費 $amountText：${card.name}（$why，已校正金額）")
+            }
+            return insert(base.copy(type = TxnType.TRANSFER, accountId = from, toAccountId = card.id, merchant = "${card.name} 卡費", categoryId = null,
+                status = if (sure && from != null) status else TxnStatus.PENDING, note = "（$why）"), "RECORDED",
+                "卡費 $amountText：${lookupName(from)} → ${card.name}（$why）")
+        }
+
         when (p.kind) {
             ParsedKind.WITHDRAWAL -> {
                 val cash = accounts.firstOrNull { it.type == AccountType.CASH }
@@ -2316,6 +2332,40 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     }
 
     /** 信用卡：應繳金額（已出帳未繳）、未出帳金額、下次繳款日。 */
+    /**
+     * 一筆扣款是不是在繳卡費：先挑出應繳金額接近（差 15% 內），或在繳款日／扣繳日前後 5 天內且金額差 50% 內的卡，
+     * 再交給 AI 依通知內容判斷；AI 沒回覆時，金額差 5% 內且在繳款日前後才算。回傳 (卡, 理由, 有沒有把握)。
+     */
+    private suspend fun cardPaymentGuess(raw: String, amount: Long, occurred: Long, accounts: List<AccountEntity>): Triple<AccountEntity, String, Boolean>? {
+        val cards = accounts.filter { it.type == AccountType.CREDIT_CARD && !it.archived }
+        if (cards.isEmpty() || amount <= 0) return null
+        val day = occurred.toLocalDate()
+        val st = runCatching { cardStatus(day) }.getOrNull() ?: return null
+        data class C(val card: AccountEntity, val s: CardStatus, val target: Long, val diff: Double, val nearDate: Boolean)
+        val cands = cards.mapNotNull { c ->
+            val s = st[c.id] ?: return@mapNotNull null
+            val target = s.payable.takeIf { it > 0 } ?: return@mapNotNull null
+            val diff = kotlin.math.abs(amount - target).toDouble() / target
+            val near = listOfNotNull(s.dueDate, s.autopayDate).any { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(it, day)) <= 5 }
+            if (diff <= 0.15 || (near && diff <= 0.5)) C(c, s, target, diff, near) else null
+        }.sortedBy { it.diff }
+        if (cands.isEmpty()) return null
+        val ai = runCatching {
+            com.enwei.moneymanager.net.GroqAi.judgeCardPayment(raw, Money.fromMinor(amount).toDouble(), day, cands.map {
+                com.enwei.moneymanager.net.GroqAi.CardHint(it.card.name, it.card.cardLast4, Money.fromMinor(it.target).toDouble(), it.s.dueDate, it.s.autopayDate)
+            })
+        }.getOrNull()
+        val ruleHit = cands.firstOrNull { it.diff <= 0.05 && it.nearDate }
+        return when {
+            ai != null && ai.first < 0 -> null
+            ai != null -> cands[ai.first].let { c ->
+                Triple(c.card, "AI 判斷為卡費：${ai.second.ifBlank { "金額接近應繳 ${Money.format(c.target, c.card.currency)}" }}", c == ruleHit)
+            }
+            ruleHit != null -> Triple(ruleHit.card, "金額接近應繳 ${Money.format(ruleHit.target, ruleHit.card.currency)}、在繳款日前後", false)
+            else -> null
+        }
+    }
+
     suspend fun cardStatus(today: LocalDate = LocalDate.now()): Map<Long, CardStatus> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cardStatusImpl(today) }
 
     private suspend fun cardStatusImpl(today: LocalDate): Map<Long, CardStatus> {

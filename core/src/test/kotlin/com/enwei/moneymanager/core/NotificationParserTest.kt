@@ -22,6 +22,7 @@ class NotificationParserTest {
         assertEquals(true, NotificationParser.isStatement("電子帳單通知：11月份帳單應繳金額 12,438 元"))
         // 自動扣繳卡費成功、一般刷卡仍照記
         assertEquals(false, NotificationParser.isStatement("您的信用卡本期應繳金額NT$12,438已扣繳成功"))
+        assertEquals(false, NotificationParser.isStatement("本期應繳金額12,438元，已自動扣款"))
         assertEquals(false, NotificationParser.isStatement("永豐信用卡末四碼1234刷卡通知金額台幣40元，實際商店名稱請以信用卡帳單列示為準"))
     }
 

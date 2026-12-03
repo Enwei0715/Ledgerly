@@ -652,6 +652,33 @@ object GroqAi {
         )
     }
 
+    /** 判斷卡費用：一張卡的名稱、末四碼、應繳金額（元）、繳款日、自動扣繳日 */
+    data class CardHint(val name: String, val last4: String?, val payable: Double, val due: java.time.LocalDate?, val autopay: java.time.LocalDate?)
+
+    /**
+     * 這筆扣款是不是在繳某張信用卡的卡費：看通知寫的商家或對象、金額和應繳金額接不接近（實際扣款常因退款、年費、入帳時間差幾十到幾百元）、
+     * 日期是否在繳款日前後。回傳 (卡片索引, 理由)；-1 表示不是卡費；null 表示 AI 沒有回覆。
+     */
+    suspend fun judgeCardPayment(text: String, amount: Double, day: java.time.LocalDate, cards: List<CardHint>): Pair<Int, String>? {
+        if (!enabled || cards.isEmpty()) return null
+        val system = "你是台灣記帳 App 的判讀器。判斷這則扣款通知是不是在繳下列某一張信用卡的卡費（自動扣繳、轉帳繳卡費、銀行代扣卡款都算）。" +
+            "依據：通知寫的商家、對象或用途；金額和某張卡的應繳金額是否接近（銀行實際扣款常因退款、年費、入帳時間差幾十到幾百元，不必完全相同）；" +
+            "日期是否在那張卡的繳款日或自動扣繳日前後。寫明是在商店、餐廳、網購等地方的消費就不是卡費。" +
+            "只回 JSON：{\"card\": 卡片編號（從 0 起）或 null, \"reason\": 一句理由}。"
+        val user = buildString {
+            appendLine("通知：$text")
+            appendLine("扣款金額：${"%.0f".format(amount)} 元，日期：$day")
+            appendLine("信用卡：")
+            cards.forEachIndexed { i, c ->
+                appendLine("$i. ${c.name}" + (c.last4?.let { "（末四碼 $it）" } ?: "") + "，應繳 ${"%.0f".format(c.payable)} 元" +
+                    (c.due?.let { "，繳款日 $it" } ?: "") + (c.autopay?.let { "，自動扣繳日 $it" } ?: ""))
+            }
+        }
+        val r = chatJson(system, user, task = AiTask.NOTIFY) ?: return null
+        val idx = r.str("card")?.toIntOrNull()?.takeIf { it in cards.indices } ?: -1
+        return idx to (r.str("reason")?.take(60) ?: "")
+    }
+
     data class NotificationBatchResult(
         val parsed: Map<Int, ParsedTransaction>,
         val handled: Set<Int>,
