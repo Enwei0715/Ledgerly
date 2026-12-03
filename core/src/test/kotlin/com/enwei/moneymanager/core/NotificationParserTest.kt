@@ -16,6 +16,15 @@ class NotificationParserTest {
         assertEquals(false, NotificationParser.isPromo("國泰世華刷卡通知：卡號末四碼1234 於 11/02 刷卡消費 NT$1,000，本次消費享 1% 回饋"))
     }
 
+    @Test fun statementIsNotSpend() {
+        assertEquals(null, NotificationParser.parse("國泰世華", "您的信用卡本期帳單已產生，本期應繳總金額NT$12,438，最低應繳金額NT$1,244，繳款截止日12/18"))
+        assertEquals(null, NotificationParser.parse("國泰世華", "提醒您本期應繳金額NT$12,438，繳款期限12/18，請於期限內繳款"))
+        assertEquals(true, NotificationParser.isStatement("電子帳單通知：11月份帳單應繳金額 12,438 元"))
+        // 自動扣繳卡費成功、一般刷卡仍照記
+        assertEquals(false, NotificationParser.isStatement("您的信用卡本期應繳金額NT$12,438已扣繳成功"))
+        assertEquals(false, NotificationParser.isStatement("永豐信用卡末四碼1234刷卡通知金額台幣40元，實際商店名稱請以信用卡帳單列示為準"))
+    }
+
     @Test fun creditCardSpend() {
         val r = NotificationParser.parse("國泰世華信用卡", "您的信用卡末四碼1234於10/28 12:30在全聯福利中心消費NT$1,280，提醒您")!!
         assertEquals(ParsedType.EXPENSE, r.type)

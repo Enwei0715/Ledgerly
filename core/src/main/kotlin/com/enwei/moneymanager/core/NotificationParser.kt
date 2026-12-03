@@ -57,6 +57,13 @@ object NotificationParser {
     private val cancelled = Regex("取消交易|交易已取消|已取消")
     private val refundWords = listOf("退款", "刷退", "退回原卡", "退貨")
     /** 行銷字眼：只有在通知不像實際交易（沒有卡號末碼、刷卡或消費金額）時才當成廣告略過，「享優惠回饋」的消費照記 */
+    /**
+     * 信用卡帳單通知（「本期帳單已產生，應繳總金額 12,438」）：是帳單金額，不是一筆消費；
+     * 寫了扣繳成功、刷卡授權等實際交易字眼的不算（例如自動扣繳卡費成功）。
+     */
+    private val statementNotice = Regex("帳單(已)?(產生|寄送|寄發|出爐|通知|已出)|電子帳單|本期(應繳|帳單|帳款)|應繳(總)?(金額|款項|帳款)|最低應繳|繳款截止|繳費截止|繳款期限|繳費期限|結帳日")
+    private val statementTxn = Regex("扣繳成功|繳款成功|已扣繳|已繳款|扣款成功|已扣款|授權|刷卡通知|消費通知|交易成功|入帳成功|已入帳")
+    fun isStatement(text: String): Boolean = statementNotice.containsMatchIn(text) && !statementTxn.containsMatchIn(text)
     private val softIgnore = listOf("登入", "優惠", "活動", "抽獎", "限時", "加碼")
     private val txnEvidence = Regex("末[四4五5]碼|(刷卡|消費)(金額)?[:：]?\\s*(新臺幣|新台幣|台幣|NT|\\$|TWD|[0-9])|已扣款|付款完成|交易金額")
 
@@ -157,7 +164,7 @@ object NotificationParser {
     private val otpWord = Regex("(?<![A-Za-z])OTP(?![A-Za-z])", RegexOption.IGNORE_CASE)
 
     fun shouldIgnore(text: String): Boolean =
-        ignoreKeywords.any { text.contains(it, ignoreCase = true) } || otpWord.containsMatchIn(text) ||
+        ignoreKeywords.any { text.contains(it, ignoreCase = true) } || otpWord.containsMatchIn(text) || isStatement(text) ||
             passwordNotice.containsMatchIn(text) ||
             (cancelled.containsMatchIn(text) && refundWords.none { text.contains(it) }) ||
             (softIgnore.any { text.contains(it) } && !txnEvidence.containsMatchIn(text)) ||

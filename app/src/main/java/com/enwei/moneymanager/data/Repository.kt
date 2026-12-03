@@ -1407,6 +1407,11 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             if (enabled) log.insert(logAs("PROMO"))
             return null
         }
+        // 信用卡帳單通知（本期應繳金額）不是消費：不記帳、也不交給 AI 判讀（之前被當成一筆消費，再依位置配上店家）
+        if (!force && learned == null && aiOverride == null && NotificationParser.isStatement(NotificationParser.clean(listOfNotNull(title, text).joinToString(" ")))) {
+            if (enabled) log.insert(logAs("STATEMENT"))
+            return null
+        }
         // 股票功能關閉：成交通知不建立持股
         // 股票成交只認「股票來源 App」（證券、銀行 App）與券商成交 Email：新聞、Google 推播裡的「買」「成交」不會被當成交易
         // 還沒設定股票來源時，已啟用的來源 App 傳來完整的成交通知（代號、股數、價格都有）就自動加進股票來源

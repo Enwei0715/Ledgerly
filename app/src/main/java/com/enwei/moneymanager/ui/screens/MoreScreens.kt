@@ -665,6 +665,7 @@ fun NotificationSettingsScreen(nav: NavController) {
                         e.result == "DUPLICATE" -> "重複略過" to MaterialTheme.colorScheme.onSurfaceVariant
                         e.result == "SETTLE" -> "交割款（不記帳）" to MaterialTheme.colorScheme.onSurfaceVariant
                         e.result == "PROMO" -> "促銷略過" to MaterialTheme.colorScheme.onSurfaceVariant
+                        e.result == "STATEMENT" -> "帳單通知（不記帳）" to MaterialTheme.colorScheme.onSurfaceVariant
                         e.result == "UNPARSED" -> "無法辨識" to MaterialTheme.colorScheme.error
                         e.result == "ERROR" -> "處理失敗・點選重試" to MaterialTheme.colorScheme.error
                         e.result == "OFFLINE" -> "等網路後判讀" to Color(0xFFFFA000)
