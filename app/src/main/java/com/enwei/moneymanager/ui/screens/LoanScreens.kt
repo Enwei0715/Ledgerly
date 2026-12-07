@@ -4,6 +4,7 @@ import com.enwei.moneymanager.ui.components.blockSurface
 import com.enwei.moneymanager.ui.AppText
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,86 +43,64 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** 借貸帳戶明細上方：還款進度、下次收付款、到期日、利息估算，以及收回／還款、再借出／借入。 */
+/**
+ * 往來對象明細上方：目前誰欠誰、借貸細節（有設定時），以及這個人的所有操作（只放在這裡，不在別處重複）：
+ * 對方付錢給我／我付錢給對方（還款、借款依目前欠款自動判斷，預設金額＝全部結清）、記一筆分帳、傳對帳單給對方。
+ */
 @Composable
 fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController) {
-    // 第一次打開往來對象頁：說明三個按鈕（畫面上不放說明文字）
-    com.enwei.moneymanager.ui.components.PageTour("loancard", listOf(
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "對方給我錢", "對方把錢給你時按這裡。對方本來欠你就是收回，沒欠你就記成你向他借。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "我給對方錢", "你把錢給對方時按這裡。你本來欠他就是還款，沒欠他就記成借給他。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "記一筆代墊", "一起吃飯、幫他付：直接開記帳頁並選好這個人，填他那份的金額。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "結清與對帳", "「結清」帶入目前差額記成轉帳；「傳給對方」產生最近往來與合計的文字，可貼到聊天軟體對帳。"),
+    com.enwei.moneymanager.ui.components.PageTour("loancard2", listOf(
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "收付款", "對方把錢給你、你把錢給對方，都在這兩個按鈕記錄。是還款還是借款，依目前誰欠誰自動判斷；金額預設為全部結清，可修改。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "記一筆分帳", "一起吃飯、幫他付或他幫你付：開記帳頁並選好這個人，再選付款人與分法。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "傳對帳單", "把最近的往來與目前合計整理成文字，可貼到聊天軟體與對方核對。"),
     ))
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
     val info = settings.loans[acc.id]
-    // 0 不顯示、1 收回／還款、2 再借出／再借入
+    // 0 不顯示、1 對方付錢給我、2 我付錢給對方
     var dialog by remember { mutableStateOf(0) }
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val txns by repo.transactions.collectAsStateWithLifecycle(emptyList())
+    val who = info?.counterparty?.ifBlank { null } ?: acc.name
+    val l = Repository.LoanStatus(acc, info ?: com.enwei.moneymanager.data.LoanInfo(counterparty = who), balance)
+    val owedToMe = balance > 0
+    // 有設定借貸細節（本金、分期、利息、到期日）才顯示那一塊
+    val hasLoan = info != null && (info.principal > 0 || info.installment != null || info.annualRate > 0 || l.dueDate != null)
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 結清（帶入目前差額記成轉帳）與傳給對方（文字對帳單，對方沒裝 App 也看得懂）
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        val txns by repo.transactions.collectAsStateWithLifecycle(emptyList())
-        val who = info?.counterparty?.ifBlank { null } ?: acc.name
-        if (balance != 0L) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val amt = kotlin.math.abs(balance)
-            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = {
-                nav.navigate(if (balance > 0) "txn/0?type=TRANSFER&account=${acc.id}&amount=$amt" else "txn/0?type=TRANSFER&to=${acc.id}&amount=$amt")
-            }) { Text("結清 ${Money.withSymbol(amt, acc.currency)}", maxLines = 1) }
-            OutlinedButton(modifier = Modifier.weight(1f), onClick = {
-                val text = debtStatement(who, acc, balance, txns)
-                ctx.startActivity(android.content.Intent.createChooser(
-                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null))
-            }) { Text("傳給對方", maxLines = 1) }
-        }
-        if (info == null) {
-            Text("還沒有借貸", fontSize = AppText.body, color = gray)
-            OutlinedButton(onClick = { nav.navigate("account/${acc.id}") }) { Text("設定借貸") }
-        } else {
-            val l = Repository.LoanStatus(acc, info, balance)
-            // 欠款方向看實際餘額：正數是對方欠你、負數是你欠對方（不看當初設定是借出還是借入）
-            val owedToMe = balance > 0
-            val verb = if (owedToMe) "收回" else "還款"
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("往來對象", fontSize = AppText.secondary, color = gray)
-                    Text(info.counterparty.ifBlank { acc.name }, fontSize = AppText.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-                Surface(
-                    color = if (l.outstanding == 0L) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(
-                        if (l.outstanding == 0L) "已結清" else if (owedToMe) "待收回" else "待償還",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        color = if (l.outstanding == 0L) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontSize = AppText.secondary,
-                    )
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (l.outstanding == 0L) "目前沒有欠款" else if (owedToMe) "對方欠你" else "你欠對方", fontSize = AppText.secondary, color = gray)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (l.outstanding == 0L) "目前沒有欠款" else if (owedToMe) "$who 欠你" else "你欠 $who", fontSize = AppText.secondary, color = gray,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(Money.withSymbol(l.outstanding, acc.currency), fontSize = AppText.display)
             }
-            if (info.principal > 0) {
-                Column(
-                    Modifier.fillMaxWidth().blockSurface(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("本金進度", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = AppText.secondary, color = gray)
-                        Text("${(l.progress * 100).toInt()}%", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary)
-                    }
-                    LinearProgressIndicator(progress = { l.progress }, modifier = Modifier.fillMaxWidth())
-                    LoanDetailLine("本金", Money.withSymbol(info.principal, acc.currency))
-                    LoanDetailLine("已$verb", Money.withSymbol(l.repaid, acc.currency))
+            Surface(
+                color = if (l.outstanding == 0L) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Text(
+                    if (l.outstanding == 0L) "已結清" else if (owedToMe) "待收回" else "待償還",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = if (l.outstanding == 0L) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontSize = AppText.secondary,
+                )
+            }
+        }
+        if (hasLoan) {
+            val verb = if (owedToMe) "收回" else "還款"
+            if (info!!.principal > 0) Column(
+                Modifier.fillMaxWidth().blockSurface(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("本金進度", Modifier.weight(1f), maxLines = 1, fontSize = AppText.secondary, color = gray)
+                    Text("${(l.progress * 100).toInt()}%", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary)
                 }
+                LinearProgressIndicator(progress = { l.progress }, modifier = Modifier.fillMaxWidth())
+                LoanDetailLine("本金", Money.withSymbol(info.principal, acc.currency))
+                LoanDetailLine("已$verb", Money.withSymbol(l.repaid, acc.currency))
             }
             Column(
                 Modifier.fillMaxWidth().blockSurface(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
@@ -132,10 +111,7 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
                     "到期日",
                     l.dueDate?.let { due ->
                         val daysLeft = ChronoUnit.DAYS.between(LocalDate.now(), due)
-                        when {
-                            l.overdue -> "逾期 ${-daysLeft} 天 · $due"
-                            else -> "$due · 剩餘 $daysLeft 天"
-                        }
+                        if (l.overdue) "逾期 ${-daysLeft} 天 · $due" else "$due · 剩餘 $daysLeft 天"
                     } ?: "未設定",
                     alert = l.overdue,
                 )
@@ -149,15 +125,23 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
                     LoanDetailLine("每月利息估算", Money.withSymbol(l.monthlyInterest, acc.currency))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 只分錢的方向：對方給你、你給對方；是收回還是借入、是借出還是還款，依目前欠款自動判斷
-                OutlinedButton(modifier = Modifier.weight(1f), onClick = { dialog = 1 }) { Text("對方給我錢") }
-                OutlinedButton(modifier = Modifier.weight(1f), onClick = { dialog = 2 }) { Text("我給對方錢") }
-            }
-            // 一起吃飯、幫他付：直接開記帳頁並選好這個人
-            OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { nav.navigate("txn/0?type=EXPENSE&split=${acc.id}") }) { Text("記一筆代墊") }
-            if (dialog != 0) LoanMoveDialog(acc, l, incoming = dialog == 1, lk = lk) { dialog = 0 }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 只分錢的方向；是還款還是借款，依目前欠款自動判斷
+            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 1 }) { Text("對方付錢給我", maxLines = 1) }
+            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 2 }) { Text("我付錢給對方", maxLines = 1) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = { nav.navigate("txn/0?type=EXPENSE&split=${acc.id}") }) { Text("記一筆分帳", maxLines = 1) }
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = {
+                val text = debtStatement(who, acc, balance, txns)
+                ctx.startActivity(android.content.Intent.createChooser(
+                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null))
+            }) { Text("傳對帳單", maxLines = 1) }
+        }
+        if (!hasLoan) Text("設定分期、利息、到期日", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { nav.navigate("account/${acc.id}") }.padding(vertical = 2.dp))
+        if (dialog != 0) LoanMoveDialog(acc, l, incoming = dialog == 1, lk = lk) { dialog = 0 }
     }
     com.enwei.moneymanager.ui.components.LineDivider()
 }
@@ -188,6 +172,7 @@ private fun LoanMoveDialog(acc: AccountEntity, l: Repository.LoanStatus, incomin
     val who = info.counterparty.ifBlank { acc.name }
     // 這筆會把欠款結清（收回或還款）：對方欠你時對方給你錢、你欠對方時你給對方錢
     val repay = l.outstanding > 0 && (incoming == (l.balance > 0))
+    // 預設全部結清（有設定分期時預設一期）
     val suggested = if (repay) minOf(info.installment ?: l.outstanding, l.outstanding) else 0L
     var amount by remember { mutableStateOf(if (suggested > 0) Money.fromMinor(suggested).stripTrailingZeros().toPlainString() else "") }
     var interest by remember { mutableStateOf(if (repay && l.monthlyInterest > 0) Money.fromMinor(l.monthlyInterest).stripTrailingZeros().toPlainString() else "") }
@@ -205,6 +190,8 @@ private fun LoanMoveDialog(acc: AccountEntity, l: Repository.LoanStatus, incomin
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField(amount, { amount = it }, "金額")
+                if (repay && amt != l.outstanding) Text("全部結清 ${Money.withSymbol(l.outstanding, acc.currency)}", fontSize = AppText.secondary,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { amount = Money.fromMinor(l.outstanding).stripTrailingZeros().toPlainString() })
                 if (repay && info.annualRate > 0) NumberField(interest, { interest = it }, "其中利息（另記為利息${if (incoming) "收入" else "支出"}）")
                 DropdownField(if (incoming) "存入哪個帳戶" else "從哪個帳戶付", accounts, other, { it.name }, { other = it }, memoryKey = "loan.account")
                 DateField(date, { date = it })

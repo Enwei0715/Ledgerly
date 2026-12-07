@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
@@ -62,7 +63,7 @@ fun DebtsScreen(nav: NavController) {
         com.enwei.moneymanager.ui.components.Coach.Step(null, "往來對象", "每位對象一列：藍色是對方欠你，紅色是你欠對方。還錢、借錢不算收入或支出，只記錄誰欠誰。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "分帳", "記支出時在最下方點選一起分攤的人，選付款人與分法（平均、份數或指定金額）；最下方一行顯示你的支出與誰欠誰。他還你時不算收入。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "好友", "右上角的好友圖示：加好友並綁定往來對象後，分帳與結清會同步給對方確認，雙方不必各記一次。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "還錢、借錢", "對方還你：記收入，在「往來」點對方選「他還你」，帳戶選錢進來的帳戶。向對方借：選「向他借」。你還對方或借錢給對方：到對象頁按「我給對方錢」。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "還錢、借錢", "點對象進入對象頁，按「對方付錢給我」或「我付錢給對方」；是還款還是借款會依目前誰欠誰自動判斷。還錢、借錢不算收入或支出。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "結清", "欠款歸零就顯示「已結清」。點對象可看每一筆往來，也能設定分期、利息、到期日。"),
     ))
     val lk = rememberLookups()
@@ -131,7 +132,6 @@ fun DebtsScreen(nav: NavController) {
 
 @Composable
 private fun PersonRow(nav: NavController, a: com.enwei.moneymanager.data.AccountEntity, balance: Long, info: com.enwei.moneymanager.data.LoanInfo?, last: Long?) {
-    var menu by remember { mutableStateOf(false) }
     val due = info?.dueDay?.let(LocalDate::ofEpochDay)
     val sub = listOfNotNull(
         when { balance > 0 -> "欠我"; balance < 0 -> "我欠"; else -> "已結清" },
@@ -150,20 +150,8 @@ private fun PersonRow(nav: NavController, a: com.enwei.moneymanager.data.Account
         }
         Text(Money.withSymbol(kotlin.math.abs(balance), a.currency), fontSize = AppText.body,
             color = if (balance > 0) IncomeColor else if (balance < 0) ExpenseColor else MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "更多", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("記錄代墊") }, onClick = { menu = false; nav.navigate("txn/0?type=EXPENSE&split=${a.id}") })
-                DropdownMenuItem(text = { Text("他幫我付") }, onClick = { menu = false; nav.navigate("txn/0?type=EXPENSE&account=${a.id}") })
-                // 收回＝從他的往來帳戶轉進來；還款＝轉給他（金額預設為目前差額）
-                DropdownMenuItem(text = { Text(if (balance >= 0) "收回款項" else "還款") }, onClick = {
-                    menu = false
-                    val amt = kotlin.math.abs(balance)
-                    nav.navigate(if (balance >= 0) "txn/0?type=TRANSFER&account=${a.id}&amount=$amt" else "txn/0?type=TRANSFER&to=${a.id}&amount=$amt")
-                })
-                DropdownMenuItem(text = { Text("借貸細節（分期、利息、到期）") }, onClick = { menu = false; nav.navigate("account/${a.id}") })
-            }
-        }
+        // 收付款、記分帳、對帳單都在對象頁（點這一列進入），列表不重複放操作
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     com.enwei.moneymanager.ui.components.LineDivider()
 }

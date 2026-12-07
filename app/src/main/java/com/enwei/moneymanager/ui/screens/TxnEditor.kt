@@ -260,6 +260,10 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         if (type == TxnType.EXPENSE && !macroMode && a?.type == com.enwei.moneymanager.data.AccountType.LOAN) {
             paidBy = true; splitMode = if (original == null) 0 else 2; myW = 1
             splitRaw = SplitRow.encode(listOf(SplitRow(a.id, "", if (original == null) "" else "0", auto = original == null)))
+            // 存檔時記下的總額與分攤方式：還原成當時的樣子（舊紀錄沒有，就只顯示你的部分）
+            original?.let { o -> com.enwei.moneymanager.data.SplitMeta.get(o.id) }?.takeIf { it.rows.isNotBlank() }?.let { m ->
+                expr = minorToExpr(m.total); splitRaw = m.rows; splitMode = m.mode; myW = maxOf(m.myW, 1)
+            }
             accountId = null
         }
     }
@@ -585,7 +589,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 // 原本是「我付、別人欠我」的分帳，改成別人付：舊的代墊要刪掉，否則變成他欠我又我欠他
                 original?.let { o -> repo.deleteSplitRows(repo.splitsOf(o)) }
                 val mid = repo.saveTxn(t)
-                // 付款人綁定了好友：上傳共用帳（總額另外給，本機只存你的部分）
+                // 別人付：本機只存你的部分，總額、分攤的人與分法另外記下（之後編輯能完整還原）
+                com.enwei.moneymanager.data.SplitMeta.put(mid, t0.amount, splitRaw, splitMode, myW)
+                // 付款人綁定了好友：上傳共用帳（總額另外給）
                 com.enwei.moneymanager.data.Friends.afterSave(mid, t0.amount)
                 saveFee(t0.copy(accountId = accountId ?: pid), mid)
                 TxnScroll.focusDay = date
@@ -615,7 +621,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             scope.launch {
                 val shares = splitParts.map { (r, v) -> (r.person ?: repo.debtPerson(r.name)) to v }
                 val mid = repo.saveWithSplits(t, shares)
-                com.enwei.moneymanager.data.Friends.afterSave(mid)
+                com.enwei.moneymanager.data.Friends.afterSave(mid, t.amount, shares)
                 saveFee(t, mid)
                 TxnScroll.focusDay = date
                 if (again) {
@@ -1065,7 +1071,8 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                         splitRows, { splitRaw = SplitRow.encode(it) }, amountMinor, currency, color,
                         onFieldFocus = { panel = Panel.NONE }, fresh = amountFresh,
                     )
-                    if (type == TxnType.INCOME && original == null) RepayRow(repayPerson, repayName, repayKind, color,
+                    // 還款、借款只在往來對象頁記錄（不在收入重複）；巨集裡原本設好的還款步驟仍可編輯
+                    if (type == TxnType.INCOME && original == null && (repayPerson != null || repayName.isNotBlank())) RepayRow(repayPerson, repayName, repayKind, color,
                         onPick = { id, name -> repayPerson = id; repayName = name }, onKind = { repayKind = it },
                         onFieldFocus = { panel = Panel.NONE })
                 }
@@ -1413,8 +1420,8 @@ private fun BottomPanel(
                 // 依帳戶頁的群組順序分組（信用卡放在一起、銀行放在一起…），群組內照帳戶排序
                 val st = repo.settings.value
                 val rank = st.groupOrder()
-                // 支出、收入的帳戶只放自己的錢；往來對象在分帳的「付款人」或收入的「誰還的」選
-                val groups = lk.accounts.filter { !it.archived && it.id != excludeAccount && (type == TxnType.TRANSFER || it.type != com.enwei.moneymanager.data.AccountType.LOAN) }
+                // 帳戶只放自己的錢；往來對象在分帳的「付款人」選，還款、借款在往來對象頁記錄（編輯舊紀錄時保留原本選的對象）
+                val groups = lk.accounts.filter { !it.archived && it.id != excludeAccount && (it.type != com.enwei.moneymanager.data.AccountType.LOAN || it.id == selectedAccount) }
                     .groupBy { it.type }.toList().sortedBy { (t, _) -> rank.indexOf(t).let { i -> if (i < 0) 99 else i } }
                     .map { (t, l) -> t to l.sortedWith(compareBy({ it.sortOrder }, { it.id })) }
                 LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(300.dp)) {

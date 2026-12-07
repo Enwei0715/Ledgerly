@@ -53,8 +53,9 @@ object Friends {
         val e = prefs().edit()
         prefs().all.filter { it.key.startsWith("person:") && it.value == uid }.keys.forEach { e.remove(it) }
         e.putString("person:$personId", uid).apply()
+        saveStateLater()
     }
-    fun unlink(personId: Long) = prefs().edit().remove("person:$personId").apply()
+    fun unlink(personId: Long) { prefs().edit().remove("person:$personId").apply(); saveStateLater() }
 
     /** 好友對應的往來對象：已綁定就用它，沒有就用同名的（沒有則新建）並綁定 */
     suspend fun personFor(uid: String, name: String): Long {
@@ -70,10 +71,63 @@ object Friends {
     private fun bind(shareId: String, txnId: Long, mine: Boolean, version: Long) {
         prefs().edit().putLong("share:$shareId", txnId).putString("txn:$txnId", shareId)
             .putBoolean("mine:$shareId", mine).putLong("ver:$shareId", version).apply()
+        saveStateLater()
     }
     private fun unbind(shareId: String) {
         val t = localOf(shareId)
         prefs().edit().remove("share:$shareId").remove("mine:$shareId").remove("ver:$shareId").apply { t?.let { remove("txn:$it") } }.apply()
+        saveStateLater()
+    }
+
+    // ---- 對應存到雲端（只有自己讀得到）：換手機、還原備份後登入，自動綁回好友與共用帳 ----
+
+    private var saveJob: kotlinx.coroutines.Job? = null
+    private fun saveStateLater() {
+        if (me() == null) return
+        saveJob?.cancel()
+        saveJob = MoneyApp.instance.appScope.launch {
+            kotlinx.coroutines.delay(3000)
+            runCatching { saveState() }
+        }
+    }
+
+    private suspend fun saveState() {
+        val u = me() ?: return
+        val all = prefs().all
+        val names = repo.db.accounts().all().associate { it.id to it.name }
+        val people = all.filter { it.key.startsWith("person:") }.mapNotNull { (k, v) ->
+            names[k.removePrefix("person:").toLongOrNull()]?.let { n -> v.toString() to n }
+        }.toMap()
+        val shares = all.filter { it.key.startsWith("share:") }.map { (k, v) ->
+            val id = k.removePrefix("share:")
+            id to "$v,${if (isMine(id)) 1 else 0},${prefs().getLong("ver:$id", 1L)}"
+        }.toMap()
+        Cloud.patch("users/${u.uid}/private/state", mapOf("people" to people, "shares" to shares, "updatedAt" to System.currentTimeMillis()),
+            mask = listOf("people", "shares", "updatedAt"))
+    }
+
+    /** 本機還沒有的對應才補上（往來對象依名稱找回，交易依 id；找不到的略過） */
+    private suspend fun restoreState() {
+        val u = me() ?: return
+        if (prefs().getBoolean("restored:${u.uid}", false)) return
+        val d = Cloud.get("users/${u.uid}/private/state")
+        if (d != null) {
+            val accounts = repo.db.accounts().all().filter { it.type == AccountType.LOAN && !it.archived }
+            @Suppress("UNCHECKED_CAST")
+            (d.f["people"] as? Map<String, Any?>).orEmpty().forEach { (fuid, name) ->
+                if (personOf(fuid) == null) accounts.firstOrNull { it.name == name?.toString() }?.let { prefs().edit().putString("person:${it.id}", fuid).apply() }
+            }
+            @Suppress("UNCHECKED_CAST")
+            (d.f["shares"] as? Map<String, Any?>).orEmpty().forEach { (sid, v) ->
+                if (localOf(sid) != null) return@forEach
+                val p = v.toString().split(",")
+                val txn = p.getOrNull(0)?.toLongOrNull() ?: return@forEach
+                if (repo.getTxn(txn) == null) return@forEach
+                prefs().edit().putLong("share:$sid", txn).putString("txn:$txn", sid)
+                    .putBoolean("mine:$sid", p.getOrNull(1) == "1").putLong("ver:$sid", p.getOrNull(2)?.toLongOrNull() ?: 1L).apply()
+            }
+        }
+        prefs().edit().putBoolean("restored:${u.uid}", true).apply()
     }
 
     // ---- 好友 ----
@@ -193,9 +247,9 @@ object Friends {
     // ---- 建立、更新共用帳（我記的帳有綁定好友時自動上傳） ----
 
     /** 記帳頁存檔後呼叫：[total] 是整筆總額（別人付時本機只存你的部分，要另外給） */
-    fun afterSave(txnId: Long, total: Long? = null) {
+    fun afterSave(txnId: Long, total: Long? = null, shares: List<Pair<Long, Long>>? = null) {
         if (me() == null || !Cloud.configured) return
-        MoneyApp.instance.appScope.launch { runCatching { publish(txnId, total) } }
+        MoneyApp.instance.appScope.launch { runCatching { publish(txnId, total, shares) } }
     }
 
     /** 本機刪掉我建立的共用帳：通知對方 */
@@ -213,7 +267,7 @@ object Friends {
         }
     }
 
-    private suspend fun publish(txnId: Long, total0: Long?) {
+    private suspend fun publish(txnId: Long, total0: Long?, shares0: List<Pair<Long, Long>>? = null) {
         val u = me() ?: return
         val t = repo.getTxn(txnId) ?: return
         val existing = shareOf(txnId)
@@ -224,6 +278,13 @@ object Friends {
         fun friendName(uid: String, personId: Long?) = _friends.value.firstOrNull { it.uid == uid }?.name ?: accounts[personId]?.name.orEmpty()
         val cat = t.categoryId?.let { id -> repo.db.categories().all().firstOrNull { it.id == id }?.name }.orEmpty()
         val fields: Map<String, Any?> = when {
+            // 記帳頁的分帳（我付款）：直接用每個人的部分（全額幫多人代付時本機拆成多筆轉帳，也能一次同步每一位）
+            shares0 != null && total0 != null -> {
+                val linked = shares0.mapNotNull { (pid, v) -> loanUid(pid)?.let { f -> names[f] = friendName(f, pid); f to v } }
+                if (linked.isEmpty()) return
+                mapOf("kind" to "SPLIT", "payer" to u.uid, "total" to total0,
+                    "parts" to (mapOf(u.uid to (total0 - shares0.sumOf { it.second }).coerceAtLeast(0)) + linked.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }))
+            }
             t.type == TxnType.EXPENSE && loanUid(t.accountId) != null -> {
                 val f = loanUid(t.accountId)!!
                 names[f] = friendName(f, t.accountId)
@@ -359,7 +420,7 @@ object Friends {
     /** 登入後、開 App、背景定時：檢查一次 */
     suspend fun sync(): Boolean = runCatching {
         if (me() == null || !Cloud.configured) return false
-        ensureProfile(); refresh(); true
+        ensureProfile(); runCatching { restoreState() }; refresh(); true
     }.getOrDefault(false)
 
     /** 背景通知用：還沒通知過的（共用帳 id＋版本、好友邀請） */

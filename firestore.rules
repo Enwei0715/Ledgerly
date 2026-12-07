@@ -9,6 +9,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn();
       allow write: if signedIn() && me() == uid;
+      // 自己的私人設定（好友綁定的往來對象、共用帳對應）：只有本人能讀寫
+      match /private/{doc} {
+        allow read, write: if signedIn() && me() == uid;
+      }
     }
 
     // 好友碼 → uid：登入者可查，只能建立、修改自己的
