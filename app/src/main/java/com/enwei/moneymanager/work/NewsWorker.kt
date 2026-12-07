@@ -102,8 +102,8 @@ class NewsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
             else -> { AiHealth.record(true); finish(null) }
         }
-        val today = LocalDate.now().toEpochDay()
-        if (GroqAi.enabled && stopped == null && LocalTime.now().hour >= 7 && st.report?.day != today && ds.recent(st, 3).size >= 100) {
+        // 其他時間只整理新聞；只有錯過報告時間（背景排程被系統延後）時才補產生報告
+        if (GroqAi.enabled && stopped == null && ReportSchedule.overdue(repo.settings.value, st.report?.createdAt ?: 0L) && ds.recent(st, 3).size >= 100) {
             ReportJob.start(applicationContext, userInitiated = false)
         }
         return Result.success()

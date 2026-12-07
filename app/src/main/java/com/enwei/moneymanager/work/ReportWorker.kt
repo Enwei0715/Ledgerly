@@ -180,8 +180,7 @@ object ReportJob {
                 else if (progressed) resumeOrLater(context, refreshOnly, userInitiated)
                 return null
             }
-            // 資料集完整了：只更新新聞時，若今天還沒有報告（早上 7 點後）就接著產生報告
-            val today = java.time.LocalDate.now().toEpochDay()
+            // 資料集完整了：只更新新聞時，若已到報告時間（使用者設定，預設 8:30）卻還沒有報告，就接著產生報告
             if (!GroqAi.enabled) {
                 // 沒有 AI：新聞已在手機上整理好，不產生每日報告
                 stopWatchdog()
@@ -189,7 +188,7 @@ object ReportJob {
                 if (notifyProgress) context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTICE_ID)
                 return null
             }
-            if (refreshOnly && (st.report?.day == today || java.time.LocalTime.now().hour < 7)) {
+            if (refreshOnly && !ReportSchedule.overdue(repo.settings.value, st.report?.createdAt ?: 0L)) {
                 stopWatchdog()
                 state.value = State("資料集已更新：共 ${st.items.size} 則", start, running = false, refreshOnly = true)
                 if (notifyProgress) context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTICE_ID)

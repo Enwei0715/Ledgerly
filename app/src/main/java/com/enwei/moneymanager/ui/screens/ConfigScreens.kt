@@ -241,6 +241,8 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
     val ctx = LocalContext.current
     val s by repo.settings.flow.collectAsStateWithLifecycle()
     var choice by remember { mutableStateOf<Choice<Any>?>(null) }
+    var reportSched by remember { mutableStateOf(false) }
+    if (reportSched) ReportScheduleDialog { reportSched = false }
 
     @Suppress("UNCHECKED_CAST")
     fun <T> ask(title: String, options: List<Pair<T, String>>, selected: T?, description: String? = null,
@@ -446,6 +448,7 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         com.enwei.moneymanager.work.NewsWorker.schedule(ctx, replace = true)
                     }
                 }
+                if (s.aiEnabled) cfg("每日報告", com.enwei.moneymanager.work.ReportSchedule.describe(s)) { reportSched = true }
                 cfg("持股紀律與資金配置") { com.enwei.moneymanager.ui.openRouteFrom(nav, "advisor:3") }
                 cfg("觀察清單", "${s.watchlist.size} 檔") { nav.navigate("invest") }
                 }

@@ -1431,6 +1431,15 @@ private fun NewsTab(nav: NavController, store: NewsStore) {
                                     modifier = Modifier.weight(1f))
                             }
                         }
+                        // 每日報告的時間表：報告只在設定的時間產生，其他時間只整理新聞
+                        if (aiReady) {
+                            var sched by remember { mutableStateOf(false) }
+                            if (sched) ReportScheduleDialog { sched = false }
+                            Row(Modifier.fillMaxWidth().clickable { sched = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("每日報告", fontSize = AppText.body, modifier = Modifier.weight(1f))
+                                Text(com.enwei.moneymanager.work.ReportSchedule.describe(settings) + " ›", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                 }
                 // 資料量：三格數字
@@ -2426,24 +2435,16 @@ private fun PickTrack(store: NewsStore, nav: NavController) {
                         else {
                             if (lesson.summary.isNotBlank()) Text(lesson.summary, fontSize = AppText.secondary)
                             lesson.rules.forEachIndexed { i, r -> Text("${i + 1}. $r", fontSize = AppText.secondary) }
-                            Text("每日選股會照這些規則挑選", fontSize = AppText.label, color = MaterialTheme.colorScheme.primary)
+                            val rs = repo.settings.flow.collectAsStateWithLifecycle().value
+                            Text(if (rs.pickAutoReview) "每日選股會照這些規則挑選；每天 %02d:%02d 自動重新檢討".format(rs.pickReviewTimeMin / 60, rs.pickReviewTimeMin % 60)
+                                else "每日選股會照這些規則挑選", fontSize = AppText.label, color = MaterialTheme.colorScheme.primary)
                         }
                         reviewErr?.let { Text(it, fontSize = AppText.caption, color = MaterialTheme.colorScheme.error) }
                         if (aiOn) TextButton(enabled = !reviewing, onClick = {
                             reviewing = true; reviewErr = null
-                            val groups = withRet.groupBy { it.first.pick.style.ifBlank { "其他" } }.entries.joinToString("；") { (st, l) ->
-                                "$st ${l.size} 檔平均 ${"%+.1f".format(l.map { it.ret!! }.average())}%、上漲 ${l.count { it.ret!! > 0 }}/${l.size}"
-                            }
-                            val lines = withRet.take(40).joinToString("\n") { s ->
-                                "${java.time.LocalDate.ofEpochDay(s.first.day)} ${s.first.pick.symbol} ${s.first.pick.name}（${s.first.pick.style}，推薦 ${s.times} 次）理由：${s.first.pick.reason.take(40)}；推薦價 ${s.first.pick.price} → ${"%+.1f".format(s.ret)}%"
-                            }
-                            val stats = "平均 ${"%+.1f".format(avg)}%，上漲 $upN/${withRet.size} 檔"
-                            val data = "近 $days 天推薦表現：$stats。分組：$groups" +
-                                (lesson?.stats?.takeIf { it.isNotBlank() }?.let { "\n上一次檢討時的成績：$it" } ?: "") + "\n$lines"
+                            // 與每天收盤後的自動檢討共用同一套計算（PickReview）
                             MoneyApp.instance.appScope.launch {
-                                val r = runCatching { com.enwei.moneymanager.net.GroqAi.reviewPicks(data, lesson?.rules.orEmpty()) }.getOrNull()
-                                if (r != null) MoneyApp.news.update { it.copy(pickLesson = com.enwei.moneymanager.data.PickLesson(System.currentTimeMillis(), days, r.first, r.second, stats)) }
-                                else reviewErr = "AI 暫時無法完成檢討，請稍後再試"
+                                com.enwei.moneymanager.data.PickReview.run(days).onFailure { reviewErr = it.message ?: "AI 暫時無法完成檢討，請稍後再試" }
                                 reviewing = false
                             }
                         }) {

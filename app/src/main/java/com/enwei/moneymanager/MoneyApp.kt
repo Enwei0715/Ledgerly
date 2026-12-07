@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -73,6 +75,21 @@ class MoneyApp : Application() {
         // 打開 App 時也檢查一次颱風停班公告
         appScope.launch { runCatching { SyncWorker.refreshTyphoon(repo) } }
         com.enwei.moneymanager.work.NewsWorker.schedule(this)
+        // 每日報告與推薦檢討：依使用者設定的時間排程，設定一改就重排
+        appScope.launch {
+            repo.settings.flow.map { s ->
+                listOf(s.featureStocks, s.advisorDaily, s.aiEnabled, s.reportTimeMin, s.reportDays, s.reportSkipHolidays, s.pickAutoReview, s.pickReviewTimeMin)
+            }.distinctUntilChanged().collect { com.enwei.moneymanager.work.ReportSchedule.schedule(this@MoneyApp) }
+        }
+        // 開 App 時發現錯過了今天的報告時間（背景排程被系統延後）：補產生
+        appScope.launch {
+            kotlinx.coroutines.delay(5_000)
+            val s = repo.settings.value
+            if (s.featureStocks && com.enwei.moneymanager.net.GroqAi.enabled &&
+                com.enwei.moneymanager.work.ReportSchedule.overdue(s, news.load().report?.createdAt ?: 0L)) {
+                com.enwei.moneymanager.work.ReportJob.start(this@MoneyApp, refreshOnly = false, userInitiated = false)
+            }
+        }
         // 恢復網路時：重新判讀沒網路時收到、規則看不懂的通知
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {

@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("reportSchedule", "每日報告時間", "選股與持股動作的報告改在設定的時間產生（預設週一至週五 8:30，台股休市日略過），其他時間只整理新聞。每天收盤後自動檢討推薦的股票，結論套用至下一次報告。",
+            "config?g=stocks", "設定時間", need = { it.featureStocks && it.aiEnabled }),
         Item("loanTab", "借貸", "新增交易上方新增「借貸」，可直接記錄借出、借入、收回欠款與償還欠款，不必先進入往來對象頁。借貸不計入支出或收入。",
             "txn/0?type=LOAN", "前往借貸", need = { it.featureSplit }),
         Item("drive", "Google 雲端備份", "登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號即可還原。",

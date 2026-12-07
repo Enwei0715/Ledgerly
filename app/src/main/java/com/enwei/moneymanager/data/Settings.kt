@@ -484,6 +484,16 @@ data class AppSettings(
     val reportAiMs: Long = 50_000,
     /** 背景蒐集新聞並每天產生投資報告 */
     val advisorDaily: Boolean = true,
+    /** 每日報告（選股與持股動作）產生時間：一天中的分鐘數，預設 8:30（開盤前） */
+    val reportTimeMin: Int = 510,
+    /** 產生報告的星期：位元 0＝週一 … 6＝週日，預設週一到週五 */
+    val reportDays: Int = 0b0011111,
+    /** 台股休市日（國定假日、颱風假）不產生報告 */
+    val reportSkipHolidays: Boolean = true,
+    /** 每天收盤後自動檢討推薦的股票，結論套用到下一次報告 */
+    val pickAutoReview: Boolean = true,
+    /** 自動檢討的時間（一天中的分鐘數），預設 14:30（收盤後） */
+    val pickReviewTimeMin: Int = 870,
     /** 交易的必要性（交易 id → NEED／SAVE／ONCE＋備註），收支檢討時讓 AI 參考 */
     val txnNecessity: Map<Long, String> = emptyMap(),
     /** 股票代號 → 股性（LONG／SHORT），沒設定時 ETF 視為長線、其他視為短線 */
@@ -729,6 +739,11 @@ class SettingsStore(context: Context) {
         cardDueWarned = prefs.getStringSet("cardDueWarned", emptySet())!!.toSet(),
         pendingNudgeDay = prefs.getLong("pendingNudgeDay", 0),
         advisorDaily = prefs.getBoolean("advisorDaily", true),
+        reportTimeMin = prefs.getInt("reportTimeMin", 510),
+        reportDays = prefs.getInt("reportDays", 0b0011111),
+        reportSkipHolidays = prefs.getBoolean("reportSkipHolidays", true),
+        pickAutoReview = prefs.getBoolean("pickAutoReview", true),
+        pickReviewTimeMin = prefs.getInt("pickReviewTimeMin", 870),
         reportAiMs = prefs.getLong("reportAiMs", 50_000),
         priceAlerts = dec("priceAlerts", "{}", MapSerializer(String.serializer(), PriceAlert.serializer()), emptyMap()),
         watchlist = dec("watchlist", "[]", ListSerializer(String.serializer()), emptyList()),
@@ -948,6 +963,11 @@ class SettingsStore(context: Context) {
             .putLong("pendingNudgeDay", s.pendingNudgeDay)
             .putString("reviews", json.encodeToString(reviewSerializer, s.reviews))
             .putBoolean("advisorDaily", s.advisorDaily)
+            .putInt("reportTimeMin", s.reportTimeMin)
+            .putInt("reportDays", s.reportDays)
+            .putBoolean("reportSkipHolidays", s.reportSkipHolidays)
+            .putBoolean("pickAutoReview", s.pickAutoReview)
+            .putInt("pickReviewTimeMin", s.pickReviewTimeMin)
             .putLong("reportAiMs", s.reportAiMs)
             .putString("priceAlerts", json.encodeToString(MapSerializer(String.serializer(), PriceAlert.serializer()), s.priceAlerts))
             .putString("watchlist", json.encodeToString(ListSerializer(String.serializer()), s.watchlist))

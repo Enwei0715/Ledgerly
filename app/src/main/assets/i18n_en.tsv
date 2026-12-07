@@ -3789,3 +3789,16 @@ Google 授權已失效，請重新授權	Google authorization expired; please re
 付款帳戶	Pay from
 收款帳戶	Receive to
 提款	Withdrawal
+每日報告	Daily report
+每日報告時間	Daily report time
+產生時間	Time
+星期	Days
+週一至週五	Weekdays
+每天	Every day
+台股休市日不產生	Skip TW market holidays
+每日自動檢討推薦	Review picks daily
+檢討時間	Review time
+報告前 30 分鐘先整理新聞，其他時間只整理新聞。	News is prepared 30 minutes before the report; at other times only news is collected.
+檢討結果套用至下一次報告的選股。	Review results are applied to the next report's picks.
+設定時間	Set time
+選股與持股動作的報告改在設定的時間產生（預設週一至週五 8:30，台股休市日略過），其他時間只整理新聞。每天收盤後自動檢討推薦的股票，結論套用至下一次報告。	The picks and holdings report is now generated at your chosen time (default weekdays 8:30, skipping TW market holidays); at other times only news is collected. Recommended stocks are reviewed automatically after each close, and the results apply to the next report.
