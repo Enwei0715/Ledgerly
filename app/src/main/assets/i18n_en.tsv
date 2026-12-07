@@ -3748,3 +3748,33 @@ App 帳號	App account
 點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行為應收或應付金額；收回欠款不計入收入。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows the receivable or payable amount; repayments are not income.
 新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示誰應付誰多少。收款、付款與對帳單統一在往來對象頁操作。	When adding an expense, pick people under "Shared", then the payer and split method (equal, shares, exact amounts); the last line shows who owes whom. Receipts, payments and statements are handled on each contact's page.
 點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少；收回欠款不計入收入。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows who owes whom; repayments are not income.
+Google 雲端備份	Google Drive backup
+登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號即可還原。	After signing in, turn on "Daily auto backup" to back up to Ledgerly's private space in your Google Drive. On a new phone, sign in with the same account to restore.
+前往備份	Open backup
+每日自動備份	Daily auto backup
+從雲端還原	Restore from cloud
+立即備份	Back up now
+重新授權並備份	Re-authorize and back up
+需要重新授權 Google 雲端硬碟	Google Drive needs re-authorization
+雲端已有備份	A cloud backup already exists
+還原雲端備份	Restore cloud backup
+覆蓋	Overwrite
+雲端尚無備份	No cloud backup yet
+已備份至 Google 雲端硬碟	Backed up to Google Drive
+未授權 Google 雲端硬碟	Google Drive not authorized
+前往帳號	Open account
+未開啟	Off
+備份失敗，請查看	Backup failed, tap to view
+自動備份至資料夾	Auto backup to folder
+Google 雲端備份失敗	Google Drive backup failed
+請開啟帳理，於備份頁重新授權	Open Ledgerly and re-authorize on the backup page
+目前沒有交易資料，暫不備份	No transactions yet; backup skipped
+Google 雲端硬碟 API 尚未啟用	Google Drive API is not enabled
+Google 授權已失效，請重新授權	Google authorization expired; please re-authorize
+登入帳號後，自動備份至你的 Google 雲端硬碟，換手機登入即可還原。	Sign in to back up automatically to your Google Drive and restore on a new phone.
+登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號，點選「從雲端還原」即可。	After signing in, turn on "Daily auto backup" to back up to Ledgerly's private space in your Google Drive. On a new phone, sign in with the same account and tap "Restore from cloud".
+不登入帳號時，可選擇一個資料夾（例如雲端硬碟同步資料夾）定期自動備份；資料夾權限失效時會在交易頁提醒。	Without signing in, pick a folder (such as a synced Drive folder) for periodic auto backups. You will be reminded if folder access is lost.
+資料保存在這支手機；登入帳號後可開啟 Google 雲端每日自動備份，換手機時登入同一帳號即可還原。	Data is stored on this phone. Sign in to turn on daily Google Drive backup, and restore on a new phone with the same account.
+最上方為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。	"Account" is at the top: sign in with Google to use friends, shared bills and cloud backup. Below are appearance, entry, notification and AI settings; "About" lets you replay the tour and view what's new.
+以 Google 帳號登入，作為好友、共用帳與雲端備份的共同帳號。好友只看得到彼此共用的帳；備份存在你自己的 Google 雲端硬碟。	Sign in with Google for friends, shared bills and cloud backup. Friends only see bills you share; backups are stored in your own Google Drive.
+登出後不再同步共用帳，Google 雲端備份也會暫停；手機上的記帳資料不受影響。	After signing out, shared bills stop syncing and Google Drive backup pauses. Your records on this phone are not affected.

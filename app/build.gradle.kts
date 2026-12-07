@@ -96,6 +96,8 @@ dependencies {
     // Google 登入（Credential Manager），換到的 ID token 交給 Firebase Auth REST
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    // Google 雲端備份：要求 drive.appdata 權限（AuthorizationClient）
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

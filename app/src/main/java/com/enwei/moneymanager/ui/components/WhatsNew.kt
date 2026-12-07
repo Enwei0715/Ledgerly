@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("drive", "Google 雲端備份", "登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號即可還原。",
+            "backup", "前往備份", need = { Cloud.configured }),
         Item("account", "App 帳號", "設定首頁最上方新增「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。",
             "account", "前往帳號", need = { Cloud.configured }),
         Item("friends", "好友與共用帳", "以好友碼加入好友，並將往來對象綁定好友。分帳由其中一方記錄後，對方確認即自動入帳，雙方不必重複記帳。",

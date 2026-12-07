@@ -876,9 +876,10 @@ fun FxScreen(nav: NavController) {
 @Composable
 fun BackupScreen(nav: NavController) {
     // 第一次打開這頁：介紹備份與還原
-    com.enwei.moneymanager.ui.components.PageTour("backup", listOf(
+    com.enwei.moneymanager.ui.components.PageTour("backup2", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step(null, "完整備份", "匯出 .lgbak 檔即包含所有交易、帳戶、分類與設定（不含金鑰），可在其他裝置還原。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "自動備份", "選擇一個資料夾（例如雲端硬碟同步資料夾）後，帳理會定期自動備份；資料夾權限失效時會在交易頁提醒。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "Google 雲端備份", "登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號，點選「從雲端還原」即可。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "自動備份至資料夾", "不登入帳號時，可選擇一個資料夾（例如雲端硬碟同步資料夾）定期自動備份；資料夾權限失效時會在交易頁提醒。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "還原方式", "「合併」保留現有資料並加入備份內容；「取代」會先清空再匯入，請先確認。"),
     ))
     val ctx = LocalContext.current
@@ -958,7 +959,12 @@ fun BackupScreen(nav: NavController) {
     Scaffold(topBar = { BackTopBar("備份與還原", { nav.popBackStack() }) }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            Text("自動雲端備份", style = MaterialTheme.typography.titleMedium)
+            // Google 雲端備份（登入 App 帳號）；還原沿用下方的還原流程
+            if (com.enwei.moneymanager.net.Cloud.configured) {
+                DriveBackupSection(nav) { confirmUri = it }
+                com.enwei.moneymanager.ui.components.LineDivider()
+            }
+            Text("自動備份至資料夾", style = MaterialTheme.typography.titleMedium)
             val target = bs.autoBackupUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
             Text(
                 if (target == null) "尚未選擇備份位置"

@@ -84,8 +84,8 @@ object Coach {
         S("ai", Step("tool.ai-hub", "AI 中心", "設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀通知、收支分析與每日投資報告。", tab = "more")),
         S(null, Step("tool.review", "收支分析", "依期間整理支出總覽、與前期的變化及消費習慣" + (if (ai) "；AI 建議分頁會指出可調整之處。" else "。"), tab = "more")),
         S("map", Step("tool.merchants", "店家位置", "管理已記錄的店家位置；設定 Google Places 或 Mapbox 金鑰可提高店家搜尋的準確度，未設定時使用 OpenStreetMap。", tab = "more")),
-        S(null, Step("tool.backup", "備份", "所有資料只存在這支手機；建議設定自動備份到雲端硬碟，換手機時在新手機還原即可。", tab = "more")),
-        S(null, Step("more.settings", "設定", "最上方為「帳號」，以 Google 帳號登入後可使用好友與共用帳。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。", tab = "more")),
+        S(null, Step("tool.backup", "備份", "資料保存在這支手機；登入帳號後可開啟 Google 雲端每日自動備份，換手機時登入同一帳號即可還原。", tab = "more")),
+        S(null, Step("more.settings", "設定", "最上方為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。", tab = "more")),
         S(null, Step(null, "導覽完成", "第一次進入各頁面時，還會有該頁的詳細說明。如需再次查看，請至「設定 → 關於 → 新手導覽」。", tab = "txns")),
     )
 

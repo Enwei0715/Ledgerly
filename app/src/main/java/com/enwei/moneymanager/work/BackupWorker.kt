@@ -22,6 +22,16 @@ import kotlinx.coroutines.sync.withLock
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val force = inputData.getBoolean("force", false)
+        // Google 雲端備份（登入 App 帳號後開啟）：約每天一次；授權失效時通知使用者開 App 重新授權
+        val drive = com.enwei.moneymanager.net.DriveBackup
+        if (drive.due() || (force && drive.state.value.enabled && com.enwei.moneymanager.net.Cloud.user.value != null)) {
+            val dr = drive.backupNow(applicationContext)
+            val st = drive.state.value
+            if (dr.isFailure && (st.needsAuth || System.currentTimeMillis() - st.last > 3 * 24 * 3600_000L))
+                com.enwei.moneymanager.notify.AppNotices.post(applicationContext, com.enwei.moneymanager.notify.NoticeKind.BACKUP, 9341,
+                    com.enwei.moneymanager.ui.tr("Google 雲端備份失敗"),
+                    if (st.needsAuth) com.enwei.moneymanager.ui.tr("請開啟帳理，於備份頁重新授權") else st.error, "backup")
+        }
         val s = MoneyApp.repo.settings.value
         if (s.autoBackupUri.isBlank()) return Result.success()
         val due = s.autoBackupDays > 0 && System.currentTimeMillis() - s.lastAutoBackup >= s.autoBackupDays * 24L * 3600 * 1000 - 3600_000

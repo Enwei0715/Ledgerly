@@ -67,7 +67,7 @@ fun AccountScreen(nav: NavController) {
         scope.launch { runCatching { block() }.onFailure { snack.showSnackbar(it.message ?: "發生錯誤") }; busy = false }
     }
     com.enwei.moneymanager.ui.components.PageTour("account", listOf(
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "帳號", "以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料保存在手機，不會上傳；雲端只保存與好友共用的帳。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "帳號", "以 Google 帳號登入，作為好友、共用帳與雲端備份的共同帳號。好友只看得到彼此共用的帳；備份存在你自己的 Google 雲端硬碟。"),
     ))
     Scaffold(topBar = { BackTopBar("帳號", { nav.popBackStack() }) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(
@@ -114,6 +114,27 @@ fun AccountScreen(nav: NavController) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            if (Cloud.configured) {
+                val drive by com.enwei.moneymanager.net.DriveBackup.state.collectAsStateWithLifecycle()
+                AppCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().clickable { nav.navigate("backup") }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Google 雲端備份", fontSize = AppText.body)
+                            Text(
+                                when {
+                                    !drive.enabled -> "未開啟"
+                                    drive.needsAuth || drive.error.isNotBlank() -> "備份失敗，請查看"
+                                    drive.last > 0 -> "每日自動備份・上次 " + java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.getDefault()).format(java.util.Date(drive.last))
+                                    else -> "每日自動備份"
+                                },
+                                fontSize = AppText.label, maxLines = 1,
+                                color = if (drive.enabled && (drive.needsAuth || drive.error.isNotBlank())) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             if (user != null) TextButton(onClick = { confirmOut = true }) { Text("登出", color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -130,7 +151,7 @@ fun AccountScreen(nav: NavController) {
     if (confirmOut) AlertDialog(
         onDismissRequest = { confirmOut = false },
         title = { Text("登出帳號") },
-        text = { Text("登出後不再同步共用帳；手機上的記帳資料不受影響。") },
+        text = { Text("登出後不再同步共用帳，Google 雲端備份也會暫停；手機上的記帳資料不受影響。") },
         confirmButton = { TextButton(onClick = { confirmOut = false; Cloud.signOut(); act { Friends.refresh() } }) { Text("登出") } },
         dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("取消") } },
     )
