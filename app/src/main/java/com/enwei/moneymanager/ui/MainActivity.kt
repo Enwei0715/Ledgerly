@@ -438,6 +438,7 @@ private fun AppScaffold(nav: NavHostController) {
             composable("setup") { com.enwei.moneymanager.ui.screens.SetupScreen(nav) }
             composable("debts") { com.enwei.moneymanager.ui.screens.DebtsScreen(nav) }
             composable("friends") { com.enwei.moneymanager.ui.screens.FriendsScreen(nav) }
+            composable("account") { com.enwei.moneymanager.ui.screens.AccountScreen(nav) }
             composable("config?g={g}", arguments = listOf(navArgument("g") { type = NavType.StringType; defaultValue = "" })) { e ->
                 ConfigScreen(nav, e.arguments?.getString("g")?.takeIf { it.isNotBlank() })
             }

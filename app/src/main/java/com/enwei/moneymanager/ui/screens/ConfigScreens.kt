@@ -268,6 +268,8 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         },
                         shape = RoundedCornerShape(24.dp),
                     )
+                    // 帳號（整個 App 共用的登入）放在最上方
+                    if (!searching) AccountEntry(nav)
                     if (!searching) cfgGroups.chunked(2).forEach { rowGroups ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             rowGroups.forEach { g ->

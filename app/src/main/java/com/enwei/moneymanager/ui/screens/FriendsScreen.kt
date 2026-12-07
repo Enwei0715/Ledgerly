@@ -110,7 +110,7 @@ fun FriendsScreen(nav: NavController) {
                         Text("和好友共用分帳", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
                         Text("一方記帳，另一方確認即可，雙方金額一致、不重複記帳。雲端只保存共用的帳。", fontSize = AppText.secondary,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = { act { Cloud.signIn(ctx); Friends.sync() } }, modifier = Modifier.fillMaxWidth()) { Text("使用 Google 登入") }
+                        Button(onClick = { nav.navigate("account") }, modifier = Modifier.fillMaxWidth()) { Text("登入帳號") }
                     }
                 }
                 else -> {
@@ -121,7 +121,6 @@ fun FriendsScreen(nav: NavController) {
                     AddFriendCard { c -> act { snack.showSnackbar(Friends.addByCode(c)) } }
                     if (inbox.isNotEmpty()) InboxCard(inbox, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, act = ::act)
                     FriendsCard(friends, act = ::act)
-                    TextButton(onClick = { Cloud.signOut() }) { Text("登出 ${user!!.email}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }

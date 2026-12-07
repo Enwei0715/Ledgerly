@@ -2490,7 +2490,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 merchant = DebtMove(kind, loanId, otherId).sentence(who),
                 date = millis, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
             ),
-        )
+        ).let { id -> Friends.afterSave(id) }   // 對象綁定了好友：同步這筆還款／借款
         // 利息只在結清欠款時另記：對方付你的是利息收入，你付對方的是利息支出
         if (interest > 0 && (kind == DebtKind.COLLECT || kind == DebtKind.REPAY)) {
             val type = if (incoming) TxnType.INCOME else TxnType.EXPENSE
