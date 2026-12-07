@@ -128,6 +128,9 @@ interface TxnDao {
     @Query("UPDATE transactions SET merchant = :to WHERE id IN (:ids)")
     suspend fun setMerchant(ids: List<Long>, to: String): Int
 
+    @Query("UPDATE transactions SET merchant = NULL WHERE id IN (:ids)")
+    suspend fun clearMerchant(ids: List<Long>): Int
+
     @Query("UPDATE transactions SET toAccountId = NULL WHERE toAccountId = :accountId")
     suspend fun detachToAccount(accountId: Long)
 

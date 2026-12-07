@@ -610,7 +610,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 val pid = repayPerson ?: repo.debtPerson(repayName)
                 val who = lk.account(pid)?.name ?: repayName.trim()
                 val rid = repo.saveTxn(t.copy(type = TxnType.TRANSFER, accountId = pid, toAccountId = t.accountId, categoryId = null,
-                    merchant = (if (merchantAuto) null else t.merchant) ?: if (repayKind == 0) "收回 $who 欠款" else "向 $who 借入"))
+                    merchant = if (merchantAuto) null else t.merchant?.takeIf { it.isNotBlank() }))
                 com.enwei.moneymanager.data.Friends.afterSave(rid)
                 if (again) {
                     expr = ""; merchant = ""; note = ""; repayPerson = null; repayName = ""
@@ -715,14 +715,14 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         }) else null) { showSource = false }
     }
     fun applyDebt(person: Long, kind: Int) {
-        val name = lk.account(person)?.name.orEmpty()
         when (kind) {
             // 幫他付：一般支出＋代墊（別人的部分預設全部）
             0 -> { type = TxnType.EXPENSE; splitOn = true; splitRaw = SplitRow.encode(listOf(SplitRow(person, "", "", auto = true))); myW = 0; splitMode = 0 }
             // 借給他、我還他：從我的帳戶轉給他
-            1, 4 -> { type = TxnType.TRANSFER; toAccountId = person; if (accountId == person) accountId = null; merchant = if (kind == 1) "借出予 $name" else "償還 $name 欠款" }
+            // 借貸不是在店裡消費：商家欄留空（清單標題依方向自動顯示「償還 某人 欠款」等）
+            1, 4 -> { type = TxnType.TRANSFER; toAccountId = person; if (accountId == person) accountId = null; if (com.enwei.moneymanager.data.TxnLabels.isSystem(merchant)) merchant = "" }
             // 他還我、我向他借：從他轉進我的帳戶
-            else -> { type = TxnType.TRANSFER; val mine = accountId?.takeIf { it != person }; accountId = person; toAccountId = mine; merchant = if (kind == 2) "收回 $name 欠款" else "向 $name 借入" }
+            else -> { type = TxnType.TRANSFER; val mine = accountId?.takeIf { it != person }; accountId = person; toAccountId = mine; if (com.enwei.moneymanager.data.TxnLabels.isSystem(merchant)) merchant = "" }
         }
         categoryId = null
     }
@@ -887,7 +887,15 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                         })
                     }
                 }
-                if (type == TxnType.TRANSFER) {
+                if (debtMode) {
+                    // 借貸：對象已在上方選好，這裡只選自己的帳戶；依方向寫「付款帳戶」或「收款帳戶」
+                    val outgoing = debtKind == 1 || debtKind == 4
+                    if (debtKind >= 0) FormRow(if (outgoing) "付款帳戶" else "收款帳戶", color, panel == (if (outgoing) Panel.ACCOUNT else Panel.TO_ACCOUNT), onClick = {
+                        focusManager.clearFocus(); panel = if (outgoing) Panel.ACCOUNT else Panel.TO_ACCOUNT
+                    }) {
+                        PlaceholderText(lk.account(if (outgoing) accountId else toAccountId)?.name, "選擇帳戶")
+                    }
+                } else if (type == TxnType.TRANSFER) {
                     FormRow("轉出", color, panel == Panel.ACCOUNT, onClick = { focusManager.clearFocus(); panel = Panel.ACCOUNT }) {
                         PlaceholderText(lk.account(accountId)?.name, "")
                     }
@@ -925,7 +933,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 }
                 // 選了往來對象（他還你、向他借）：是跟人之間的錢，不是在店裡消費，不顯示商家、附近的店與地圖
                 val isRepay = type == TxnType.INCOME && original == null && (repayPerson != null || repayName.isNotBlank())
-                if (!isRepay) FormRow("商家", color, merchantFocused, onClick = {}) {
+                // 轉帳、借貸沒有商家：只有使用者自己填過名稱的舊轉帳才顯示（系統自動產生的說法不當成商家）
+                val noMerchant = isRepay || debtMode || (type == TxnType.TRANSFER && (merchant.isBlank() || com.enwei.moneymanager.data.TxnLabels.isSystem(merchant)) && !merchantFocused)
+                if (!noMerchant) FormRow("商家", color, merchantFocused, onClick = {}) {
                     UnderlineField(merchant, { merchant = it; merchantAuto = false; merchantAt = null }, "",
                         Modifier.onFocusChanged { merchantFocused = it.isFocused; if (it.isFocused) panel = Panel.NONE }.coachTarget("ed.merchant"))
                 }
@@ -1241,9 +1251,9 @@ private fun FormRow(
         // 英文標籤（Category、Account）較長，欄寬加大並保持一行
         val english = com.enwei.moneymanager.ui.I18n.english
         // 英文用短標籤，避免和右側內容擠在一起
-        val shown = if (english) when (label) { "轉出" -> "From"; "轉入" -> "To"; "轉入金額" -> "Received"; "分類" -> "Category"; "往來" -> "People"; "商家" -> "Merchant"; else -> label } else label
+        val shown = if (english) when (label) { "轉出" -> "From"; "轉入" -> "To"; "轉入金額" -> "Received"; "分類" -> "Category"; "往來" -> "People"; "商家" -> "Merchant"; "付款帳戶" -> "Pay from"; "收款帳戶" -> "Receive to"; else -> label } else label
         val icon = when (label) {
-            "日期" -> com.enwei.moneymanager.ui.components.LineIcons.IcCalendar; "分類" -> com.enwei.moneymanager.ui.components.LineIcons.IcShapes; "帳戶", "Account", "轉出", "付款", "存入" -> com.enwei.moneymanager.ui.components.LineIcons.IcWallet
+            "日期" -> com.enwei.moneymanager.ui.components.LineIcons.IcCalendar; "分類" -> com.enwei.moneymanager.ui.components.LineIcons.IcShapes; "帳戶", "Account", "轉出", "付款", "存入", "付款帳戶", "收款帳戶" -> com.enwei.moneymanager.ui.components.LineIcons.IcWallet
             "轉入" -> com.enwei.moneymanager.ui.components.LineIcons.IcArrowIn; "商家" -> com.enwei.moneymanager.ui.components.LineIcons.IcStore; "說明" -> com.enwei.moneymanager.ui.components.LineIcons.IcLines; "手續費" -> com.enwei.moneymanager.ui.components.LineIcons.IcPercent
             "分帳", "往來" -> com.enwei.moneymanager.ui.components.LineIcons.IcPeople; "對象" -> com.enwei.moneymanager.ui.components.LineIcons.IcPerson
             "對方付", "誰還的" -> com.enwei.moneymanager.ui.components.LineIcons.IcCash

@@ -3786,3 +3786,6 @@ Google 授權已失效，請重新授權	Google authorization expired; please re
 點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少。借出、借入與還款請選上方的「借貸」。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows who owes whom. For lending, borrowing and repayments, use "Loans" at the top.
 、借貸	, loans
 分帳與代墊使用支出表單下方的「往來」；借出、借入與還款選「借貸」。	Use "Shared" at the bottom of the expense form for splits and advances; choose "Loans" for lending, borrowing and repayments.
+付款帳戶	Pay from
+收款帳戶	Receive to
+提款	Withdrawal

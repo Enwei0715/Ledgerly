@@ -83,6 +83,12 @@ class MoneyApp : Application() {
         }
         com.enwei.moneymanager.work.StockAlertWorker.schedule(this)
         com.enwei.moneymanager.work.BackupWorker.schedule(this)
+        // 一次性：舊版寫在商家欄的往來說法清掉（改為依方向自動顯示）
+        getSharedPreferences("migrations", MODE_PRIVATE).let { m ->
+            if (!m.getBoolean("debt_merchant", false)) appScope.launch {
+                runCatching { repo.clearDebtMerchants() }.onSuccess { m.edit().putBoolean("debt_merchant", true).apply() }
+            }
+        }
         // 好友與共用帳：讀回登入狀態，背景定時檢查好友傳來的帳
         com.enwei.moneymanager.net.Cloud.load()
         if (com.enwei.moneymanager.net.Cloud.configured) {

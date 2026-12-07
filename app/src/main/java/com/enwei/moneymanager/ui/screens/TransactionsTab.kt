@@ -764,7 +764,9 @@ fun MmTxnRow(t: TxnEntity, lk: Lookups, balanceAfter: Long? = null, fee: TxnEnti
     val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> MaterialTheme.colorScheme.onSurface }
     // 往來：標題直接寫「黃子懷 還你」「幫 黃子懷 代墊」，第二行寫錢存入／付出的帳戶，原本的店名或項目放在後面
     val who = move?.let { lk.account(it.personId)?.name }.orEmpty()
-    val title = move?.let { m -> listOfNotNull(m.sentence(who), debtItem(t)?.takeIf { it != who }).joinToString(" · ") } ?: t.merchant?.takeIf { it.isNotBlank() }
+    // 轉帳的標題依兩邊帳戶判斷（繳卡費、提款、儲值）；系統字樣不當成商家顯示
+    val title = move?.let { m -> listOfNotNull(m.sentence(who), debtItem(t)?.takeIf { it != who }).joinToString(" · ") }
+        ?: com.enwei.moneymanager.data.TxnLabels.title(t, acc, lk.account(t.toAccountId))
     // 代墊沒有另一邊的帳戶（錢已記在那筆支出）：只寫「代墊」
     val accountText = move?.let { m -> lk.account(m.otherId)?.name?.let { m.where(it) } ?: if (m.kind == com.enwei.moneymanager.data.DebtKind.ADVANCE) "代墊" else "?" }
         ?: if (t.type == TxnType.TRANSFER) "${acc?.name ?: "?"} → ${lk.account(t.toAccountId)?.name ?: "?"}" else acc?.name.orEmpty()
@@ -824,11 +826,12 @@ private fun IconTxnRow(
     val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> MaterialTheme.colorScheme.onSurface }
     val catName = if (move != null) "往來・${move.kind.label}" else if (transfer) "轉帳" else listOfNotNull(root?.name, cat?.name?.takeIf { cat.parentId != null }).joinToString("／").ifBlank { "未分類" }
     val who = move?.let { lk.account(it.personId)?.name }.orEmpty()
-    val title = move?.let { m -> listOfNotNull(m.sentence(who), debtItem(t)?.takeIf { it != who }).joinToString(" · ") } ?: t.merchant?.takeIf { it.isNotBlank() } ?: catName
+    val userTitle = com.enwei.moneymanager.data.TxnLabels.title(t, lk.account(t.accountId), lk.account(t.toAccountId))
+    val title = move?.let { m -> listOfNotNull(m.sentence(who), debtItem(t)?.takeIf { it != who }).joinToString(" · ") } ?: userTitle ?: catName
     // 代墊沒有另一邊的帳戶（錢已記在那筆支出）：只寫「代墊」
     val accountText = move?.let { m -> lk.account(m.otherId)?.name?.let { m.where(it) } ?: if (m.kind == com.enwei.moneymanager.data.DebtKind.ADVANCE) "代墊" else "?" }
         ?: if (transfer) "${lk.account(t.accountId)?.name ?: "?"} → ${lk.account(t.toAccountId)?.name ?: "?"}" else lk.account(t.accountId)?.name.orEmpty()
-    val sub = listOfNotNull(catName.takeIf { (t.merchant?.isNotBlank() == true && !transfer) || move != null }, accountText.ifBlank { null }).joinToString(" · ")
+    val sub = listOfNotNull(catName.takeIf { (userTitle != null && !transfer) || move != null }, accountText.ifBlank { null }).joinToString(" · ")
     val selecting = TxnSelect.active
     val picked = selecting && t.id in TxnSelect.ids
     Row(

@@ -1603,7 +1603,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 val sure = named && account != null && status == TxnStatus.CONFIRMED
                 val t = base.copy(
                     type = TxnType.TRANSFER, accountId = if (inc) person.id else account?.id, toAccountId = if (inc) account?.id else person.id,
-                    merchant = if (inc) "收回 ${person.name} 欠款" else "償還 ${person.name} 欠款", status = if (sure) TxnStatus.CONFIRMED else TxnStatus.PENDING,
+                    // 往來不是商家：商家欄留空，清單標題依方向自動顯示
+                    merchant = null, status = if (sure) TxnStatus.CONFIRMED else TxnStatus.PENDING,
                 )
                 return insert(t, "RECORDED", "${if (inc) "收回 ${person.name} 欠款" else "償還 ${person.name} 欠款"} $amountText（往來，不算${if (inc) "收入" else "支出"}）" +
                     if (sure) "" else "，請確認")
@@ -2476,6 +2477,17 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
      * 往來對象頁的「收款」「付款」：只問錢的方向，種類依目前欠款自動決定。
      * [incoming] 對方把錢給你（他還你，或你向他借）；否則是你把錢給對方（借他，或還他）。
      */
+    /**
+     * 舊版把「收回 某人 欠款」等說法寫在商家欄：清掉（清單標題依方向自動顯示，不影響金額與欠款）。
+     * 只處理一邊是往來對象的轉帳，且商家欄是系統說法的；使用者自己填的名稱保留。
+     */
+    suspend fun clearDebtMerchants() {
+        val loans = db.accounts().all().filter { it.type == AccountType.LOAN }.map { it.id }.toSet()
+        if (loans.isEmpty()) return
+        db.txns().all().filter { it.type == TxnType.TRANSFER && ((it.accountId in loans) xor (it.toAccountId in loans)) && TxnLabels.isDebtPhrase(it.merchant) }
+            .map { it.id }.chunked(500).forEach { db.txns().clearMerchant(it) }
+    }
+
     suspend fun recordDebtMove(loanId: Long, otherId: Long, amount: Long, interest: Long, date: LocalDate, incoming: Boolean) {
         val acc = db.accounts().get(loanId) ?: return
         val info = settings.value.loans[loanId] ?: LoanInfo()
@@ -2487,7 +2499,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             TxnEntity(
                 type = TxnType.TRANSFER, amount = amount, currency = acc.currency,
                 accountId = if (incoming) loanId else otherId, toAccountId = if (incoming) otherId else loanId,
-                merchant = DebtMove(kind, loanId, otherId).sentence(who),
+                // 往來不是商家：商家欄留空，清單標題依當時的欠款方向自動顯示
+                merchant = null,
                 date = millis, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
             ),
         ).let { id -> Friends.afterSave(id) }   // 對象綁定了好友：同步這筆還款／借款

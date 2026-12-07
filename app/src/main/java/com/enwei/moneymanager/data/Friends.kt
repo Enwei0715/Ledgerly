@@ -385,7 +385,7 @@ object Friends {
                 val t = TxnEntity(
                     id = target?.id ?: 0, type = TxnType.TRANSFER, amount = s.total, currency = s.currency,
                     accountId = if (s.to == u) person else own, toAccountId = if (s.to == u) own else person,
-                    merchant = if (s.to == u) "收回 ${s.nameOf(other)} 欠款" else "償還 ${s.nameOf(other)} 欠款", date = s.date,
+                    merchant = null, date = s.date,
                 )
                 repo.saveTxn(t)
             }
