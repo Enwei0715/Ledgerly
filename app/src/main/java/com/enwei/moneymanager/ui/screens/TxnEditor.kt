@@ -272,7 +272,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     // 第一次記帳：簡短介紹這頁幾個重點
     if (id == 0L) com.enwei.moneymanager.ui.components.PageTour("editor", listOfNotNull(
         com.enwei.moneymanager.ui.components.Coach.Step("ed.amount", "金額", "點選此處以計算機輸入，可輸入算式；右上角可加入手續費。"),
-        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行為應收或應付金額；收回欠款不計入收入。") else null,
+        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少；收回欠款不計入收入。") else null,
         com.enwei.moneymanager.ui.components.Coach.Step("ed.merchant", "商家",
             if (settings.locationHints) "輸入時會推薦附近及曾記錄的店家，選取後將一併記錄位置。" else "輸入時會推薦曾記錄的店家，並帶入上次使用的分類與帳戶。"),
     ))
@@ -1747,8 +1747,12 @@ private fun SplitSection(
                 others > total -> "超過總額 ${m(others - total)}"
                 paidBy && mine <= 0 -> "你的部分必須大於 0"
                 !paidBy && meW == 0 && others < total -> "還有 ${m(total - others)} 未分配"
-                paidBy -> "應付 ${nameOf(rows.first())} ${m(mine)}"
-                else -> "應收 " + rows.filter { v(it) > 0 }.joinToString("、") { "${nameOf(it)} ${m(v(it))}" }
+                // 主詞＋動詞＋對象，避免「應收 某人 金額」被讀成某人應收
+                paidBy -> "你應付 ${nameOf(rows.first())} ${m(mine)}"
+                else -> rows.filter { v(it) > 0 }.let { owe ->
+                    if (owe.size > 1 && owe.all { v(it) == v(owe[0]) }) "${owe.joinToString("、") { nameOf(it) }} 各應付你 ${m(v(owe[0]))}"
+                    else owe.joinToString("・") { "${nameOf(it)} 應付你 ${m(v(it))}" }
+                }
             },
             fontSize = AppText.secondary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,

@@ -3746,3 +3746,5 @@ App 帳號	App account
 把好友碼傳給對方，或輸入對方的好友碼送出邀請；對方接受後即成為好友。	Send your friend code, or enter theirs to send an invite. You become friends once they accept.
 每位好友綁定一個往來對象（例如「小明」）。分帳、收付款涉及這位對象時，就會同步給這位好友。	Link each friend to one contact. Splits, receipts and payments involving that contact are synced to the friend.
 點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行為應收或應付金額；收回欠款不計入收入。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows the receivable or payable amount; repayments are not income.
+新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示誰應付誰多少。收款、付款與對帳單統一在往來對象頁操作。	When adding an expense, pick people under "Shared", then the payer and split method (equal, shares, exact amounts); the last line shows who owes whom. Receipts, payments and statements are handled on each contact's page.
+點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少；收回欠款不計入收入。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows who owes whom; repayments are not income.

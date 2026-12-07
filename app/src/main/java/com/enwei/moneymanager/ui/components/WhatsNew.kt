@@ -47,7 +47,7 @@ object WhatsNew {
             "account", "前往帳號", need = { Cloud.configured }),
         Item("friends", "好友與共用帳", "以好友碼加入好友，並將往來對象綁定好友。分帳由其中一方記錄後，對方確認即自動入帳，雙方不必重複記帳。",
             "friends", "前往好友", need = { Cloud.configured && it.featureSplit }),
-        Item("split2", "分帳與往來", "新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示應收或應付金額。收款、付款與對帳單統一在往來對象頁操作。",
+        Item("split2", "分帳與往來", "新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示誰應付誰多少。收款、付款與對帳單統一在往來對象頁操作。",
             "debts", "前往往來", need = { it.featureSplit }),
         Item("company", "公司概況", "股票頁的「公司概況」依主要業務、產品服務、主要市場與近況整理，並核對公司名稱，避免誤植為其他公司。",
             need = { it.featureStocks && it.aiEnabled }),
