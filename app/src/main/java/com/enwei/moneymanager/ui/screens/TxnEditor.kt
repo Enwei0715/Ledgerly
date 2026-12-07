@@ -451,6 +451,33 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         typeHist.filter { it.categoryId != null && it.status == TxnStatus.CONFIRMED && now - it.date < 365L * 86_400_000 }
     }
     val merchantPool = remember(typeHist) { typeHist.filter { !it.merchant.isNullOrBlank() }.distinctBy { it.merchant } }
+    // 記過的店在哪裡：付款時記下的位置＋手動指定或找到的店家位置（輸入店名時算距離用）
+    val merchantSpots = remember(typeHist) {
+        val byId = typeHist.associateBy { it.id }
+        val out = HashMap<String, MutableList<Pair<Double, Double>>>()
+        com.enwei.moneymanager.data.PlaceHints.samples(com.enwei.moneymanager.MoneyApp.instance).forEach { sp ->
+            val m = byId[sp.txnId]?.merchant?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            out.getOrPut(m) { mutableListOf() } += sp.lat to sp.lon
+        }
+        knownPlaces.forEach { (k, v) -> out.getOrPut(k) { mutableListOf() } += v }
+        out as Map<String, List<Pair<Double, Double>>>
+    }
+    val merchantCount = remember(typeHist) { typeHist.mapNotNull { it.merchant?.trim()?.takeIf { m -> m.isNotEmpty() } }.groupingBy { it }.eachCount() }
+    // 輸入店名時：記過、名稱對得上的店優先，由近到遠（沒有位置的排後面，再依記過次數），排在地圖搜尋結果前面
+    val memHits = remember(merchant, hereLoc, merchantCount, merchantSpots) {
+        val q = normName(merchant)
+        if (q.isEmpty()) emptyList() else {
+            val here = hereLoc
+            merchantCount.keys.filter { m -> m != merchant.trim() && normName(m).contains(q) }.map { m ->
+                val d = here?.let { h ->
+                    merchantSpots[m]?.minOfOrNull { (la, lo) ->
+                        val r = FloatArray(1); android.location.Location.distanceBetween(h.latitude, h.longitude, la, lo, r); r[0]
+                    }
+                }
+                m to d
+            }.sortedWith(compareBy<Pair<String, Float?>> { it.second ?: Float.MAX_VALUE }.thenByDescending { merchantCount[it.first] ?: 0 }).take(5)
+        }
+    }
     val noteCounts = remember(typeHist) { typeHist.mapNotNull { it.note?.trim()?.takeIf { n -> n.isNotEmpty() } }.groupingBy { it }.eachCount() }
     val notesByMerchant = remember(typeHist) {
         typeHist.filter { !it.note.isNullOrBlank() && !it.merchant.isNullOrBlank() }
@@ -868,12 +895,14 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                         Modifier.onFocusChanged { merchantFocused = it.isFocused; if (it.isFocused) panel = Panel.NONE }.coachTarget("ed.merchant"))
                 }
                 // 附近的店：還沒填商家（或正在填）時，點一下帶入
-                if (!isRepay && nearby.isNotEmpty() && type != TxnType.TRANSFER && (merchant.isBlank() || merchantFocused)) Row(
+                // 正在輸入：推薦列只留名稱對得上的（其餘的不相關，反而干擾）
+                val chips = if (merchantFocused && merchant.isNotBlank()) nearby.filter { normName(it).contains(normName(merchant)) && it != merchant.trim() } else nearby
+                if (!isRepay && chips.isNotEmpty() && type != TxnType.TRANSFER && (merchant.isBlank() || merchantFocused)) Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                         .padding(start = if (com.enwei.moneymanager.ui.AppearancePrefs.icons) 102.dp else 72.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    nearby.forEach { n ->
+                    chips.forEach { n ->
                         // 與說明的推薦同樣式：圓角底色小方框
                         Surface(
                             shape = RoundedCornerShape(com.enwei.moneymanager.ui.AppearancePrefs.cardRadius),
@@ -883,9 +912,26 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                     }
                 }
                 val placeIndent = if (com.enwei.moneymanager.ui.AppearancePrefs.icons) 102.dp else 72.dp
-                // Mapbox 搜尋結果：店名＋地址與距離，點一下帶入店名與位置
-                if (!isRepay && merchantFocused && mbResults.isNotEmpty() && type != TxnType.TRANSFER) Column(Modifier.fillMaxWidth().padding(start = placeIndent, end = 16.dp, top = 4.dp)) {
-                    mbResults.take(5).forEach { r ->
+                fun distText(m: Float) = if (m < 1000) "${m.toInt()} 公尺" else "%.1f 公里".format(m / 1000)
+                // 記過的店（名稱對得上，由近到遠）：排在地圖搜尋結果前面
+                val memShown = if (!isRepay && merchantFocused && type != TxnType.TRANSFER) memHits.filter { (m, _) -> m !in chips } else emptyList()
+                if (memShown.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = placeIndent, end = 16.dp, top = 4.dp)) {
+                    memShown.forEach { (m, d) ->
+                        Column(Modifier.fillMaxWidth().clickable {
+                            pickPlace(m, knownPlaces[m]); mbResults = emptyList(); focusManager.clearFocus()
+                        }.padding(vertical = 6.dp)) {
+                            Text(m, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull("記過 ${merchantCount[m] ?: 0} 次", d?.let { distText(it) }).joinToString("・"),
+                                fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        com.enwei.moneymanager.ui.components.LineDivider()
+                    }
+                }
+                // 地圖搜尋結果：店名＋地址與距離，點一下帶入店名與位置（和記過的店重複的不再列）
+                val memNames = memShown.map { normName(it.first) }
+                val mapShown = mbResults.filter { r -> val rn = normName(r.name); memNames.none { it == rn || rn.contains(it) || it.contains(rn) } }
+                if (!isRepay && merchantFocused && mapShown.isNotEmpty() && type != TxnType.TRANSFER) Column(Modifier.fillMaxWidth().padding(start = placeIndent, end = 16.dp, top = 4.dp)) {
+                    mapShown.take(if (memShown.isEmpty()) 5 else 3).forEach { r ->
                         Column(Modifier.fillMaxWidth().clickable {
                             pickPlace(r.name, r.lat to r.lon); mbResults = emptyList(); focusManager.clearFocus()
                         }.padding(vertical = 6.dp)) {
