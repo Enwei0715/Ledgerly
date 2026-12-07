@@ -1696,7 +1696,7 @@ private fun SplitSection(
     // 我的那一列：金額＝總額－其他人；平均、指定金額可切換分不分攤（別人付時一定分攤）
     FormRow("", color, false, onClick = {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (meW == 0) "我（不分攤）" else "我", fontSize = AppText.body, maxLines = 1, modifier = Modifier.weight(1f),
+            Text("我", fontSize = AppText.body, maxLines = 1, modifier = Modifier.weight(1f),
                 color = if (meW == 0) muted else MaterialTheme.colorScheme.onSurface)
             if (mode == 1) Stepper(meW, if (paidBy) 1 else 0) { onMyW(it) }
             else if (!paidBy) Row(verticalAlignment = Alignment.CenterVertically) {
