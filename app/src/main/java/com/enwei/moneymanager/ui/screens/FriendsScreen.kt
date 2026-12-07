@@ -104,7 +104,7 @@ fun FriendsScreen(nav: NavController) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 !Cloud.configured -> Notice("此版本尚未設定雲端服務")
-                !Cloud.canSignIn -> Notice("雲端設定缺少 Google 登入資訊：請在 Firebase 啟用 Google 登入後，重新下載設定檔並更新")
+                !Cloud.canSignIn -> Notice("此版本的 Google 登入設定不完整，暫時無法登入；請更新至下一版。")
                 user == null -> AppCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("和好友共用分帳", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
