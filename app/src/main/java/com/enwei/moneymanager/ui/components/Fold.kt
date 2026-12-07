@@ -4,6 +4,11 @@ import com.enwei.moneymanager.ui.AppText
 
 import android.content.Context
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +67,27 @@ fun FoldToggle(open: Boolean, count: Int? = null, modifier: Modifier = Modifier)
             Icon(
                 if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 卡片底部的動作按鈕（展開明細、顯示全部、重新整理…）：整列寬、有底色，一眼看得出可以點。
+ * [open] 不為 null 時加上展開／收起箭頭。
+ */
+@Composable
+fun CardMore(text: String, open: Boolean? = null, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (enabled) 1f else 0.5f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(Modifier.padding(vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text(text, fontSize = AppText.secondary, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+            if (open != null) Icon(
+                if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(start = 2.dp).size(18.dp),
             )
         }
     }

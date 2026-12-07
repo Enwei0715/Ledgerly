@@ -1211,7 +1211,7 @@ object GroqAi {
             ?.filter { p -> p.length in 2..12 && p.none { it.isDigit() } && text.contains(p) }?.distinct()?.take(5)
     }
 
-    /** 一句話說明這家公司在做什麼（股票資訊頁用，結果會快取）。 */
+    /** 公司概況（股票資訊頁用，結果會快取）。 */
     suspend fun describeCompany(symbol: String, name: String): String? = describeCompany(symbol, name, "")?.first
 
     /**
@@ -1220,14 +1220,24 @@ object GroqAi {
      */
     suspend fun describeCompany(symbol: String, name: String, data: String): Pair<String, String>? {
         if (!enabled) return null
+        // 固定格式：每家公司都是同樣三項，用正式、精簡的書面語；並回報描述的是哪家公司，名稱對不上就不採用（避免講成別家）
         val r = chatJson(
-            "你是台股資料助理。根據下面的資料（產業類別、近期新聞、月營收）用繁體中文說明這家台灣上市櫃公司：" +
-                "d＝主要業務、產品與所屬產業（50 字內）；recent＝近況（40 字內，只根據資料裡的新聞與營收，附具體數字；資料沒有就空字串）。" +
-                "不知道就回空字串，不要編造。只回 JSON：{\"d\": 說明, \"recent\": 近況}",
-            "$symbol $name\n$data".take(2500), 300, task = AiTask.COMPANY,
+            "你是台股資料助理，以繁體中文、正式精簡的書面語整理台灣上市櫃公司「$symbol $name」的概況。" +
+                "只描述這家公司本身：資料裡的新聞可能提到客戶、同業或其他公司，不可把其他公司的業務當成這家公司的。" +
+                "欄位：company＝你描述的公司簡稱（必須是「$name」）；main＝主要業務與所屬產業，25 字內，以名詞片語開頭（例如「統包工程服務，屬油電燃氣業」），不要以公司名稱或「這家公司」開頭；" +
+                "products＝主要產品或服務，以頓號分隔，25 字內；market＝主要客戶或市場，20 字內；" +
+                "recent＝近況，40 字內，只根據資料裡的新聞與營收並附具體數字，資料沒有就空字串。" +
+                "不確定的欄位回空字串，不要編造。只回 JSON：{\"company\": 簡稱, \"main\": 主要業務, \"products\": 產品服務, \"market\": 主要市場, \"recent\": 近況}",
+            "$symbol $name\n$data".take(2500), 350, task = AiTask.COMPANY,
         ) ?: return null
-        val d = r.str("d")?.trim()?.take(100).orEmpty()
-        if (d.isEmpty()) return null
+        fun norm(x: String) = x.replace(Regex("[\\s　股份有限公司-]|-KY|KY"), "")
+        val who = norm(r.str("company").orEmpty())
+        if (name.isNotBlank() && who.isNotEmpty() && !(who.contains(norm(name)) || norm(name).contains(who))) return null
+        fun clean(k: String, n: Int) = r.str(k)?.trim()?.trimEnd('。')?.take(n).orEmpty()
+        val main = clean("main", 40)
+        if (main.isEmpty()) return null
+        val d = listOf("主要業務" to main, "產品服務" to clean("products", 40), "主要市場" to clean("market", 32))
+            .filter { it.second.isNotEmpty() }.joinToString("\n") { "${it.first}：${it.second}" }
         return d to r.str("recent")?.trim()?.take(80).orEmpty()
     }
 

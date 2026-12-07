@@ -731,7 +731,7 @@ fun NotificationSettingsScreen(nav: NavController) {
                 }
                 testMsg?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.primary, fontSize = AppText.caption, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
                 if (shown.size > 20) item {
-                    TextButton(onClick = { allLog = !allLog }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(if (allLog) "收起" else "顯示更多紀錄") }
+                    com.enwei.moneymanager.ui.components.CardMore(if (allLog) "收起" else "顯示更多紀錄", open = allLog, modifier = Modifier.padding(horizontal = 16.dp)) { allLog = !allLog }
                 }
             }
             item { Spacer(Modifier.height(32.dp)) }

@@ -100,9 +100,7 @@ fun DebtsScreen(nav: NavController) {
             }
             items(open, key = { "p${it.account.id}" }) { b -> PersonRow(nav, b.account, b.balance, st.loans[b.account.id], lastMove[b.account.id]) }
             if (settled.isNotEmpty()) item {
-                TextButton(onClick = { showSettled = !showSettled }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text((if (showSettled) "收起" else "已結清") + "（${settled.size}）")
-                }
+                com.enwei.moneymanager.ui.components.CardMore((if (showSettled) "收起" else "已結清") + "（${settled.size}）", open = showSettled, modifier = Modifier.padding(horizontal = 16.dp)) { showSettled = !showSettled }
             }
             if (showSettled) items(settled, key = { "s${it.account.id}" }) { b -> PersonRow(nav, b.account, 0, st.loans[b.account.id], lastMove[b.account.id]) }
             item { Spacer(Modifier.height(32.dp)) }

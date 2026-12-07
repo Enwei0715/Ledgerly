@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
  */
 object CompanyInfo {
     @Serializable
-    data class Entry(val text: String, val recent: String = "", val at: Long = 0, val basis: String = "")
+    data class Entry(val text: String, val recent: String = "", val at: Long = 0, val basis: String = "", val v: Int = 1)
 
     const val STALE_DAYS = 14
     private val json = Json { ignoreUnknownKeys = true }
@@ -28,7 +28,10 @@ object CompanyInfo {
         prefs(c).edit().putString("all", json.encodeToString(ser, all + (symbol to e))).apply()
     }
 
-    fun stale(e: Entry?) = e == null || e.at == 0L || System.currentTimeMillis() - e.at > STALE_DAYS * 86_400_000L
+    /** 2＝固定格式（主要業務／產品服務／主要市場）；舊格式會自動重新整理 */
+    const val VERSION = 2
+
+    fun stale(e: Entry?) = e == null || e.v < VERSION || e.at == 0L || System.currentTimeMillis() - e.at > STALE_DAYS * 86_400_000L
 
     /** 蒐集資料並請 AI 整理；回傳新的說明（AI 沒有回覆時為 null）。 */
     suspend fun refresh(c: Context, symbol: String, name: String, news: List<NewsItem>): Entry? {
@@ -50,7 +53,7 @@ object CompanyInfo {
             }
         }
         val (d, r) = com.enwei.moneymanager.net.GroqAi.describeCompany(symbol, name, data) ?: return null
-        val e = Entry(d, r, System.currentTimeMillis(), basis.joinToString("・").ifEmpty { "公司名稱（沒有其他資料）" })
+        val e = Entry(d, r, System.currentTimeMillis(), basis.joinToString("・").ifEmpty { "公司名稱（沒有其他資料）" }, VERSION)
         put(c, symbol, e)
         // 對話與報告也會用到公司說明
         com.enwei.moneymanager.MoneyApp.news.update { it.copy(business = it.business + (symbol to d)) }

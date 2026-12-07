@@ -698,7 +698,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                             ).joinToString("、"), fontSize = AppText.secondary)
                         }
                     }
-                    if (divList.isNotEmpty()) TextButton(onClick = { allDivs = !allDivs }) { Text(if (allDivs) "收起明細" else "除權息明細（${minOf(divList.size, 20)} 次）") }
+                    if (divList.isNotEmpty()) com.enwei.moneymanager.ui.components.CardMore(if (allDivs) "收起明細" else "除權息明細（${minOf(divList.size, 20)} 次）", open = allDivs) { allDivs = !allDivs }
                     val mine = trades.filter { it.market == market && it.symbol.equals(symbol, true) && it.side == com.enwei.moneymanager.core.StockSide.CASH_DIVIDEND }
                     if (mine.isNotEmpty()) Text("我已領現金股利 ${amt(mine.sumOf { it.cashAmount })}（${mine.map { it.date }.distinct().size} 次）", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary)
                 }
@@ -706,7 +706,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
             // 公司業務（AI 整理；設定裡關掉 AI 就不顯示）
             if (dtab == 2 && settings.aiEnabled) com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("這家公司做什麼", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+                    Text("公司概況", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     var info by remember(symbol) { mutableStateOf(com.enwei.moneymanager.data.CompanyInfo.get(ctx, symbol)) }
                     var busy by remember { mutableStateOf(false) }
@@ -725,14 +725,24 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                             com.enwei.moneymanager.work.ReportJob.state.value?.running != true) refresh()
                     }
                     val text = info?.text ?: business
-                    text?.let { Text(it, fontSize = AppText.body) }
-                    info?.recent?.takeIf { it.isNotBlank() }?.let { Text("近況：$it", fontSize = AppText.secondary) }
+                    // 固定格式「項目：內容」逐行顯示，項目名稱用次要色
+                    text?.lines()?.filter { it.isNotBlank() }?.forEach { line ->
+                        val k = line.substringBefore('：', "")
+                        if (k.isNotEmpty() && k.length <= 4) Row {
+                            Text(k, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+                            Text(line.substringAfter('：'), fontSize = AppText.body, modifier = Modifier.weight(1f))
+                        } else Text(line, fontSize = AppText.body)
+                    }
+                    info?.recent?.takeIf { it.isNotBlank() }?.let { Row {
+                        Text("近況", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+                        Text(it, fontSize = AppText.body, modifier = Modifier.weight(1f))
+                    } }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (info != null) Text(
                         "AI 依 ${info!!.basis} 整理 · " + java.text.SimpleDateFormat("M/d", java.util.Locale.TAIWAN).format(java.util.Date(info!!.at)),
                         fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (GroqAi.enabled) TextButton(onClick = { refresh() }, enabled = !busy) { Text(if (text == null) "請 AI 依新聞與營收說明" else "重新整理") }
+                    if (GroqAi.enabled) com.enwei.moneymanager.ui.components.CardMore(if (text == null) "請 AI 依新聞與營收整理" else "重新整理", enabled = !busy) { refresh() }
                     else if (text == null) Text("開啟 AI 後可以查看", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -742,7 +752,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                     var allNews by remember { mutableStateOf(false) }
                     Text("相關新聞（${news.size}）", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
                     news.take(if (allNews) news.size else 3).forEach { NewsLine(it) }
-                    if (news.size > 3) TextButton(onClick = { allNews = !allNews }) { Text(if (allNews) "收起" else "顯示全部 ${news.size} 則") }
+                    if (news.size > 3) com.enwei.moneymanager.ui.components.CardMore(if (allNews) "收起" else "顯示全部 ${news.size} 則", open = allNews) { allNews = !allNews }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -770,8 +780,7 @@ private fun InfoGrid(items: List<Pair<String, String>>) {
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    if (rows.size > 1) Text(if (fold.open) "收起" else "更多數據", fontSize = AppText.caption, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clickable { fold.toggle() }.padding(vertical = 4.dp))
+    if (rows.size > 1) com.enwei.moneymanager.ui.components.CardMore(if (fold.open) "收起" else "更多數據", open = fold.open) { fold.toggle() }
 }
 
 /** 一則新聞：多空色點＋標題、來源與時間。 */

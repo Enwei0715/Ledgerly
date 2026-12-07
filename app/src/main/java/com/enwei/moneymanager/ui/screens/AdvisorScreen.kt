@@ -1345,9 +1345,7 @@ private fun NewsTab(nav: NavController, store: NewsStore) {
                     }
                 }
                 if (themes.size > 15) item {
-                    TextButton(onClick = { allThemes = !allThemes }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (allThemes) "只看前 15 個題材" else "顯示全部 ${themes.size} 個題材")
-                    }
+                    com.enwei.moneymanager.ui.components.CardMore(if (allThemes) "只看前 15 個題材" else "顯示全部 ${themes.size} 個題材", open = allThemes) { allThemes = !allThemes }
                 }
             } else {
                 if (filteredOrNull == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
