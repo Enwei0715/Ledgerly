@@ -65,7 +65,7 @@ fun FriendsScreen(nav: NavController) {
     com.enwei.moneymanager.ui.components.PageTour("friends", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step(null, "共用帳", "和好友分帳時，由付錢或記帳的一方記一次；分帳裡的對象綁定好友後，對方會在這裡收到，確認後自動記入他的帳，不會重複記帳。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "好友碼", "把好友碼傳給對方，或輸入對方的好友碼送出邀請；對方接受後即成為好友。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "綁定往來對象", "每位好友綁定一個往來對象（例如「小明」）。分帳、結清這位對象時，就會同步給這位好友。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "綁定往來對象", "每位好友綁定一個往來對象（例如「小明」）。分帳、收付款涉及這位對象時，就會同步給這位好友。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "隱私", "雲端只保存共用的帳（日期、事由、總額、每人的部分），不包含你的帳戶、餘額與其他交易。App 在背景約每 15 分鐘檢查一次新的共用帳。"),
     ))
     val ctx = LocalContext.current

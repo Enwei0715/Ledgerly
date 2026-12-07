@@ -73,7 +73,7 @@ object Coach {
         S(null, Step("txns.search", "搜尋與篩選", "依店家、說明、分類、帳戶或期間查詢交易，並檢視篩選結果的圖表與趨勢。", tab = "txns")),
         S(null, Step("tab.stats", "統計", "分類比例與收支趨勢；可切換期間與收入、支出。", tab = "stats")),
         S(null, Step("tab.accounts", "資產", "所有帳戶依群組列出，頂端為資產、負債與合計；信用卡依帳單週期計算本期應繳與未出帳金額。", tab = "accounts")),
-        S("split", Step("ac.debts", "往來", "與他人分攤費用、代墊與借還款的紀錄集中於此，列出每位對象的應收與應付；點選對象可查看明細並記錄還款。", tab = "accounts")),
+        S("split", Step("ac.debts", "往來", "與他人分攤費用、代墊與借還款的紀錄集中於此，列出每位對象的應收與應付；點選對象可收款、付款或傳送對帳單。右上角可前往好友，與好友共用分帳。", tab = "accounts")),
         S("stocks", Step("ac.tab1", "股票", "分為「持股」與「觀察」：持股為實際買入、計入資產的股票，顯示市值與損益；觀察僅追蹤報價。右上角可新增交易與更新股價。", tab = "accounts")),
         S("stocks", Step("tab.assistant", "投資", if (ai) "今日報告、問 AI、新聞整理與紀律四個分頁：AI 依你的持股與新聞產生每日報告，紀律分頁依你設定的門檻提示停損與停利。"
             else "「新聞」依題材整理財經新聞，「紀律」依你設定的門檻提示停損與停利；完成 AI 設定後，另有每日報告與 AI 問答。", tab = "assistant")),
@@ -85,7 +85,7 @@ object Coach {
         S(null, Step("tool.review", "收支分析", "依期間整理支出總覽、與前期的變化及消費習慣" + (if (ai) "；AI 建議分頁會指出可調整之處。" else "。"), tab = "more")),
         S("map", Step("tool.merchants", "店家位置", "管理已記錄的店家位置；設定 Google Places 或 Mapbox 金鑰可提高店家搜尋的準確度，未設定時使用 OpenStreetMap。", tab = "more")),
         S(null, Step("tool.backup", "備份", "所有資料只存在這支手機；建議設定自動備份到雲端硬碟，換手機時在新手機還原即可。", tab = "more")),
-        S(null, Step("more.settings", "設定", "外觀、記帳方式、通知與 AI 等設定。每個功能的開關在各自的分組第一列，「一般」裡有使用模式與「功能設定檢查」。", tab = "more")),
+        S(null, Step("more.settings", "設定", "最上方為「帳號」，以 Google 帳號登入後可使用好友與共用帳。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。", tab = "more")),
         S(null, Step(null, "導覽完成", "第一次進入各頁面時，還會有該頁的詳細說明。如需再次查看，請至「設定 → 關於 → 新手導覽」。", tab = "txns")),
     )
 

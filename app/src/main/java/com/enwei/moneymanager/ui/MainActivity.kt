@@ -176,6 +176,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     AppScaffold(nav)
                     // 第一次開啟：新手導覽
                     com.enwei.moneymanager.ui.components.Onboarding.Host { r -> runCatching { nav.navigate(r) } }
+                    // 更新後第一次開啟：列出這次的新功能（可前往或略過）
+                    com.enwei.moneymanager.ui.components.WhatsNew.Host { r -> runCatching { nav.openRoute(r) } }
                     // 聚光燈導覽（新手導覽最後一步之後開始）
                     com.enwei.moneymanager.ui.components.CoachOverlay { r -> runCatching { nav.openRoute(r) } }
                     // 開啟 App 時檢查新版，有的話跳出更新視窗（可略過這版）

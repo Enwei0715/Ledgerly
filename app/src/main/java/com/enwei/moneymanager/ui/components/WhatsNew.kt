@@ -1,0 +1,106 @@
+package com.enwei.moneymanager.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.enwei.moneymanager.BuildConfig
+import com.enwei.moneymanager.MoneyApp
+import com.enwei.moneymanager.data.AppSettings
+import com.enwei.moneymanager.net.Cloud
+import com.enwei.moneymanager.ui.AppText
+
+/**
+ * 更新內容：已在使用的人更新後第一次開啟 App 時，列出還沒看過的新功能（可直接前往該頁，或略過）。
+ * 新功能上線時在 [items] 最前面加一項（id 不可重複、不可改）；剛安裝的人走新手導覽，所有項目直接標為看過。
+ * 日後可於「設定 → 關於 → 更新內容」重新查看。
+ */
+object WhatsNew {
+    /** [need]：功能沒開（或此版本不能用）時不介紹；[route] 前往的頁面，null＝沒有專屬頁面 */
+    data class Item(val id: String, val title: String, val body: String, val route: String? = null, val action: String = "前往", val need: (AppSettings) -> Boolean = { true })
+
+    /** 新的在前 */
+    val items = listOf(
+        Item("account", "App 帳號", "設定首頁最上方新增「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。",
+            "account", "前往帳號", need = { Cloud.configured }),
+        Item("friends", "好友與共用帳", "以好友碼加入好友，並將往來對象綁定好友。分帳由其中一方記錄後，對方確認即自動入帳，雙方不必重複記帳。",
+            "friends", "前往好友", need = { Cloud.configured && it.featureSplit }),
+        Item("split2", "分帳與往來", "新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示應收或應付金額。收款、付款與對帳單統一在往來對象頁操作。",
+            "debts", "前往往來", need = { it.featureSplit }),
+        Item("company", "公司概況", "股票頁的「公司概況」依主要業務、產品服務、主要市場與近況整理，並核對公司名稱，避免誤植為其他公司。",
+            need = { it.featureStocks && it.aiEnabled }),
+        Item("merchant", "店家建議", "輸入店家名稱時，曾記錄過的店家優先列出，並標示記錄次數與距離。", need = { it.locationHints }),
+    )
+
+    private val prefs by lazy { MoneyApp.instance.getSharedPreferences("whats_new", android.content.Context.MODE_PRIVATE) }
+    /** 目前顯示中的項目；null＝不顯示 */
+    val open = mutableStateOf<List<Item>?>(null)
+
+    private fun unseen(s: AppSettings) = items.filter { !prefs.getBoolean(it.id, false) && it.need(s) }
+    private fun mark(list: List<Item>) = prefs.edit().apply { list.forEach { putBoolean(it.id, true) } }.apply()
+    /** 新安裝：新手導覽已介紹全部功能，更新內容不必再出現 */
+    fun markAll() = mark(items)
+    /** 「設定 → 關於 → 更新內容」：列出目前可用的全部項目 */
+    fun showAll() { open.value = items.filter { it.need(MoneyApp.repo.settings.value) } }
+
+    @Composable
+    fun Host(onOpen: (String) -> Unit) {
+        val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
+        LaunchedEffect(settings.onboarded) {
+            kotlinx.coroutines.delay(800)
+            if (settings.onboarded && !Onboarding.show.value && Coach.step < 0 && open.value == null)
+                unseen(settings).takeIf { it.isNotEmpty() }?.let { open.value = it }
+        }
+        val list = open.value ?: return
+        fun close() { mark(list); open.value = null }
+        androidx.activity.compose.BackHandler { close() }
+        Surface(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+            color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f).padding(top = 12.dp)) {
+                        Text("更新內容", fontSize = AppText.display, fontWeight = FontWeight.SemiBold)
+                        Text("帳理 ${BuildConfig.VERSION_NAME}", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { close() }) { Text("略過") }
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    list.forEach { item ->
+                        AppCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(item.title, fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+                                Text(item.body, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                item.route?.let { r -> CardMore(item.action) { close(); onOpen(r) } }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.padding(top = 8.dp))
+                Button(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("知道了") }
+            }
+        }
+    }
+}

@@ -471,6 +471,7 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
 
                 sec("關於")
                 cfg("新手導覽") { com.enwei.moneymanager.ui.components.Onboarding.show.value = true }
+                cfg("更新內容") { com.enwei.moneymanager.ui.components.WhatsNew.showAll() }
                 // 回報問題：先在 App 內寫問題、看得到要附上的裝置資訊，再選傳送方式
                 cfg("回報問題") { nav.navigate("report") }
                 // 隱私權政策：正式條文放在 App 內

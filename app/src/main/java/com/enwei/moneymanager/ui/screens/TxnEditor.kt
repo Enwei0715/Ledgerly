@@ -1,5 +1,6 @@
 package com.enwei.moneymanager.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
 import com.enwei.moneymanager.ui.components.coachTarget
 import com.enwei.moneymanager.ui.AppText
 
@@ -271,7 +272,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     // 第一次記帳：簡短介紹這頁幾個重點
     if (id == 0L) com.enwei.moneymanager.ui.components.PageTour("editor", listOfNotNull(
         com.enwei.moneymanager.ui.components.Coach.Step("ed.amount", "金額", "點選此處以計算機輸入，可輸入算式；右上角可加入手續費。"),
-        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。最下方一行即時顯示你的支出與應收、應付金額；收回欠款不計入收入。") else null,
+        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行為應收或應付金額；收回欠款不計入收入。") else null,
         com.enwei.moneymanager.ui.components.Coach.Step("ed.merchant", "商家",
             if (settings.locationHints) "輸入時會推薦附近及曾記錄的店家，選取後將一併記錄位置。" else "輸入時會推薦曾記錄的店家，並帶入上次使用的分類與帳戶。"),
     ))
@@ -1698,8 +1699,11 @@ private fun SplitSection(
             Text(if (meW == 0) "我（不分攤）" else "我", fontSize = AppText.body, maxLines = 1, modifier = Modifier.weight(1f),
                 color = if (meW == 0) muted else MaterialTheme.colorScheme.onSurface)
             if (mode == 1) Stepper(meW, if (paidBy) 1 else 0) { onMyW(it) }
-            else if (!paidBy) Text(if (meW == 0) "分攤" else "不分攤", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onMyW(if (meW == 0) 1 else 0) }.padding(horizontal = 8.dp, vertical = 4.dp))
+            else if (!paidBy) Row(verticalAlignment = Alignment.CenterVertically) {
+                // 開關表示「我有沒有分攤」：關掉＝整筆由其他人分攤（代墊）
+                Text("分攤", fontSize = AppText.secondary, color = muted, maxLines = 1)
+                androidx.compose.material3.Switch(meW > 0, { onMyW(if (it) 1 else 0) }, Modifier.padding(start = 6.dp).graphicsLayer { scaleX = 0.8f; scaleY = 0.8f })
+            }
             Text(Money.symbolOf(currency) + " " + minorToExpr(mine.coerceAtLeast(0)), fontSize = AppText.body, maxLines = 1,
                 color = muted, modifier = Modifier.widthIn(min = 96.dp).padding(horizontal = 11.dp, vertical = 7.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
@@ -1734,7 +1738,7 @@ private fun SplitSection(
             }
         }
     }
-    // 結果：一行說清楚誰付、你的支出、誰欠誰；分錯時標紅
+    // 結果：只寫往來結果（誰應付誰多少）；總額在最上方、你的支出在「我」那一列，不重複。分錯時標紅
     if (total != null) FormRow("", color, false, onClick = {}) {
         val m = { x: Long -> Money.withSymbol(x, currency) }
         val err = others > total || (paidBy && mine <= 0) || (!paidBy && meW == 0 && others < total)
@@ -1743,8 +1747,8 @@ private fun SplitSection(
                 others > total -> "超過總額 ${m(others - total)}"
                 paidBy && mine <= 0 -> "你的部分必須大於 0"
                 !paidBy && meW == 0 && others < total -> "還有 ${m(total - others)} 未分配"
-                paidBy -> "${nameOf(rows.first())} 付款 ${m(total)}・你的支出 ${m(mine)}・應付 ${nameOf(rows.first())} ${m(mine)}"
-                else -> "你付款 ${m(total)}・你的支出 ${m(mine)}・應收 ${m(others)}"
+                paidBy -> "應付 ${nameOf(rows.first())} ${m(mine)}"
+                else -> "應收 " + rows.filter { v(it) > 0 }.joinToString("、") { "${nameOf(it)} ${m(v(it))}" }
             },
             fontSize = AppText.secondary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,

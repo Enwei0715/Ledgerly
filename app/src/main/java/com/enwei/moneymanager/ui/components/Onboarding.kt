@@ -119,6 +119,8 @@ object Onboarding {
         fun finish(tour: Boolean = false) {
             show.value = false
             MoneyApp.repo.settings.update { it.copy(onboarded = true) }
+            // 新手導覽已介紹全部功能：更新內容不再另外跳出
+            WhatsNew.markAll()
             if (tour) Coach.start(MoneyApp.repo.settings.value, w)
             picked.value = null
         }

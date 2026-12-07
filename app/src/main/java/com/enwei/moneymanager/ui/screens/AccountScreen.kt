@@ -66,6 +66,9 @@ fun AccountScreen(nav: NavController) {
         busy = true
         scope.launch { runCatching { block() }.onFailure { snack.showSnackbar(it.message ?: "發生錯誤") }; busy = false }
     }
+    com.enwei.moneymanager.ui.components.PageTour("account", listOf(
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "帳號", "以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料保存在手機，不會上傳；雲端只保存與好友共用的帳。"),
+    ))
     Scaffold(topBar = { BackTopBar("帳號", { nav.popBackStack() }) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(
             Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -82,6 +85,9 @@ fun AccountScreen(nav: NavController) {
                         Button(onClick = { act { Cloud.signIn(ctx); Friends.sync() } }, enabled = Cloud.canSignIn, modifier = Modifier.fillMaxWidth()) {
                             Text("使用 Google 登入")
                         }
+                        // 建置時的 Firebase 設定沒有 Google 登入用的 Web client：按鈕無法使用，直接說明原因
+                        if (!Cloud.canSignIn) Text("此版本的 Google 登入設定不完整，暫時無法登入；請更新至下一版。",
+                            fontSize = AppText.label, color = MaterialTheme.colorScheme.error)
                     }
                 }
                 else -> AppCard(Modifier.fillMaxWidth()) {

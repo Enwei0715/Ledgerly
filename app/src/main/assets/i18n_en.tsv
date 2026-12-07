@@ -3727,3 +3727,22 @@ AI 暫時無法完成檢討，請稍後再試	AI couldn't finish the review. Try
 應收合計超過總額	Total receivable exceeds the total
 借出（應收）	Lent (receivable)
 借入（應付）	Borrowed (payable)
+App 帳號	App account
+設定首頁最上方新增「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。	An "Account" entry now sits at the top of Settings. Sign in with Google to use cloud features such as friends and shared bills. Your records stay on this phone.
+前往帳號	Open account
+以好友碼加入好友，並將往來對象綁定好友。分帳由其中一方記錄後，對方確認即自動入帳，雙方不必重複記帳。	Add friends by friend code and link them to contacts. When one side records a split, the other confirms it and it is added automatically, so no one records it twice.
+前往好友	Open friends
+分帳與往來	Splits and balances
+新增支出時，於「往來」選擇對象，再選付款人與分法（平均、份數、指定金額），最下方顯示應收或應付金額。收款、付款與對帳單統一在往來對象頁操作。	When adding an expense, pick people under "Shared", then the payer and split method (equal, shares, exact amounts); the last line shows what is receivable or payable. Receipts, payments and statements are handled on each contact's page.
+前往往來	Open balances
+股票頁的「公司概況」依主要業務、產品服務、主要市場與近況整理，並核對公司名稱，避免誤植為其他公司。	"Company profile" on the stock page is organized into business, products, markets and recent news, and checks the company name to avoid mixing up companies.
+店家建議	Merchant suggestions
+輸入店家名稱時，曾記錄過的店家優先列出，並標示記錄次數與距離。	While typing a merchant, places you have used before are listed first with visit count and distance.
+此版本的 Google 登入設定不完整，暫時無法登入；請更新至下一版。	Google sign-in is not fully configured in this version. Please update to the next version.
+以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料保存在手機，不會上傳；雲端只保存與好友共用的帳。	Sign in with Google to use cloud features such as friends and shared bills. Your records stay on this phone; only bills shared with friends are stored in the cloud.
+與他人分攤費用、代墊與借還款的紀錄集中於此，列出每位對象的應收與應付；點選對象可收款、付款或傳送對帳單。右上角可前往好友，與好友共用分帳。	Splits, advances and loans are gathered here with each person's receivable and payable. Tap a person to record a receipt or payment, or send a statement. Use the top-right button to open friends and share splits.
+最上方為「帳號」，以 Google 帳號登入後可使用好友與共用帳。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。	"Account" is at the top: sign in with Google to use friends and shared bills. Below are appearance, entry, notification and AI settings; "About" lets you replay the tour and view what's new.
+和好友分帳時，由付錢或記帳的一方記一次；分帳裡的對象綁定好友後，對方會在這裡收到，確認後自動記入他的帳，不會重複記帳。	When splitting with friends, whoever pays or records it enters it once. If the person is linked to a friend, they receive it here and it is added to their records after confirming, with no double entry.
+把好友碼傳給對方，或輸入對方的好友碼送出邀請；對方接受後即成為好友。	Send your friend code, or enter theirs to send an invite. You become friends once they accept.
+每位好友綁定一個往來對象（例如「小明」）。分帳、收付款涉及這位對象時，就會同步給這位好友。	Link each friend to one contact. Splits, receipts and payments involving that contact are synced to the friend.
+點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行為應收或應付金額；收回欠款不計入收入。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows the receivable or payable amount; repayments are not income.
