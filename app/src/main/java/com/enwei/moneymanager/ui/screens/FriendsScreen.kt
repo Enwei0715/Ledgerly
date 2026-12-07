@@ -1,0 +1,303 @@
+package com.enwei.moneymanager.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.enwei.moneymanager.core.Money
+import com.enwei.moneymanager.data.AccountType
+import com.enwei.moneymanager.data.Friends
+import com.enwei.moneymanager.data.TxnEntity
+import com.enwei.moneymanager.net.Cloud
+import com.enwei.moneymanager.ui.AppText
+import com.enwei.moneymanager.ui.components.AppCard
+import com.enwei.moneymanager.ui.components.BackTopBar
+import com.enwei.moneymanager.ui.components.Text
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * 好友與共用帳：登入、好友碼、加好友、好友綁定往來對象、確認好友傳來的共用帳。
+ */
+@Composable
+fun FriendsScreen(nav: NavController) {
+    com.enwei.moneymanager.ui.components.PageTour("friends", listOf(
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "共用帳", "和好友分帳時，由付錢或記帳的一方記一次；分帳裡的對象綁定好友後，對方會在這裡收到，確認後自動記入他的帳，不會重複記帳。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "好友碼", "把好友碼傳給對方，或輸入對方的好友碼送出邀請；對方接受後即成為好友。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "綁定往來對象", "每位好友綁定一個往來對象（例如「小明」）。分帳、結清這位對象時，就會同步給這位好友。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "隱私", "雲端只保存共用的帳（日期、事由、總額、每人的部分），不包含你的帳戶、餘額與其他交易。App 在背景約每 15 分鐘檢查一次新的共用帳。"),
+    ))
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val user by Cloud.user.collectAsStateWithLifecycle()
+    val friends by Friends.friends.collectAsStateWithLifecycle()
+    val inbox by Friends.inbox.collectAsStateWithLifecycle()
+    val code by Friends.code.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+    fun act(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { block() }.onFailure { e -> snack.showSnackbar(e.message ?: "發生錯誤") }
+            busy = false
+        }
+    }
+    LaunchedEffect(user?.uid) {
+        if (user != null) act { Friends.ensureProfile(); Friends.refresh(); Friends.markSeen() }
+        com.enwei.moneymanager.notify.AppNotices.clearFor(ctx, "friends")
+    }
+    Scaffold(
+        topBar = {
+            BackTopBar("好友與共用帳", { nav.popBackStack() }) {
+                if (user != null) IconButton(onClick = { act { Friends.refresh() } }) { Icon(Icons.Filled.Refresh, "重新整理") }
+            }
+        },
+        snackbarHost = { SnackbarHost(snack) },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            when {
+                !Cloud.configured -> Notice("此版本尚未設定雲端服務")
+                !Cloud.canSignIn -> Notice("雲端設定缺少 Google 登入資訊：請在 Firebase 啟用 Google 登入後，重新下載設定檔並更新")
+                user == null -> AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("和好友共用分帳", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+                        Text("一方記帳，另一方確認即可，雙方金額一致、不重複記帳。雲端只保存共用的帳。", fontSize = AppText.secondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { act { Cloud.signIn(ctx); Friends.sync() } }, modifier = Modifier.fillMaxWidth()) { Text("使用 Google 登入") }
+                    }
+                }
+                else -> {
+                    ProfileCard(user!!.name, code, onRename = { n -> act { Friends.rename(n) } }, onShare = { c ->
+                        ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, "在帳理加我為好友，好友碼：$c"), null))
+                    })
+                    AddFriendCard { c -> act { snack.showSnackbar(Friends.addByCode(c)) } }
+                    if (inbox.isNotEmpty()) InboxCard(inbox, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, act = ::act)
+                    FriendsCard(friends, act = ::act)
+                    TextButton(onClick = { Cloud.signOut() }) { Text("登出 ${user!!.email}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String) = AppCard(Modifier.fillMaxWidth()) {
+    Text(text, Modifier.padding(16.dp), fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun ProfileCard(name: String, code: String?, onRename: (String) -> Unit, onShare: (String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("我的好友碼", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(code ?: "……", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
+                }
+                if (code != null) {
+                    TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(code)) }) { Text("複製") }
+                    TextButton(onClick = { onShare(code) }) { Text("分享") }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("顯示名稱：$name", Modifier.weight(1f), fontSize = AppText.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("修改", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { editing = true }.padding(4.dp))
+            }
+        }
+    }
+    if (editing) {
+        var v by remember { mutableStateOf(name) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("顯示名稱") },
+            text = { OutlinedTextField(v, { v = it.take(20) }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { editing = false; onRename(v) }) { Text("儲存") } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun AddFriendCard(onAdd: (String) -> Unit) {
+    var v by remember { mutableStateOf("") }
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(v, { v = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, Modifier.weight(1f),
+                singleLine = true, placeholder = { Text("輸入好友碼") })
+            Button(onClick = { onAdd(v); v = "" }, enabled = v.length == 6) { Text("加好友") }
+        }
+    }
+}
+
+@Composable
+private fun InboxCard(inbox: List<Friends.Share>, onDone: (String) -> Unit, act: (suspend () -> Unit) -> Unit) {
+    val lk = rememberLookups()
+    var pick by remember { mutableStateOf<Friends.Share?>(null) }
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("待確認的共用帳（${inbox.size}）", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+            inbox.forEach { s ->
+                var cands by remember(s.id, s.version) { mutableStateOf<List<TxnEntity>>(emptyList()) }
+                LaunchedEffect(s.id, s.version) { cands = runCatching { Friends.candidates(s) }.getOrDefault(emptyList()) }
+                val linked = Friends.linkedTxn(s) != null
+                val day = Instant.ofEpochMilli(s.date).atZone(ZoneId.systemDefault()).toLocalDate()
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row {
+                        Text(s.title, Modifier.weight(1f), fontSize = AppText.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${day.monthValue}/${day.dayOfMonth}", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(Friends.describe(s), fontSize = AppText.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (linked && !s.deleted) Text("對方修改了這筆", fontSize = AppText.label, color = MaterialTheme.colorScheme.primary)
+                    // 可能已經自己記過：合併成同一筆（不會重複）
+                    cands.forEach { c ->
+                        val cd = Instant.ofEpochMilli(c.date).atZone(ZoneId.systemDefault()).toLocalDate()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("已記過？${cd.monthValue}/${cd.dayOfMonth} ${c.merchant.orEmpty()} ${Money.withSymbol(c.amount, c.currency)}", Modifier.weight(1f),
+                                fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("合併", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
+                                act { Friends.apply(s, mergeInto = c.id); onDone("已合併") }
+                            }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        if (s.deleted) {
+                            TextButton(onClick = { act { Friends.skip(s) } }) { Text("保留我的") }
+                            Button(onClick = { act { Friends.apply(s); onDone("已刪除") } }) { Text("刪除我的這筆") }
+                        } else {
+                            TextButton(onClick = { act { Friends.skip(s) } }) { Text("略過") }
+                            Button(onClick = {
+                                if (Friends.needsAccount(s)) pick = s
+                                else act { Friends.apply(s); onDone(if (linked) "已更新" else "已加入") }
+                            }) { Text(if (linked) "更新" else if (cands.isNotEmpty()) "仍然新增" else "加入") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 我付款或還款：選自己的帳戶
+    pick?.let { s ->
+        val accounts = lk.accounts.filter { !it.archived && it.type != AccountType.LOAN && it.type != AccountType.BROKERAGE }
+        AlertDialog(
+            onDismissRequest = { pick = null },
+            title = { Text(if (s.kind == "SETTLE") "從哪個帳戶" else "用哪個帳戶付的") },
+            text = {
+                LazyColumn {
+                    items(accounts, key = { it.id }) { a ->
+                        Text(a.name, Modifier.fillMaxWidth().clickable {
+                            pick = null
+                            act { Friends.apply(s, accountId = a.id); onDone("已加入") }
+                        }.padding(vertical = 12.dp), fontSize = AppText.body)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pick = null }) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun FriendsCard(friends: List<Friends.Friend>, act: (suspend () -> Unit) -> Unit) {
+    val lk = rememberLookups()
+    var version by remember { mutableStateOf(0) }
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("好友（${friends.count { it.accepted }}）", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+            if (friends.isEmpty()) Text("還沒有好友", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            friends.forEach { f ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, fontSize = AppText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val person = remember(version, f.uid) { Friends.personOf(f.uid) }
+                        Text(
+                            when {
+                                !f.accepted && f.incoming -> "想加你為好友"
+                                !f.accepted -> "等待對方接受"
+                                else -> "往來對象：" + (lk.account(person)?.name ?: "未綁定")
+                            },
+                            fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        )
+                    }
+                    when {
+                        !f.accepted && f.incoming -> {
+                            TextButton(onClick = { act { Friends.remove(f) } }) { Text("拒絕") }
+                            Button(onClick = { act { Friends.accept(f) } }) { Text("接受") }
+                        }
+                        !f.accepted -> TextButton(onClick = { act { Friends.remove(f) } }) { Text("取消邀請") }
+                        else -> {
+                            var menu by remember { mutableStateOf(false) }
+                            androidx.compose.foundation.layout.Box {
+                                OutlinedButton(onClick = { menu = true }) { Text("綁定") }
+                                DropdownMenu(menu, { menu = false }) {
+                                    val people = lk.accounts.filter { it.type == AccountType.LOAN && !it.archived }
+                                    people.forEach { p ->
+                                        DropdownMenuItem(text = { Text(p.name) }, onClick = { menu = false; Friends.link(p.id, f.uid); version++ })
+                                    }
+                                    DropdownMenuItem(text = { Text("＋ 新增「${f.name}」") }, onClick = {
+                                        menu = false; act { Friends.personFor(f.uid, f.name); version++ }
+                                    })
+                                    DropdownMenuItem(text = { Text("刪除好友", color = MaterialTheme.colorScheme.error) }, onClick = {
+                                        menu = false; act { Friends.remove(f) }
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

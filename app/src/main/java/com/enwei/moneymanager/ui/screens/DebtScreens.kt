@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -59,8 +60,8 @@ fun DebtsScreen(nav: NavController) {
     // 第一次打開這頁：介紹往來
     com.enwei.moneymanager.ui.components.PageTour("debts", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step(null, "往來對象", "每位對象一列：藍色是對方欠你，紅色是你欠對方。還錢、借錢不算收入或支出，只記錄誰欠誰。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "幫別人付錢", "例如聚餐你刷了 410、朋友那份 105：記一筆支出 410，在最下方「往來」點朋友，付款人選「我」，他欠你的金額填 105。你的支出算 305，朋友欠你 105，他還你時不算收入。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "別人幫你付", "同樣記支出，在「往來」點對方，付款人改選對方，填他自己的部分（預設平分）：你的支出與你欠他的，都是整筆減掉他那份。借錢、還錢不算支出。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "分帳", "記支出時在最下方點選一起分攤的人，選付款人與分法（平均、份數或指定金額）；最下方一行顯示你的支出與誰欠誰。他還你時不算收入。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "好友", "右上角的好友圖示：加好友並綁定往來對象後，分帳與結清會同步給對方確認，雙方不必各記一次。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "還錢、借錢", "對方還你：記收入，在「往來」點對方選「他還你」，帳戶選錢進來的帳戶。向對方借：選「向他借」。你還對方或借錢給對方：到對象頁按「我給對方錢」。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "結清", "欠款歸零就顯示「已結清」。點對象可看每一筆往來，也能設定分期、利息、到期日。"),
     ))
@@ -83,6 +84,11 @@ fun DebtsScreen(nav: NavController) {
 
     Scaffold(topBar = {
         BackTopBar("往來", { nav.popBackStack() }) {
+            // 好友與共用帳：有待確認的共用帳時加紅點
+            val inbox by com.enwei.moneymanager.data.Friends.inbox.collectAsStateWithLifecycle()
+            if (com.enwei.moneymanager.net.Cloud.configured) com.enwei.moneymanager.ui.components.BadgedIconButton({ nav.navigate("friends") }, inbox.size, "好友與共用帳") {
+                Icon(Icons.Filled.Group, "好友與共用帳")
+            }
             IconButton(onClick = { adding = true }) { Icon(Icons.Filled.PersonAdd, "新增對象") }
         }
     }) { pad ->

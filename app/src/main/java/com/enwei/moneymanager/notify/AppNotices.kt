@@ -26,6 +26,8 @@ enum class NoticeKind(
         NotificationManager.IMPORTANCE_LOW, NotificationCompat.CATEGORY_STATUS),
     BUDGET("budget", "預算與月報", "支出跨過預算 80%、100% 時提醒一次；每月初整理上個月的收支", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_REMINDER),
+    SHARED("shared", "共用帳與好友", "好友傳來的分帳、還款與好友邀請", GROUP_LEDGER,
+        NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_SOCIAL),
     BILLS("bills", "卡費與借貸", "扣款帳戶餘額不足、借貸要收付或快到期", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_REMINDER),
     STOCK("stock_alerts", "股價提醒", "保本停利、減碼、目標價、停損與除權息", GROUP_INVEST,
@@ -46,6 +48,7 @@ enum class NoticeKind(
         REPORT -> s.featureStocks && s.aiEnabled
         // 新聞更新的進度：沒有 AI 時也會蒐集新聞
         PROGRESS -> s.featureStocks
+        SHARED -> s.featureSplit
         BUDGET, BILLS, BACKUP -> true
         UPDATE -> com.enwei.moneymanager.BuildConfig.SELF_UPDATE
     }

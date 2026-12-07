@@ -1,0 +1,49 @@
+rules_version = '2';
+// 帳理「好友與共用帳」的 Firestore 安全規則：貼到 Firebase 主控台 → Firestore Database → 規則 → 發布
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    // 個人資料（名稱、好友碼）：登入者可讀，只能改自己的
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && me() == uid;
+    }
+
+    // 好友碼 → uid：登入者可查，只能建立、修改自己的
+    match /codes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me();
+      allow update, delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // 好友關係：只有兩位當事人看得到；邀請人建立（pending），被邀請的人才能接受
+    match /friendships/{id} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members.size() == 2
+        && me() in request.resource.data.members
+        && request.resource.data.requester == me()
+        && request.resource.data.status == 'pending';
+      allow update: if signedIn() && me() in resource.data.members
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.requester == resource.data.requester
+        && (me() != resource.data.requester || request.resource.data.status == resource.data.status);
+      allow delete: if signedIn() && me() in resource.data.members;
+    }
+
+    // 共用帳：只有參與者看得到；建立者可修改內容，其他參與者只能更新自己的確認版本（ack）
+    match /shares/{id} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == me()
+        && me() in request.resource.data.members
+        && request.resource.data.members.size() <= 20;
+      allow update: if signedIn() && me() in resource.data.members && (
+        (resource.data.createdBy == me() && request.resource.data.createdBy == me())
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack'])
+      );
+    }
+  }
+}

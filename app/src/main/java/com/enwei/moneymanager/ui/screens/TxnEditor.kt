@@ -585,6 +585,8 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 // 原本是「我付、別人欠我」的分帳，改成別人付：舊的代墊要刪掉，否則變成他欠我又我欠他
                 original?.let { o -> repo.deleteSplitRows(repo.splitsOf(o)) }
                 val mid = repo.saveTxn(t)
+                // 付款人綁定了好友：上傳共用帳（總額另外給，本機只存你的部分）
+                com.enwei.moneymanager.data.Friends.afterSave(mid, t0.amount)
                 saveFee(t0.copy(accountId = accountId ?: pid), mid)
                 TxnScroll.focusDay = date
                 if (again) {
@@ -599,8 +601,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             scope.launch {
                 val pid = repayPerson ?: repo.debtPerson(repayName)
                 val who = lk.account(pid)?.name ?: repayName.trim()
-                repo.saveTxn(t.copy(type = TxnType.TRANSFER, accountId = pid, toAccountId = t.accountId, categoryId = null,
+                val rid = repo.saveTxn(t.copy(type = TxnType.TRANSFER, accountId = pid, toAccountId = t.accountId, categoryId = null,
                     merchant = (if (merchantAuto) null else t.merchant) ?: if (repayKind == 0) "$who 還你" else "向 $who 借"))
+                com.enwei.moneymanager.data.Friends.afterSave(rid)
                 if (again) {
                     expr = ""; merchant = ""; note = ""; repayPerson = null; repayName = ""
                     snack.showSnackbar(com.enwei.moneymanager.ui.tr("已儲存，繼續記下一筆"))
@@ -612,6 +615,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             scope.launch {
                 val shares = splitParts.map { (r, v) -> (r.person ?: repo.debtPerson(r.name)) to v }
                 val mid = repo.saveWithSplits(t, shares)
+                com.enwei.moneymanager.data.Friends.afterSave(mid)
                 saveFee(t, mid)
                 TxnScroll.focusDay = date
                 if (again) {
@@ -644,6 +648,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                     (hereLoc ?: com.enwei.moneymanager.data.PlaceHints.current(appCtx))?.let { com.enwei.moneymanager.data.PlaceHints.record(appCtx, newId, it) }
                 }
             }
+            com.enwei.moneymanager.data.Friends.afterSave(newId)
             // 手續費另記一筆支出
             saveFee(t, newId)
             if (again) {

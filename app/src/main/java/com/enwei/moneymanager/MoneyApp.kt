@@ -83,6 +83,12 @@ class MoneyApp : Application() {
         }
         com.enwei.moneymanager.work.StockAlertWorker.schedule(this)
         com.enwei.moneymanager.work.BackupWorker.schedule(this)
+        // 好友與共用帳：讀回登入狀態，背景定時檢查好友傳來的帳
+        com.enwei.moneymanager.net.Cloud.load()
+        if (com.enwei.moneymanager.net.Cloud.configured) {
+            com.enwei.moneymanager.work.FriendWorker.schedule(this)
+            appScope.launch { com.enwei.moneymanager.data.Friends.sync() }
+        }
         // 資料有變動就更新桌面小工具
         appScope.launch {
             repo.transactions.debounce(1500).collect { com.enwei.moneymanager.widget.Widgets.refreshAll(this@MoneyApp) }

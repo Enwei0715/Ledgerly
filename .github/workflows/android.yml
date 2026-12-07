@@ -77,10 +77,23 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
           SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -n "$SECRET_KEYSTORE_PASSWORD" ]; then export KEYSTORE_PASSWORD="$SECRET_KEYSTORE_PASSWORD"; fi
+          # 好友與共用帳的 Firebase 設定（只在建置時寫入，不進版本庫）
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            grep -q '"client_type": *3' app/google-services.json && echo "Firebase 設定：有 Google 登入用的 Web client" \
+              || echo "::warning::google-services.json 沒有 Web client（client_type 3）：請先在 Firebase 啟用 Google 登入，再重新下載並更新 Secret"
+          else
+            echo "::warning::沒有 GOOGLE_SERVICES_JSON，好友功能會顯示未設定"
+          fi
+          # 上傳金鑰的 SHA-1（公開資訊）：加到 Firebase 專案設定的 Android 應用程式，Google 登入才會通過
+          if [ -f app/release.jks ]; then
+            keytool -list -v -keystore app/release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -E "SHA1:" | sed 's/^/簽章金鑰 /' || true
+          fi
           # 兩個版本分開建置：同時建置時會一起寫 Room 的 schema 檔而互相干擾
           ./gradlew :app:assembleGithubRelease --no-daemon
           ./gradlew :app:bundlePlayRelease --no-daemon
@@ -91,7 +104,7 @@ jobs:
           cp app/build/outputs/apk/github/release/app-github-release.apk "dist/Ledgerly-${{ env.APP_VERSION }}.apk"
           # 上架 Google Play 用的 App Bundle（在 Play Console 上傳）
           cp app/build/outputs/bundle/playRelease/app-play-release.aab "dist/Ledgerly-play-${{ env.APP_VERSION }}.aab"
-          rm -f app/release.jks
+          rm -f app/release.jks app/google-services.json
           # 混淆對照表：還原閃退紀錄用（只放在建置成品，不附在 Release）
           cp app/build/outputs/mapping/githubRelease/mapping.txt "dist/mapping-${{ env.APP_VERSION }}.txt" || true
 

@@ -24,6 +24,11 @@ android {
         versionCode = buildNumber
         versionName = appVersionName
         buildConfigField("String", "UPDATE_REPO", "\"Enwei0715/Money_Manager\"")
+        // 好友與共用帳（Firebase，用 REST 呼叫）：設定從 google-services.json 讀出（CI 由 Secrets 寫入，不進版本庫）；沒有檔案時功能顯示「未設定」
+        val fb = firebaseConfig()
+        buildConfigField("String", "FB_API_KEY", "\"${fb["apiKey"].orEmpty()}\"")
+        buildConfigField("String", "FB_PROJECT", "\"${fb["project"].orEmpty()}\"")
+        buildConfigField("String", "FB_WEB_CLIENT", "\"${fb["webClient"].orEmpty()}\"")
     }
 
     // 固定簽章：每次更新的 APK 都用同一把金鑰，才能直接覆蓋安裝、保留資料。
@@ -88,6 +93,10 @@ ksp {
 
 dependencies {
     implementation(project(":core"))
+    // Google 登入（Credential Manager），換到的 ID token 交給 Firebase Auth REST
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.biometric)
@@ -114,4 +123,24 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
+}
+
+
+/** 讀 app/google-services.json：API key、專案 ID、Web client ID（Google 登入用，client_type 3）。 */
+@Suppress("UNCHECKED_CAST")
+fun firebaseConfig(): Map<String, String> {
+    val f = file("google-services.json")
+    if (!f.exists()) return emptyMap()
+    return runCatching {
+        val j = groovy.json.JsonSlurper().parse(f) as Map<String, Any?>
+        val project = (j["project_info"] as Map<String, Any?>)["project_id"]?.toString().orEmpty()
+        val clients = j["client"] as List<Map<String, Any?>>
+        val c = clients.firstOrNull { ((it["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] == "com.enwei.moneymanager" }
+            ?: clients.first()
+        val key = (c["api_key"] as List<Map<String, Any?>>).first()["current_key"]?.toString().orEmpty()
+        val oauth = (c["oauth_client"] as? List<Map<String, Any?>>).orEmpty() +
+            (((c["services"] as? Map<String, Any?>)?.get("appinvite_service") as? Map<String, Any?>)?.get("other_platform_oauth_client") as? List<Map<String, Any?>>).orEmpty()
+        val web = oauth.firstOrNull { it["client_type"].toString() == "3" }?.get("client_id")?.toString().orEmpty()
+        mapOf("apiKey" to key, "project" to project, "webClient" to web)
+    }.getOrDefault(emptyMap())
 }

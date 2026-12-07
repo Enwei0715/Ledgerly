@@ -18,3 +18,8 @@
 # 閃退紀錄保留原始檔名與行號，配合每版保存的 mapping 檔即可還原成可讀的堆疊
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Credential Manager（Google 登入）
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }

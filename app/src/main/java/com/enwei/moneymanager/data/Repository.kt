@@ -376,6 +376,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     private val cascadedSplits = java.util.concurrent.ConcurrentHashMap<Long, List<TxnEntity>>()
 
     suspend fun deleteTxn(id: Long) {
+        // 我建立的共用帳：告訴好友這筆刪掉了
+        Friends.afterDelete(id)
         val t = db.txns().get(id)
         // 只刪掉分帳裡的一筆代墊（他不欠你了）：那份錢還是你付的，加回主支出，帳戶餘額才不會少算
         t?.let { s -> splitParent(s) }?.let { parent -> db.txns().upsert(parent.copy(amount = parent.amount + t.amount)) }
