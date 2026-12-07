@@ -3778,3 +3778,11 @@ Google 授權已失效，請重新授權	Google authorization expired; please re
 最上方為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。其下為外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。	"Account" is at the top: sign in with Google to use friends, shared bills and cloud backup. Below are appearance, entry, notification and AI settings; "About" lets you replay the tour and view what's new.
 以 Google 帳號登入，作為好友、共用帳與雲端備份的共同帳號。好友只看得到彼此共用的帳；備份存在你自己的 Google 雲端硬碟。	Sign in with Google for friends, shared bills and cloud backup. Friends only see bills you share; backups are stored in your own Google Drive.
 登出後不再同步共用帳，Google 雲端備份也會暫停；手機上的記帳資料不受影響。	After signing out, shared bills stop syncing and Google Drive backup pauses. Your records on this phone are not affected.
+借貸	Loans
+前往借貸	Open loans
+新增交易上方新增「借貸」，可直接記錄借出、借入、收回欠款與償還欠款，不必先進入往來對象頁。借貸不計入支出或收入。	A new "Loans" tab on the add screen records lending, borrowing, collections and repayments directly, without opening the contact page first. Loans are not counted as expense or income.
+已新增對象，請再按一次儲存	Contact added; tap Save again
+請選擇對象與方向	Choose a person and direction
+點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少。借出、借入與還款請選上方的「借貸」。	Pick who shares the cost, then the payer and split method (equal, shares or exact amounts). The "Me" row is your expense and the last line shows who owes whom. For lending, borrowing and repayments, use "Loans" at the top.
+、借貸	, loans
+分帳與代墊使用支出表單下方的「往來」；借出、借入與還款選「借貸」。	Use "Shared" at the bottom of the expense form for splits and advances; choose "Loans" for lending, borrowing and repayments.

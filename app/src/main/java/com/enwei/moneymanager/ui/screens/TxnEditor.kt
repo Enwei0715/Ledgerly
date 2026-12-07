@@ -163,7 +163,8 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     val history by repo.transactions.collectAsStateWithLifecycle(emptyList())
     var original by remember { mutableStateOf<TxnEntity?>(null) }
 
-    var type by rememberSaveable { mutableStateOf(initialType?.let { TxnType.valueOf(it) } ?: TxnType.EXPENSE) }
+    // type=LOAN：直接開啟「借貸」（更新內容的前往按鈕用）
+    var type by rememberSaveable { mutableStateOf(initialType?.takeIf { it != "LOAN" }?.let { TxnType.valueOf(it) } ?: if (initialType == "LOAN") TxnType.TRANSFER else TxnType.EXPENSE) }
     var expr by rememberSaveable { mutableStateOf(initialAmount?.let(::minorToExpr).orEmpty()) }
     var feeExpr by rememberSaveable { mutableStateOf("") }
     var showFee by rememberSaveable { mutableStateOf(false) }
@@ -197,7 +198,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     // 支出「他先付」：這筆由對方先幫我付 → 我欠他，不從我的帳戶扣
     var paidBy by rememberSaveable { mutableStateOf(false) }
     // 往來模式：類型列選「往來」時，在頁面上直接選對象與方向（底層仍是支出＋代墊或轉帳）
-    var debtMode by rememberSaveable { mutableStateOf(false) }
+    var debtMode by rememberSaveable { mutableStateOf(initialType == "LOAN") }
     var debtPerson by rememberSaveable { mutableStateOf<Long?>(null) }
     var debtNewName by rememberSaveable { mutableStateOf("") }
     var debtKind by rememberSaveable { mutableStateOf(-1) }
@@ -272,7 +273,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     // 第一次記帳：簡短介紹這頁幾個重點
     if (id == 0L) com.enwei.moneymanager.ui.components.PageTour("editor", listOfNotNull(
         com.enwei.moneymanager.ui.components.Coach.Step("ed.amount", "金額", "點選此處以計算機輸入，可輸入算式；右上角可加入手續費。"),
-        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少；收回欠款不計入收入。") else null,
+        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。「我」一列為你的支出，最下方一行顯示誰應付誰多少。借出、借入與還款請選上方的「借貸」。") else null,
         com.enwei.moneymanager.ui.components.Coach.Step("ed.merchant", "商家",
             if (settings.locationHints) "輸入時會推薦附近及曾記錄的店家，選取後將一併記錄位置。" else "輸入時會推薦曾記錄的店家，並帶入上次使用的分類與帳戶。"),
     ))
@@ -673,6 +674,12 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         when {
             amountMinor == null -> { panel = Panel.AMOUNT; scope.launch { snack.showSnackbar("請輸入金額") } }
             !accountOk -> { panel = Panel.ACCOUNT; scope.launch { snack.showSnackbar("請選帳戶") } }
+            // 借貸：先選對象與方向；只輸入新名字時先建立對象
+            debtMode && debtPerson == null && debtNewName.isNotBlank() -> scope.launch {
+                debtPerson = repo.debtPerson(debtNewName)
+                snack.showSnackbar(com.enwei.moneymanager.ui.tr("已新增對象，請再按一次儲存"))
+            }
+            debtMode && (debtPerson == null || debtKind < 0) -> scope.launch { snack.showSnackbar(com.enwei.moneymanager.ui.tr("請選擇對象與方向")) }
             type == TxnType.TRANSFER && toAccountId == null -> { panel = Panel.TO_ACCOUNT; scope.launch { snack.showSnackbar("請選轉入帳戶") } }
             // 別人欠你的合計超過總額：不能存（否則分帳會被忽略、整筆算成你的支出）
             type == TxnType.EXPENSE && !paidBy && splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L } > (amountMinor ?: 0L) ->
@@ -731,7 +738,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         topBar = {
             BackTopBar(when {
                 macroMode -> "巨集步驟"
-                debtMode -> "往來"
+                debtMode -> "借貸"
                 type == TxnType.INCOME && original == null && (repayPerson != null || repayName.isNotBlank()) -> if (repayKind == 0) "收回欠款" else "借入"
                 type == TxnType.EXPENSE && payer != null -> "別人先付"
                 else -> type.label
@@ -756,7 +763,10 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 // 類型：支出／收入／轉帳（＋股票），一條分段選擇，選中的填色
                 val segs = buildList {
                     TxnType.entries.forEach { t -> add(Triple(t.label, !debtMode && type == t, typeColor(t)) to { debtMode = false; if (type != t) { type = t; categoryId = null } }) }
-                    // 往來已整合：代墊在「支出 → 分帳」、別人還錢在「收入 → 誰還的」、借錢還錢在「轉帳」選往來對象
+                    // 借貸：借出、借入、收回欠款、償還欠款直接在記帳頁記（不是支出或收入，底層是與往來對象之間的轉帳）
+                    if (original == null && !macroMode && settings.featureSplit) add(Triple("借貸", debtMode, MaterialTheme.colorScheme.tertiary) to {
+                        if (!debtMode) { debtMode = true; type = TxnType.TRANSFER; categoryId = null; splitOn = false }
+                    })
                     if (original == null && !macroMode && settings.featureStocks) add(Triple("股票", false, MaterialTheme.colorScheme.onSurfaceVariant) to { nav.popBackStack(); nav.navigate("trade/0") })
                 }
                 Row(

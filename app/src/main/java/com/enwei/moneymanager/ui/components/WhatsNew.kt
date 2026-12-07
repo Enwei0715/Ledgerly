@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("loanTab", "借貸", "新增交易上方新增「借貸」，可直接記錄借出、借入、收回欠款與償還欠款，不必先進入往來對象頁。借貸不計入支出或收入。",
+            "txn/0?type=LOAN", "前往借貸", need = { it.featureSplit }),
         Item("drive", "Google 雲端備份", "登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號即可還原。",
             "backup", "前往備份", need = { Cloud.configured }),
         Item("account", "App 帳號", "設定首頁最上方新增「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。",
