@@ -50,6 +50,7 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
         com.enwei.moneymanager.ui.components.Coach.Step(null, "對方給我錢", "對方把錢給你時按這裡。對方本來欠你就是收回，沒欠你就記成你向他借。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "我給對方錢", "你把錢給對方時按這裡。你本來欠他就是還款，沒欠他就記成借給他。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "記一筆代墊", "一起吃飯、幫他付：直接開記帳頁並選好這個人，填他那份的金額。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "結清與對帳", "「結清」帶入目前差額記成轉帳；「傳給對方」產生最近往來與合計的文字，可貼到聊天軟體對帳。"),
     ))
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
     val info = settings.loans[acc.id]
@@ -60,6 +61,21 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 結清（帶入目前差額記成轉帳）與傳給對方（文字對帳單，對方沒裝 App 也看得懂）
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val txns by repo.transactions.collectAsStateWithLifecycle(emptyList())
+        val who = info?.counterparty?.ifBlank { null } ?: acc.name
+        if (balance != 0L) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val amt = kotlin.math.abs(balance)
+            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = {
+                nav.navigate(if (balance > 0) "txn/0?type=TRANSFER&account=${acc.id}&amount=$amt" else "txn/0?type=TRANSFER&to=${acc.id}&amount=$amt")
+            }) { Text("結清 ${Money.withSymbol(amt, acc.currency)}", maxLines = 1) }
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = {
+                val text = debtStatement(who, acc, balance, txns)
+                ctx.startActivity(android.content.Intent.createChooser(
+                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null))
+            }) { Text("傳給對方", maxLines = 1) }
+        }
         if (info == null) {
             Text("還沒有借貸", fontSize = AppText.body, color = gray)
             OutlinedButton(onClick = { nav.navigate("account/${acc.id}") }) { Text("設定借貸") }
@@ -206,4 +222,31 @@ private fun LoanMoveDialog(acc: AccountEntity, l: Repository.LoanStatus, incomin
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+
+/**
+ * 給對方看的對帳單（以「我」的角度）：最近幾筆往來＋目前合計。
+ * ＋＝對方欠我增加（我付、我借他），－＝對方欠我減少或我欠他增加（他付、他還我）。
+ */
+internal fun debtStatement(who: String, acc: AccountEntity, balance: Long, txns: List<com.enwei.moneymanager.data.TxnEntity>): String {
+    val mine = txns.filter { (it.accountId == acc.id || it.toAccountId == acc.id) && it.status != com.enwei.moneymanager.data.TxnStatus.PENDING }
+        .sortedBy { it.date }.takeLast(15)
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("M/d")
+    return buildString {
+        appendLine("【對帳】與 $who")
+        mine.forEach { t ->
+            val sign = if (t.toAccountId == acc.id) "＋" else "－"
+            val amt = if (t.toAccountId == acc.id) (t.toAmount ?: t.amount) else t.amount
+            val day = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(fmt)
+            val what = (t.merchant ?: com.enwei.moneymanager.data.stripSplitNote(t.note))?.trim()?.ifBlank { null } ?: if (sign == "＋") "我付" else "你付"
+            appendLine("$day $what $sign${Money.withSymbol(amt, acc.currency)}")
+        }
+        if (mine.isNotEmpty()) appendLine("（＋＝你欠我增加，－＝你欠我減少）")
+        append(when {
+            balance > 0 -> "目前合計：你欠我 ${Money.withSymbol(balance, acc.currency)}"
+            balance < 0 -> "目前合計：我欠你 ${Money.withSymbol(-balance, acc.currency)}"
+            else -> "目前已結清"
+        })
+    }
 }

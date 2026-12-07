@@ -178,8 +178,10 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     var splitOn by rememberSaveable { mutableStateOf(initialSplitPerson != null) }
     // 可以分給好幾個人：每一列＝對象（既有的往來對象或新名字）＋他的部分
     var splitRaw by rememberSaveable { mutableStateOf(SplitRow.encode(listOfNotNull(initialSplitPerson?.let { SplitRow(it, "", "", auto = true) }))) }
-    // 平攤時算不算自己一份（「平攤」＝含我、「他們全付」＝不含我）
-    var splitMe by rememberSaveable { mutableStateOf(true) }
+    // 我的份數：平均時 1＝含我、0＝不含我；依份數分時可以是 0～多份
+    var myW by rememberSaveable { mutableStateOf(1) }
+    // 分法：0 平均、1 依份數、2 指定金額
+    var splitMode by rememberSaveable { mutableStateOf(0) }
     val splitRows = SplitRow.decode(splitRaw)
     // 正在用 App 內鍵盤輸入哪一個人的分帳金額
     var splitIdx by rememberSaveable { mutableStateOf(-1) }
@@ -226,7 +228,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         if (st.amount > 0) expr = minorToExpr(st.amount)
         if (st.currency.isNotBlank()) currency = st.currency
         categoryId = st.categoryId; merchant = st.merchant
-        if (st.shares.isNotEmpty()) { splitOn = true; splitRaw = SplitRow.encode(st.shares.map { SplitRow(it.personId, "", minorToExpr(it.amount), auto = false) }) }
+        if (st.shares.isNotEmpty()) { splitOn = true; splitMode = 2; splitRaw = SplitRow.encode(st.shares.map { SplitRow(it.personId, "", minorToExpr(it.amount), auto = false) }) }
         panel = if (st.amount > 0) Panel.NONE else panel
     }
     LaunchedEffect(id) {
@@ -246,19 +248,26 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             val splits = repo.splitsOf(t)
             if (splits.isNotEmpty()) {
                 expr = minorToExpr(t.amount + splits.sumOf { it.amount })
-                splitOn = true; splitMe = true
+                splitOn = true; myW = 1; splitMode = 2
                 splitRaw = SplitRow.encode(splits.map { SplitRow(it.toAccountId, "", minorToExpr(it.amount), auto = false) })
             }
         }
     }
     LaunchedEffect(accountId, lk.accounts) {
         if (original == null) lk.account(accountId)?.let { currency = it.currency }
+        // 支出的帳戶是往來對象（「他幫我付」進來，或編輯別人先付的舊紀錄）：帳戶不放往來對象，改成分帳的付款人
+        val a = lk.account(accountId)
+        if (type == TxnType.EXPENSE && !macroMode && a?.type == com.enwei.moneymanager.data.AccountType.LOAN) {
+            paidBy = true; splitMode = if (original == null) 0 else 2; myW = 1
+            splitRaw = SplitRow.encode(listOf(SplitRow(a.id, "", if (original == null) "" else "0", auto = original == null)))
+            accountId = null
+        }
     }
     BackHandler(enabled = panel != Panel.NONE) { panel = Panel.NONE }
     // 第一次記帳：簡短介紹這頁幾個重點
     if (id == 0L) com.enwei.moneymanager.ui.components.PageTour("editor", listOfNotNull(
         com.enwei.moneymanager.ui.components.Coach.Step("ed.amount", "金額", "點選此處以計算機輸入，可輸入算式；右上角可加入手續費。"),
-        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "往來", "幫別人付或一起付：點對象，付款人選「我」，再填他欠你的金額（預設平分）。你的支出＝整筆－別人欠你的；他還你時不算收入。別人幫你付：付款人選對方，填他自己的部分，你的支出與你欠他的都是其餘部分。") else null,
+        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。最下方一行即時顯示你的支出與誰欠誰；別人還你錢時不算收入。") else null,
         com.enwei.moneymanager.ui.components.Coach.Step("ed.merchant", "商家",
             if (settings.locationHints) "輸入時會推薦附近及曾記錄的店家，選取後將一併記錄位置。" else "輸入時會推薦曾記錄的店家，並帶入上次使用的分類與帳戶。"),
     ))
@@ -552,7 +561,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             scope.launch {
                 val step = when {
                     payer != null -> com.enwei.moneymanager.data.MacroStep("EXPENSE",
-                        t0.amount - (Calculator.evaluate(payer.expr)?.abs()?.let(Money::toMinor) ?: 0L).coerceAtMost(t0.amount),
+                        t0.amount - splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L }.coerceAtMost(t0.amount),
                         payer.person ?: repo.debtPerson(payer.name), null, t0.categoryId, t0.merchant.orEmpty())
                     repay -> com.enwei.moneymanager.data.MacroStep("TRANSFER", t0.amount, repayPerson ?: repo.debtPerson(repayName), t0.accountId, null,
                         t0.merchant ?: "${repayName.ifBlank { lk.account(repayPerson)?.name.orEmpty() }} ${if (repayKind == 0) "還你" else "借給你"}")
@@ -569,9 +578,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         if (payer != null) {
             scope.launch {
                 val pid = payer.person ?: repo.debtPerson(payer.name)
-                // 他自己的部分不是你的支出，也不是你欠他的：只記你那份（從他的往來帳戶付＝你欠他）
-                val his = Calculator.evaluate(payer.expr)?.abs()?.let(Money::toMinor) ?: 0L
-                if (his >= t0.amount) { snack.showSnackbar(com.enwei.moneymanager.ui.tr("他自己的部分不能大於或等於總額")); return@launch }
+                // 付款人和其他人的部分都不是你的支出：只記你那份（從付款人的往來帳戶付＝你欠他）
+                val his = splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L }
+                if (his >= t0.amount) { snack.showSnackbar(com.enwei.moneymanager.ui.tr("你的部分必須大於 0")); return@launch }
                 val t = t0.copy(accountId = pid, amount = t0.amount - his)
                 // 原本是「我付、別人欠我」的分帳，改成別人付：舊的代墊要刪掉，否則變成他欠我又我欠他
                 original?.let { o -> repo.deleteSplitRows(repo.splitsOf(o)) }
@@ -656,6 +665,10 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             // 別人欠你的合計超過總額：不能存（否則分帳會被忽略、整筆算成你的支出）
             type == TxnType.EXPENSE && !paidBy && splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L } > (amountMinor ?: 0L) ->
                 scope.launch { snack.showSnackbar(com.enwei.moneymanager.ui.tr("別人欠你的合計超過總額")) }
+            // 不含我卻沒分完：剩下的錢沒有人負擔
+            type == TxnType.EXPENSE && !paidBy && !debtMode && myW == 0 && splitRows.isNotEmpty() &&
+                splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L } < (amountMinor ?: 0L) ->
+                scope.launch { snack.showSnackbar(com.enwei.moneymanager.ui.tr("還有金額未分配")) }
             else -> save(again)
         }
     }
@@ -686,7 +699,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         val name = lk.account(person)?.name.orEmpty()
         when (kind) {
             // 幫他付：一般支出＋代墊（別人的部分預設全部）
-            0 -> { type = TxnType.EXPENSE; splitOn = true; splitRaw = SplitRow.encode(listOf(SplitRow(person, "", "", auto = true))); splitMe = false }
+            0 -> { type = TxnType.EXPENSE; splitOn = true; splitRaw = SplitRow.encode(listOf(SplitRow(person, "", "", auto = true))); myW = 0; splitMode = 0 }
             // 借給他、我還他：從我的帳戶轉給他
             1, 4 -> { type = TxnType.TRANSFER; toAccountId = person; if (accountId == person) accountId = null; merchant = if (kind == 1) "借給 $name" else "還給 $name" }
             // 他還我、我向他借：從他轉進我的帳戶
@@ -1040,9 +1053,10 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 // 往來功能關閉時不顯示（編輯原本就有往來資料的交易仍保留，避免無法修改）
                 if (type != TxnType.TRANSFER && (settings.featureSplit || splitRows.isNotEmpty() || paidBy)) {
                     if (!debtMode && type == TxnType.EXPENSE && (original == null || original?.type == TxnType.EXPENSE)) SplitSection(
-                        splitMe, { splitMe = it }, paidBy, { paidBy = it },
+                        myW, { myW = it }, splitMode, { splitMode = it }, paidBy, { paidBy = it },
                         editing = if (panel == Panel.SPLIT) splitIdx else -1,
-                        onEditAmount = { i -> splitIdx = i; panel = Panel.SPLIT; amountFresh = true },
+                        // 改某人的金額＝指定金額
+                        onEditAmount = { i -> splitMode = 2; splitIdx = i; panel = Panel.SPLIT; amountFresh = true },
                         splitRows, { splitRaw = SplitRow.encode(it) }, amountMinor, currency, color,
                         onFieldFocus = { panel = Panel.NONE }, fresh = amountFresh,
                     )
@@ -1097,7 +1111,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             }
             LaunchedEffect(panel, splitIdx) { amountFresh = panel == Panel.AMOUNT || panel == Panel.FEE || panel == Panel.SPLIT }
             if (panel != Panel.NONE) BottomPanel(
-                splitTitle = splitRows.getOrNull(splitIdx)?.let { r -> "${r.person?.let { lk.account(it)?.name } ?: r.name.trim()} ${if (paidBy) "自己的部分" else "欠你"}" },
+                splitTitle = splitRows.getOrNull(splitIdx)?.let { r -> "${r.person?.let { lk.account(it)?.name } ?: r.name.trim()} ${if (paidBy) "的部分" else "欠你"}" },
                 panel = panel, lk = lk, type = type, expr = when (panel) { Panel.FEE -> feeExpr; Panel.SPLIT -> splitRows.getOrNull(splitIdx)?.expr.orEmpty(); else -> expr },
                 currency = currency, currencies = listOf(settings.baseCurrency, settings.subCurrency).distinct(),
                 allCurrencies = currencyOptions(lk), calcMode = calcMode,
@@ -1394,7 +1408,8 @@ private fun BottomPanel(
                 // 依帳戶頁的群組順序分組（信用卡放在一起、銀行放在一起…），群組內照帳戶排序
                 val st = repo.settings.value
                 val rank = st.groupOrder()
-                val groups = lk.accounts.filter { !it.archived && it.id != excludeAccount }
+                // 支出、收入的帳戶只放自己的錢；往來對象在分帳的「付款人」或收入的「誰還的」選
+                val groups = lk.accounts.filter { !it.archived && it.id != excludeAccount && (type == TxnType.TRANSFER || it.type != com.enwei.moneymanager.data.AccountType.LOAN) }
                     .groupBy { it.type }.toList().sortedBy { (t, _) -> rank.indexOf(t).let { i -> if (i < 0) 99 else i } }
                     .map { (t, l) -> t to l.sortedWith(compareBy({ it.sortOrder }, { it.id })) }
                 LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(300.dp)) {
@@ -1577,26 +1592,26 @@ private fun RepayRow(person: Long?, name: String, kind: Int, color: Color, onPic
 }
 
 /** 分帳的一個人：對象（既有往來帳戶 id，或新名字）、他的部分（可輸入算式）、是否自動平攤（手動改過金額就不再自動算）。 */
-private data class SplitRow(val person: Long?, val name: String, val expr: String, val auto: Boolean = true) {
+private data class SplitRow(val person: Long?, val name: String, val expr: String, val auto: Boolean = true, val w: Int = 1) {
     companion object {
         fun encode(rows: List<SplitRow>) = rows.joinToString("\n") {
-            "${it.person ?: ""}\t${it.name.replace("\t", " ").replace("\n", " ")}\t${it.expr}\t${if (it.auto) 1 else 0}"
+            "${it.person ?: ""}\t${it.name.replace("\t", " ").replace("\n", " ")}\t${it.expr}\t${if (it.auto) 1 else 0}\t${it.w}"
         }
         fun decode(raw: String) = if (raw.isBlank()) emptyList() else raw.split("\n").map { line ->
             val f = line.split("\t")
-            SplitRow(f.getOrNull(0)?.toLongOrNull(), f.getOrNull(1).orEmpty(), f.getOrNull(2).orEmpty(), f.getOrNull(3) != "0")
+            SplitRow(f.getOrNull(0)?.toLongOrNull(), f.getOrNull(1).orEmpty(), f.getOrNull(2).orEmpty(), f.getOrNull(3) != "0", f.getOrNull(4)?.toIntOrNull() ?: 1)
         }.filter { it.person != null || it.name.isNotBlank() }
     }
 }
 
 /**
- * 分帳：點常一起分帳的人（小標籤，可左右滑）就加進來，金額自動平攤（含你）；人數、總額變了會重算。
- * 手動改過某人的金額就保留他的數字。下方選付款人、每人一列欠你的金額，最後一行是你的支出。
+ * 分帳：點選一起分攤的人 → 付款人（我或其中一位）→ 分法（平均、依份數、指定金額）→ 每人一列 → 最下方一行說明結果。
+ * 付款人是別人時，第一列就是付款人；你的支出＝整筆－所有人的部分，記成「從付款人的往來帳戶付」（你欠他）。
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SplitSection(
-    includeMe: Boolean, onIncludeMe: (Boolean) -> Unit, paidBy: Boolean, onPaidBy: (Boolean) -> Unit,
+    myW: Int, onMyW: (Int) -> Unit, mode: Int, onMode: (Int) -> Unit, paidBy: Boolean, onPaidBy: (Boolean) -> Unit,
     editing: Int, onEditAmount: (Int) -> Unit,
     rows: List<SplitRow>, onRows: (List<SplitRow>) -> Unit, total: Long?, currency: String, color: Color,
     onFieldFocus: () -> Unit,
@@ -1605,51 +1620,93 @@ private fun SplitSection(
     val lk = rememberLookups()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun nameOf(r: SplitRow) = r.person?.let { lk.account(it)?.name } ?: r.name.trim()
-    // 自動平攤：沒手動改過的人，每人＝（總額 − 手動的部分）÷ 人數（含我時人數＋1）
-    LaunchedEffect(total, rows.size, includeMe, rows.count { it.auto }) {
+    fun v(r: SplitRow) = Calculator.evaluate(r.expr)?.abs()?.let(Money::toMinor) ?: 0L
+    // 別人付時一定含我（不然這筆跟你無關）
+    val meW = if (paidBy) maxOf(myW, 1) else myW
+    // 自動計算：平均（每人 1 份）、依份數；指定金額時只算沒手動改過的人。每人取整數元，零頭算在自己那份
+    LaunchedEffect(total, rows, meW, mode) {
         if (total == null || rows.isEmpty()) return@LaunchedEffect
-        val manual = rows.filter { !it.auto }.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L }
-        val autos = rows.count { it.auto }
-        if (autos == 0) return@LaunchedEffect
-        // 每人取整數（元），除不盡的零頭算在自己那份
-        val each = ((total - manual).coerceAtLeast(0)) / (autos + if (includeMe) 1 else 0) / 100 * 100
-        val next = rows.map { if (it.auto) it.copy(expr = minorToExpr(each)) else it }
+        val manual = if (mode == 2) rows.filter { !it.auto }.sumOf { v(it) } else 0L
+        fun wOf(r: SplitRow) = if (mode == 1) r.w else 1
+        val autoRows = rows.filter { mode != 2 || it.auto }
+        val wSum = autoRows.sumOf { wOf(it) } + (if (mode == 1) meW else minOf(meW, 1))
+        if (autoRows.isEmpty() || wSum <= 0) return@LaunchedEffect
+        val rest = (total - manual).coerceAtLeast(0)
+        val meShare = if (mode == 1) meW else minOf(meW, 1)
+        val amt = autoRows.map { rest * wOf(it) / wSum / 100 * 100 }.toMutableList()
+        // 我不分攤：零頭給最後一位有份的人（不然會剩幾元沒人付）
+        if (meShare == 0) amt.indices.lastOrNull { wOf(autoRows[it]) > 0 }?.let { k -> amt[k] += rest - amt.sum() }
+        var k = 0
+        val next = rows.map { r -> if (mode != 2 || r.auto) r.copy(expr = minorToExpr(amt[k++]), auto = true) else r }
         if (next != rows) onRows(next)
     }
-    // 對象：和收入同一排標籤；「他先付」只能選一個人
     PeopleRow(
         selected = { id -> rows.any { it.person == id } }, extra = rows.filter { it.person == null }.map { it.name.trim() }, color = color,
         onToggle = { id ->
-            val on = rows.any { it.person == id }
-            onRows(when { on -> rows.filter { it.person != id }; paidBy -> listOf(SplitRow(id, "", "", auto = true)); else -> rows + SplitRow(id, "", "", auto = true) })
+            val i = rows.indexOfFirst { it.person == id }
+            if (i >= 0) { if (paidBy && i == 0) onPaidBy(false); onRows(rows.filterIndexed { j, _ -> j != i }) }
+            else onRows(rows + SplitRow(id, "", "", auto = true))
         },
-        onExtra = { n -> onRows(rows.filter { !(it.person == null && it.name.trim() == n) }) },
-        onAdd = { n -> onRows(if (paidBy) listOf(SplitRow(null, n, "", auto = true)) else rows + SplitRow(null, n, "", auto = true)) },
+        onExtra = { n ->
+            val i = rows.indexOfFirst { it.person == null && it.name.trim() == n }
+            if (paidBy && i == 0) onPaidBy(false)
+            onRows(rows.filterIndexed { j, _ -> j != i })
+        },
+        onAdd = { n -> onRows(rows + SplitRow(null, n, "", auto = true)) },
         onFieldFocus = onFieldFocus,
     )
     if (rows.isEmpty()) return
-    // 誰付錢：我，或其中一位（別人先幫我付只能是一個人）
-    val payers = listOf("我") + rows.map { nameOf(it) }
-    ChoiceLine("付款人", payers, if (paidBy) 1 else 0, color) { m ->
-        if (m == 0) { onPaidBy(false); onRows(rows.map { it.copy(auto = true) }) }
-        // 別人付：只留付錢的那個人，他那一列改成「他自己的部分」（預設平分），你欠他、你的支出都是整筆減掉他那份
-        else { onPaidBy(true); onIncludeMe(true); onRows(listOf(rows[m - 1].copy(auto = true))) }
+    // 付款人：我，或其中一位（選了就排到第一列）
+    ChoiceLine("付款人", listOf("我") + rows.map { nameOf(it) }, if (paidBy) 1 else 0, color) { m ->
+        if (m == 0) onPaidBy(false)
+        else { onPaidBy(true); if (myW < 1) onMyW(1); onRows(listOf(rows[m - 1]) + rows.filterIndexed { j, _ -> j != m - 1 }) }
     }
-    // 每個人一列：他要還你的金額（預設和你平分，可改）。正在輸入的那一列整列標色、有閃爍游標，並自動捲到鍵盤上方
+    ChoiceLine("分法", listOf("平均", "份數", "指定金額"), mode, color) { m ->
+        onMode(m)
+        // 回到平均、份數：全部重新計算；平均時份數都當 1
+        if (m != 2) onRows(rows.map { it.copy(auto = true, w = if (m == 0) 1 else it.w) })
+        if (m == 0 && myW > 1) onMyW(1)
+    }
+    val others = rows.sumOf { v(it) }
+    val mine = (total ?: 0L) - others
     val caretAlpha by androidx.compose.animation.core.rememberInfiniteTransition(label = "splitCaret").animateFloat(
         1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(530), androidx.compose.animation.core.RepeatMode.Reverse), label = "splitCaret",
     )
+    /** 份數的 − n ＋ */
+    @Composable fun Stepper(n: Int, min: Int, onN: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
+        Text("－", color = if (n > min) MaterialTheme.colorScheme.primary else muted, fontSize = AppText.body,
+            modifier = Modifier.clickable(enabled = n > min) { onN(n - 1) }.padding(horizontal = 8.dp, vertical = 4.dp))
+        Text("$n 份", fontSize = AppText.secondary, maxLines = 1)
+        Text("＋", color = MaterialTheme.colorScheme.primary, fontSize = AppText.body,
+            modifier = Modifier.clickable { onN(n + 1) }.padding(horizontal = 8.dp, vertical = 4.dp))
+    }
+    // 我的那一列：金額＝總額－其他人；平均、指定金額可切換分不分攤（別人付時一定分攤）
+    FormRow("", color, false, onClick = {}) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (meW == 0) "我（不分攤）" else "我", fontSize = AppText.body, maxLines = 1, modifier = Modifier.weight(1f),
+                color = if (meW == 0) muted else MaterialTheme.colorScheme.onSurface)
+            if (mode == 1) Stepper(meW, if (paidBy) 1 else 0) { onMyW(it) }
+            else if (!paidBy) Text(if (meW == 0) "分攤" else "不分攤", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { onMyW(if (meW == 0) 1 else 0) }.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(Money.symbolOf(currency) + " " + minorToExpr(mine.coerceAtLeast(0)), fontSize = AppText.body, maxLines = 1,
+                color = muted, modifier = Modifier.widthIn(min = 96.dp).padding(horizontal = 11.dp, vertical = 7.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+    }
     rows.forEachIndexed { i, r ->
         val typing = editing == i
         val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
         LaunchedEffect(typing) { if (typing) { kotlinx.coroutines.delay(280); bring.bringIntoView() } }
         val del: @Composable () -> Unit = {
-            Text("✕", color = muted, fontSize = AppText.body, modifier = Modifier.clickable { onRows(rows.filterIndexed { j, _ -> j != i }) }
-                .padding(start = 10.dp, top = 6.dp, bottom = 6.dp))
+            Text("✕", color = muted, fontSize = AppText.body, modifier = Modifier.clickable {
+                if (paidBy && i == 0) onPaidBy(false)
+                onRows(rows.filterIndexed { j, _ -> j != i })
+            }.padding(start = 10.dp, top = 6.dp, bottom = 6.dp))
         }
         FormRow("", color, typing, onClick = { onEditAmount(i) }, trailing = del) {
             Row(Modifier.bringIntoViewRequester(bring), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (paidBy) "${nameOf(r)} 自己的部分" else "${nameOf(r)} 欠你", fontSize = AppText.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(nameOf(r) + if (paidBy && i == 0) "（付款人）" else "", fontSize = AppText.body, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (mode == 1) Stepper(r.w, 0) { n -> onRows(rows.toMutableList().also { it[i] = r.copy(w = n, auto = true) }) }
                 Row(
                     Modifier.widthIn(min = 96.dp)
                         .background(if (typing) color.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(6.dp))
@@ -1665,17 +1722,21 @@ private fun SplitSection(
             }
         }
     }
-    val others = rows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L }
+    // 結果：一行說清楚誰付、你的支出、誰欠誰；分錯時標紅
     if (total != null) FormRow("", color, false, onClick = {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (others > total) "超過總額 ${Money.withSymbol(total, currency)}"
-                else if (paidBy) "你欠 ${nameOf(rows.first())} ${Money.withSymbol(total - others, currency)}"
-                else "你的支出 ${Money.withSymbol(total - others, currency)}",
-                fontSize = AppText.secondary, color = if (others > total) MaterialTheme.colorScheme.error else muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            // 一鍵平分（含你一份）；手動改過金額後才需要
-            if (!rows.all { it.auto } || !includeMe) Text("平分", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onIncludeMe(true); onRows(rows.map { it.copy(auto = true) }) }.padding(start = 12.dp, top = 4.dp, bottom = 4.dp))
-        }
+        val m = { x: Long -> Money.withSymbol(x, currency) }
+        val err = others > total || (paidBy && mine <= 0) || (!paidBy && meW == 0 && others < total)
+        Text(
+            when {
+                others > total -> "超過總額 ${m(others - total)}"
+                paidBy && mine <= 0 -> "你的部分必須大於 0"
+                !paidBy && meW == 0 && others < total -> "還有 ${m(total - others)} 未分配"
+                paidBy -> "${nameOf(rows.first())}付 ${m(total)}・你的支出 ${m(mine)}・你欠${nameOf(rows.first())} ${m(mine)}"
+                else -> "你付 ${m(total)}・你的支出 ${m(mine)}・別人欠你 ${m(others)}"
+            },
+            fontSize = AppText.secondary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
