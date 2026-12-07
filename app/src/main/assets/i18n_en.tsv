@@ -3711,3 +3711,19 @@ AI 暫時無法完成檢討，請稍後再試	AI couldn't finish the review. Try
 收付款	Payments
 傳對帳單	Send statement
 全部結清	Settle all
+收款	Receive
+付款	Pay
+應收	Receivable
+應付	Payable
+應收合計	Total receivable
+應付合計	Total payable
+收回欠款	Collect repayment
+償還欠款	Repay
+借出	Lend
+借入	Borrow
+代墊	Advance
+類別	Type
+還款與借款	Repayments and loans
+應收合計超過總額	Total receivable exceeds the total
+借出（應收）	Lent (receivable)
+借入（應付）	Borrowed (payable)

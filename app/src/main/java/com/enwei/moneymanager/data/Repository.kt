@@ -110,13 +110,13 @@ enum class DebtKind(val label: String) { LEND("借出"), ADVANCE("代墊"), COLL
 
 /** 一筆往來：[personId] 是往來對象，[otherId] 是另一邊的帳戶 */
 data class DebtMove(val kind: DebtKind, val personId: Long, val otherId: Long?) {
-    /** 給人看的一句話，例如「黃子懷 還你」「幫 黃子懷 代墊」 */
+    /** 給人看的一句話，例如「收回 黃子懷 欠款」「代墊予 黃子懷」 */
     fun sentence(who: String): String = when (kind) {
-        DebtKind.LEND -> "借給 $who"
-        DebtKind.ADVANCE -> "幫 $who 代墊"
-        DebtKind.COLLECT -> "$who 還你"
-        DebtKind.BORROW -> "向 $who 借"
-        DebtKind.REPAY -> "還給 $who"
+        DebtKind.LEND -> "借出予 $who"
+        DebtKind.ADVANCE -> "代墊予 $who"
+        DebtKind.COLLECT -> "收回 $who 欠款"
+        DebtKind.BORROW -> "向 $who 借入"
+        DebtKind.REPAY -> "償還 $who 欠款"
     }
     /** 錢從哪裡來／到哪裡去 */
     fun where(account: String): String = if (kind == DebtKind.COLLECT || kind == DebtKind.BORROW) "存入 $account" else "從 $account 付"
@@ -1603,9 +1603,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 val sure = named && account != null && status == TxnStatus.CONFIRMED
                 val t = base.copy(
                     type = TxnType.TRANSFER, accountId = if (inc) person.id else account?.id, toAccountId = if (inc) account?.id else person.id,
-                    merchant = "${person.name} ${if (inc) "還款" else "我還款"}", status = if (sure) TxnStatus.CONFIRMED else TxnStatus.PENDING,
+                    merchant = if (inc) "收回 ${person.name} 欠款" else "償還 ${person.name} 欠款", status = if (sure) TxnStatus.CONFIRMED else TxnStatus.PENDING,
                 )
-                return insert(t, "RECORDED", "${if (inc) "${person.name} 還款" else "還給 ${person.name}"} $amountText（往來，不算${if (inc) "收入" else "支出"}）" +
+                return insert(t, "RECORDED", "${if (inc) "收回 ${person.name} 欠款" else "償還 ${person.name} 欠款"} $amountText（往來，不算${if (inc) "收入" else "支出"}）" +
                     if (sure) "" else "，請確認")
             }
         }

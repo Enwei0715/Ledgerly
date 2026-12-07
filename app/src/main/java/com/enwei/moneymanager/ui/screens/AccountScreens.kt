@@ -175,13 +175,13 @@ fun AccountEditScreen(nav: NavController, id: Long, initType: String? = null) {
                         selected = loanLent,
                         onClick = { loanLent = true },
                         modifier = Modifier.weight(1f),
-                        label = { Text("借出 · 對方欠我") },
+                        label = { Text("借出（應收）") },
                     )
                     androidx.compose.material3.FilterChip(
                         selected = !loanLent,
                         onClick = { loanLent = false },
                         modifier = Modifier.weight(1f),
-                        label = { Text("借入 · 我欠對方") },
+                        label = { Text("借入（應付）") },
                     )
                 }
             }

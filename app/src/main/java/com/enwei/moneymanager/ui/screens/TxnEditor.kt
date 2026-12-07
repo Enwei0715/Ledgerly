@@ -271,7 +271,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
     // 第一次記帳：簡短介紹這頁幾個重點
     if (id == 0L) com.enwei.moneymanager.ui.components.PageTour("editor", listOfNotNull(
         com.enwei.moneymanager.ui.components.Coach.Step("ed.amount", "金額", "點選此處以計算機輸入，可輸入算式；右上角可加入手續費。"),
-        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。最下方一行即時顯示你的支出與誰欠誰；別人還你錢時不算收入。") else null,
+        if (settings.featureSplit) com.enwei.moneymanager.ui.components.Coach.Step("ed.people", "分帳", "點選一起分攤的人，再選付款人與分法（平均、份數或指定金額）。最下方一行即時顯示你的支出與應收、應付金額；收回欠款不計入收入。") else null,
         com.enwei.moneymanager.ui.components.Coach.Step("ed.merchant", "商家",
             if (settings.locationHints) "輸入時會推薦附近及曾記錄的店家，選取後將一併記錄位置。" else "輸入時會推薦曾記錄的店家，並帶入上次使用的分類與帳戶。"),
     ))
@@ -568,7 +568,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                         t0.amount - splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L }.coerceAtMost(t0.amount),
                         payer.person ?: repo.debtPerson(payer.name), null, t0.categoryId, t0.merchant.orEmpty())
                     repay -> com.enwei.moneymanager.data.MacroStep("TRANSFER", t0.amount, repayPerson ?: repo.debtPerson(repayName), t0.accountId, null,
-                        t0.merchant ?: "${repayName.ifBlank { lk.account(repayPerson)?.name.orEmpty() }} ${if (repayKind == 0) "還你" else "借給你"}")
+                        t0.merchant ?: "${repayName.ifBlank { lk.account(repayPerson)?.name.orEmpty() }} ${if (repayKind == 0) "還款" else "借出"}")
                     else -> com.enwei.moneymanager.data.MacroStep(t0.type.name, t0.amount, t0.accountId, t0.toAccountId, t0.categoryId, t0.merchant.orEmpty(),
                         splitParts.mapNotNull { (r, v) -> (r.person ?: r.name.takeIf { it.isNotBlank() }?.let { repo.debtPerson(it) })?.let { com.enwei.moneymanager.data.MacroShare(it, v) } })
                 }
@@ -608,7 +608,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 val pid = repayPerson ?: repo.debtPerson(repayName)
                 val who = lk.account(pid)?.name ?: repayName.trim()
                 val rid = repo.saveTxn(t.copy(type = TxnType.TRANSFER, accountId = pid, toAccountId = t.accountId, categoryId = null,
-                    merchant = (if (merchantAuto) null else t.merchant) ?: if (repayKind == 0) "$who 還你" else "向 $who 借"))
+                    merchant = (if (merchantAuto) null else t.merchant) ?: if (repayKind == 0) "收回 $who 欠款" else "向 $who 借入"))
                 com.enwei.moneymanager.data.Friends.afterSave(rid)
                 if (again) {
                     expr = ""; merchant = ""; note = ""; repayPerson = null; repayName = ""
@@ -675,7 +675,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             type == TxnType.TRANSFER && toAccountId == null -> { panel = Panel.TO_ACCOUNT; scope.launch { snack.showSnackbar("請選轉入帳戶") } }
             // 別人欠你的合計超過總額：不能存（否則分帳會被忽略、整筆算成你的支出）
             type == TxnType.EXPENSE && !paidBy && splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L } > (amountMinor ?: 0L) ->
-                scope.launch { snack.showSnackbar(com.enwei.moneymanager.ui.tr("別人欠你的合計超過總額")) }
+                scope.launch { snack.showSnackbar(com.enwei.moneymanager.ui.tr("應收合計超過總額")) }
             // 不含我卻沒分完：剩下的錢沒有人負擔
             type == TxnType.EXPENSE && !paidBy && !debtMode && myW == 0 && splitRows.isNotEmpty() &&
                 splitRows.sumOf { Calculator.evaluate(it.expr)?.abs()?.let(Money::toMinor) ?: 0L } < (amountMinor ?: 0L) ->
@@ -712,9 +712,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             // 幫他付：一般支出＋代墊（別人的部分預設全部）
             0 -> { type = TxnType.EXPENSE; splitOn = true; splitRaw = SplitRow.encode(listOf(SplitRow(person, "", "", auto = true))); myW = 0; splitMode = 0 }
             // 借給他、我還他：從我的帳戶轉給他
-            1, 4 -> { type = TxnType.TRANSFER; toAccountId = person; if (accountId == person) accountId = null; merchant = if (kind == 1) "借給 $name" else "還給 $name" }
+            1, 4 -> { type = TxnType.TRANSFER; toAccountId = person; if (accountId == person) accountId = null; merchant = if (kind == 1) "借出予 $name" else "償還 $name 欠款" }
             // 他還我、我向他借：從他轉進我的帳戶
-            else -> { type = TxnType.TRANSFER; val mine = accountId?.takeIf { it != person }; accountId = person; toAccountId = mine; merchant = if (kind == 2) "$name 還款" else "向 $name 借" }
+            else -> { type = TxnType.TRANSFER; val mine = accountId?.takeIf { it != person }; accountId = person; toAccountId = mine; merchant = if (kind == 2) "收回 $name 欠款" else "向 $name 借入" }
         }
         categoryId = null
     }
@@ -731,7 +731,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             BackTopBar(when {
                 macroMode -> "巨集步驟"
                 debtMode -> "往來"
-                type == TxnType.INCOME && original == null && (repayPerson != null || repayName.isNotBlank()) -> if (repayKind == 0) "收到還款" else "借入"
+                type == TxnType.INCOME && original == null && (repayPerson != null || repayName.isNotBlank()) -> if (repayKind == 0) "收回欠款" else "借入"
                 type == TxnType.EXPENSE && payer != null -> "別人先付"
                 else -> type.label
             }, { nav.popBackStack() }) {
@@ -1123,7 +1123,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             }
             LaunchedEffect(panel, splitIdx) { amountFresh = panel == Panel.AMOUNT || panel == Panel.FEE || panel == Panel.SPLIT }
             if (panel != Panel.NONE) BottomPanel(
-                splitTitle = splitRows.getOrNull(splitIdx)?.let { r -> "${r.person?.let { lk.account(it)?.name } ?: r.name.trim()} ${if (paidBy) "的部分" else "欠你"}" },
+                splitTitle = splitRows.getOrNull(splitIdx)?.let { r -> "${r.person?.let { lk.account(it)?.name } ?: r.name.trim()} ${if (paidBy) "的部分" else "應收"}" },
                 panel = panel, lk = lk, type = type, expr = when (panel) { Panel.FEE -> feeExpr; Panel.SPLIT -> splitRows.getOrNull(splitIdx)?.expr.orEmpty(); else -> expr },
                 currency = currency, currencies = listOf(settings.baseCurrency, settings.subCurrency).distinct(),
                 allCurrencies = currencyOptions(lk), calcMode = calcMode,
@@ -1427,7 +1427,7 @@ private fun BottomPanel(
                 LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(300.dp)) {
                     groups.forEach { (type, accs) ->
                     item(key = "h${type.name}", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        Text(if (type == com.enwei.moneymanager.data.AccountType.LOAN) "往來對象（借錢、還錢）" else st.groupLabel(type), fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text(if (type == com.enwei.moneymanager.data.AccountType.LOAN) "往來對象（借款、還款）" else st.groupLabel(type), fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 4.dp))
                     }
                     items(accs, key = { it.id }) { a ->
@@ -1600,7 +1600,7 @@ private fun RepayRow(person: Long?, name: String, kind: Int, color: Color, onPic
         onExtra = { onPick(null, "") }, onAdd = { onPick(null, it) }, onFieldFocus = onFieldFocus,
     )
     if (person == null && name.isBlank()) return
-    ChoiceLine("這筆是", listOf("他還你", "向他借"), kind, color, onKind)
+    ChoiceLine("類別", listOf("收回欠款", "借入"), kind, color, onKind)
 }
 
 /** 分帳的一個人：對象（既有往來帳戶 id，或新名字）、他的部分（可輸入算式）、是否自動平攤（手動改過金額就不再自動算）。 */
@@ -1743,8 +1743,8 @@ private fun SplitSection(
                 others > total -> "超過總額 ${m(others - total)}"
                 paidBy && mine <= 0 -> "你的部分必須大於 0"
                 !paidBy && meW == 0 && others < total -> "還有 ${m(total - others)} 未分配"
-                paidBy -> "${nameOf(rows.first())}付 ${m(total)}・你的支出 ${m(mine)}・你欠${nameOf(rows.first())} ${m(mine)}"
-                else -> "你付 ${m(total)}・你的支出 ${m(mine)}・別人欠你 ${m(others)}"
+                paidBy -> "${nameOf(rows.first())} 付款 ${m(total)}・你的支出 ${m(mine)}・應付 ${nameOf(rows.first())} ${m(mine)}"
+                else -> "你付款 ${m(total)}・你的支出 ${m(mine)}・應收 ${m(others)}"
             },
             fontSize = AppText.secondary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -1789,7 +1789,7 @@ private fun DebtPicker(onDismiss: () -> Unit, onPick: (Long, Int) -> Unit) {
     var person by remember { mutableStateOf<Long?>(null) }
     var newName by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(0) }
-    val kinds = listOf("幫他付（代墊）", "借給他", "他還我", "我向他借", "我還他")
+    val kinds = listOf("代墊", "借出", "收回欠款", "借入", "償還欠款")
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("往來") },
@@ -1824,7 +1824,7 @@ private fun DebtInline(person: Long?, onPerson: (Long?) -> Unit, newName: String
     val lk = rememberLookups()
     val people = lk.accounts.filter { it.type == com.enwei.moneymanager.data.AccountType.LOAN && !it.archived }
     // 往來只處理借還；幫別人付錢（代墊、分攤）統一在「支出」的「分帳」記，不重複
-    val kinds = listOf(1 to "借給他", 2 to "他還我", 3 to "我向他借", 4 to "我還他")
+    val kinds = listOf(1 to "借出", 2 to "收回欠款", 3 to "借入", 4 to "償還欠款")
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("對象", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

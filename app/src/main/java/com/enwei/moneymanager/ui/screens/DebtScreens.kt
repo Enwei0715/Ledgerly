@@ -60,10 +60,10 @@ import java.time.LocalDate
 fun DebtsScreen(nav: NavController) {
     // 第一次打開這頁：介紹往來
     com.enwei.moneymanager.ui.components.PageTour("debts", listOf(
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "往來對象", "每位對象一列：藍色是對方欠你，紅色是你欠對方。還錢、借錢不算收入或支出，只記錄誰欠誰。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "分帳", "記支出時在最下方點選一起分攤的人，選付款人與分法（平均、份數或指定金額）；最下方一行顯示你的支出與誰欠誰。他還你時不算收入。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "往來對象", "每位對象一列：藍色為應收，紅色為應付。還款與借款不計入收入或支出，僅記錄應收、應付。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "分帳", "記支出時在最下方點選一起分攤的人，選付款人與分法（平均、份數或指定金額）；最下方一行顯示你的支出與應收、應付金額。收回欠款不計入收入。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "好友", "右上角的好友圖示：加好友並綁定往來對象後，分帳與結清會同步給對方確認，雙方不必各記一次。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "還錢、借錢", "點對象進入對象頁，按「對方付錢給我」或「我付錢給對方」；是還款還是借款會依目前誰欠誰自動判斷。還錢、借錢不算收入或支出。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "還款與借款", "點選對象進入對象頁，按「收款」或「付款」；系統依目前的應收、應付自動判定為還款或借款。還款與借款不計入收入或支出。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "結清", "欠款歸零就顯示「已結清」。點對象可看每一筆往來，也能設定分期、利息、到期日。"),
     ))
     val lk = rememberLookups()
@@ -96,8 +96,8 @@ fun DebtsScreen(nav: NavController) {
         LazyColumn(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             item {
                 SummaryBarCustom(listOf(
-                    "別人欠我" to (Money.full(owedToMe) to IncomeColor),
-                    "我欠別人" to (Money.full(iOwe) to ExpenseColor),
+                    "應收合計" to (Money.full(owedToMe) to IncomeColor),
+                    "應付合計" to (Money.full(iOwe) to ExpenseColor),
                     "淨額" to (Money.full(owedToMe - iOwe) to MaterialTheme.colorScheme.onSurface),
                 ))
                 com.enwei.moneymanager.ui.components.LineDivider()
@@ -134,7 +134,7 @@ fun DebtsScreen(nav: NavController) {
 private fun PersonRow(nav: NavController, a: com.enwei.moneymanager.data.AccountEntity, balance: Long, info: com.enwei.moneymanager.data.LoanInfo?, last: Long?) {
     val due = info?.dueDay?.let(LocalDate::ofEpochDay)
     val sub = listOfNotNull(
-        when { balance > 0 -> "欠我"; balance < 0 -> "我欠"; else -> "已結清" },
+        when { balance > 0 -> "應收"; balance < 0 -> "應付"; else -> "已結清" },
         info?.installment?.takeIf { it > 0 && balance != 0L }?.let { "每月 ${Money.withSymbol(it, a.currency)}" },
         due?.takeIf { balance != 0L }?.let { if (it.isBefore(LocalDate.now())) "已逾期" else "${it.monthValue}/${it.dayOfMonth} 到期" },
         last?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }?.let { "最近 ${it.monthValue}/${it.dayOfMonth}" },

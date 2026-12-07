@@ -1339,7 +1339,7 @@ fun debtMoveOf(t: TxnEntity): com.enwei.moneymanager.data.DebtMove? {
 private fun debtItem(t: TxnEntity): String? {
     val m = t.merchant?.trim().orEmpty()
     if (m.startsWith("代墊")) return m.removePrefix("代墊").trimStart('：', ':', ' ').ifBlank { null }
-    return if (Regex("還款|還你|借出|借入|借給|還給|向 .+ 借").containsMatchIn(m) || m.isBlank()) null else m
+    return if (Regex("還款|還你|借出|借入|借給|還給|收回|償還|欠款|向 .+ 借").containsMatchIn(m) || m.isBlank()) null else m
 }
 
 
@@ -1445,7 +1445,7 @@ private fun BatchSplitDialog(list: List<TxnEntity>, lk: Lookups, onDismiss: () -
                 // 結果：兩行對齊的金額
                 if (picked.isNotEmpty()) Column(Modifier.fillMaxWidth().border(1.dp, line, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row { Text("別人欠你", fontSize = AppText.secondary, color = muted, modifier = Modifier.weight(1f)); Text(Money.full(owed), fontSize = AppText.body) }
+                    Row { Text("應收合計", fontSize = AppText.secondary, color = muted, modifier = Modifier.weight(1f)); Text(Money.full(owed), fontSize = AppText.body) }
                     Row { Text("你的支出", fontSize = AppText.secondary, color = muted, modifier = Modifier.weight(1f)); Text(Money.full(total - owed), fontSize = AppText.body, color = ExpenseColor) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

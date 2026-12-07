@@ -274,8 +274,8 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        if (owed > 0) Text("別人欠我 ${Money.withSymbol(owed, lk.base)}", fontSize = AppText.secondary, color = IncomeColor)
-                        if (owe > 0) Text("我欠別人 ${Money.withSymbol(owe, lk.base)}", fontSize = AppText.secondary, color = ExpenseColor)
+                        if (owed > 0) Text("應收 ${Money.withSymbol(owed, lk.base)}", fontSize = AppText.secondary, color = IncomeColor)
+                        if (owe > 0) Text("應付 ${Money.withSymbol(owe, lk.base)}", fontSize = AppText.secondary, color = ExpenseColor)
                         if (owed == 0L && owe == 0L) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -372,7 +372,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                                 val due = info?.dueDay?.let(LocalDate::ofEpochDay)
                                 listOfNotNull(
                                     info?.counterparty?.takeIf { it.isNotBlank() },
-                                    if (b.balance > 0) "別人欠你" else if (b.balance < 0) "你欠別人" else "已結清",
+                                    if (b.balance > 0) "應收" else if (b.balance < 0) "應付" else "已結清",
                                     due?.takeIf { b.balance != 0L }?.let { if (it.isBefore(LocalDate.now())) "已逾期" else "${it.monthValue}/${it.dayOfMonth} 到期" },
                                 ).joinToString(" · ")
                             }
@@ -580,10 +580,10 @@ fun AccountDetailScreen(nav: NavController, id: Long) {
                 SummaryBarCustom(
                     listOf(
                         // 往來對象：只寫錢的方向（不是收入、支出，不用收支顏色）；其他帳戶用存入、提出
-                        (if (isLoan) "你給對方" else "存入") to (Money.full(deposit) to (if (isLoan) MaterialTheme.colorScheme.onSurface else IncomeColor)),
-                        (if (isLoan) "對方給你" else "提出") to (Money.full(withdrawal) to (if (isLoan) MaterialTheme.colorScheme.onSurface else ExpenseColor)),
+                        (if (isLoan) "付款" else "存入") to (Money.full(deposit) to (if (isLoan) MaterialTheme.colorScheme.onSurface else IncomeColor)),
+                        (if (isLoan) "收款" else "提出") to (Money.full(withdrawal) to (if (isLoan) MaterialTheme.colorScheme.onSurface else ExpenseColor)),
                         (if (isLoan) "期間增減" else "合計") to (Money.full(deposit - withdrawal) to MaterialTheme.colorScheme.onSurface),
-                        (if (isLoan) (if (endBalance > 0) "對方欠你" else if (endBalance < 0) "你欠對方" else "已結清") else "餘額") to
+                        (if (isLoan) (if (endBalance > 0) "應收" else if (endBalance < 0) "應付" else "已結清") else "餘額") to
                             (Money.full(if (isLoan) kotlin.math.abs(endBalance) else endBalance) to balanceColor(endBalance, MaterialTheme.colorScheme.onSurface)),
                     ),
                 )

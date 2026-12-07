@@ -336,10 +336,10 @@ object Friends {
         val m = { x: Long -> com.enwei.moneymanager.core.Money.withSymbol(x, s.currency) }
         return when {
             s.deleted -> "${s.nameOf(s.createdBy)}刪除了這筆"
-            s.kind == "SETTLE" && s.to == u -> "${s.nameOf(s.from)}給你 ${m(s.total)}"
-            s.kind == "SETTLE" -> "你給${s.nameOf(s.to)} ${m(s.total)}"
-            s.payer == u -> "你付 ${m(s.total)}・" + s.parts.filter { it.key != u && it.value > 0 }.entries.joinToString("・") { "${s.nameOf(it.key)}欠你 ${m(it.value)}" }
-            else -> "${s.nameOf(s.payer)}付 ${m(s.total)}・你的部分 ${m(s.parts[u] ?: 0L)}"
+            s.kind == "SETTLE" && s.to == u -> "收到 ${s.nameOf(s.from)} 款項 ${m(s.total)}"
+            s.kind == "SETTLE" -> "支付 ${s.nameOf(s.to)} 款項 ${m(s.total)}"
+            s.payer == u -> "你付款 ${m(s.total)}・" + s.parts.filter { it.key != u && it.value > 0 }.entries.joinToString("・") { "應收 ${s.nameOf(it.key)} ${m(it.value)}" }
+            else -> "${s.nameOf(s.payer)} 付款 ${m(s.total)}・你的部分 ${m(s.parts[u] ?: 0L)}"
         }
     }
 
@@ -385,7 +385,7 @@ object Friends {
                 val t = TxnEntity(
                     id = target?.id ?: 0, type = TxnType.TRANSFER, amount = s.total, currency = s.currency,
                     accountId = if (s.to == u) person else own, toAccountId = if (s.to == u) own else person,
-                    merchant = if (s.to == u) "${s.nameOf(other)} 還款" else "還給 ${s.nameOf(other)}", date = s.date,
+                    merchant = if (s.to == u) "收回 ${s.nameOf(other)} 欠款" else "償還 ${s.nameOf(other)} 欠款", date = s.date,
                 )
                 repo.saveTxn(t)
             }

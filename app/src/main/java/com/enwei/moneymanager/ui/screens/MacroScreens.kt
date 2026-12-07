@@ -79,7 +79,7 @@ private fun stepLine(st: MacroStep, lk: Lookups, base: String): String = listOfN
 @Composable
 fun MacroListScreen(nav: NavController) {
     com.enwei.moneymanager.ui.components.PageTour("macros2", listOf(
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "巨集", "把一整套固定的動作存起來：每一步可以是支出、收入或轉帳，支出可加往來對象各欠你的金額。按「執行」就依序全部記好，例如房租、發薪日分配、固定的團購代墊。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "巨集", "把一整套固定的動作存起來：每一步可以是支出、收入或轉帳，支出可加入各往來對象的應收金額。按「執行」就依序全部記好，例如房租、發薪日分配、固定的團購代墊。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "通知自動套用", "開啟後，收到金額等於某一步的付款或入帳通知，就自動執行整套，那一步用通知的日期與帳戶；可加關鍵字（例如對方戶名），避免同金額的其他交易被套用。"),
     ))
     val lk = rememberLookups()
@@ -121,7 +121,7 @@ fun MacroListScreen(nav: NavController) {
                             Text("${i + 1}. " + stepLine(st, lk, base), fontSize = AppText.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = when (st.type) { "INCOME" -> IncomeColor; "TRANSFER" -> MaterialTheme.colorScheme.onSurface; else -> ExpenseColor })
                             if (st.type == "EXPENSE" && st.shares.isNotEmpty()) Text(
-                                st.shares.joinToString("・") { s -> "${lk.account(s.personId)?.name ?: "?"} 欠你 ${Money.withSymbol(s.amount, base)}" },
+                                st.shares.joinToString("・") { s -> "${lk.account(s.personId)?.name ?: "?"} 應收 ${Money.withSymbol(s.amount, base)}" },
                                 fontSize = AppText.caption, color = muted, modifier = Modifier.padding(start = 16.dp),
                             )
                         }
@@ -206,7 +206,7 @@ fun MacroEditScreen(nav: NavController, id: Long) {
                             Text(stepLine(st, lk, base), fontSize = AppText.body, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 color = when (st.type) { "INCOME" -> IncomeColor; "TRANSFER" -> MaterialTheme.colorScheme.onSurface; else -> ExpenseColor })
                             if (st.type == "EXPENSE" && st.shares.isNotEmpty()) Text(
-                                st.shares.joinToString("・") { s -> "${lk.account(s.personId)?.name ?: "?"} 欠你 ${Money.withSymbol(s.amount, base)}" } +
+                                st.shares.joinToString("・") { s -> "${lk.account(s.personId)?.name ?: "?"} 應收 ${Money.withSymbol(s.amount, base)}" } +
                                     "・你的支出 ${Money.withSymbol((st.amount - st.shares.sumOf { it.amount }).coerceAtLeast(0), base)}",
                                 fontSize = AppText.caption, color = muted,
                             )

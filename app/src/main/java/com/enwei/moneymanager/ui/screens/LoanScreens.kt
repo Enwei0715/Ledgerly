@@ -50,8 +50,8 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController) {
     com.enwei.moneymanager.ui.components.PageTour("loancard2", listOf(
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "收付款", "對方把錢給你、你把錢給對方，都在這兩個按鈕記錄。是還款還是借款，依目前誰欠誰自動判斷；金額預設為全部結清，可修改。"),
-        com.enwei.moneymanager.ui.components.Coach.Step(null, "記一筆分帳", "一起吃飯、幫他付或他幫你付：開記帳頁並選好這個人，再選付款人與分法。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "收付款", "收款與付款皆由這兩個按鈕記錄：系統依目前的應收、應付自動判定為還款或借款；金額預設為全部結清，可修改。"),
+        com.enwei.moneymanager.ui.components.Coach.Step(null, "記一筆分帳", "共同消費、代墊或由對方付款：開啟記帳頁並選定此對象，再選擇付款人與分攤方式。"),
         com.enwei.moneymanager.ui.components.Coach.Step(null, "傳對帳單", "把最近的往來與目前合計整理成文字，可貼到聊天軟體與對方核對。"),
     ))
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
@@ -72,7 +72,7 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (l.outstanding == 0L) "目前沒有欠款" else if (owedToMe) "$who 欠你" else "你欠 $who", fontSize = AppText.secondary, color = gray,
+                Text(if (l.outstanding == 0L) "目前沒有欠款" else if (owedToMe) "應收 $who" else "應付 $who", fontSize = AppText.secondary, color = gray,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(Money.withSymbol(l.outstanding, acc.currency), fontSize = AppText.display)
             }
@@ -128,8 +128,8 @@ fun LoanCard(acc: AccountEntity, balance: Long, lk: Lookups, nav: NavController)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // 只分錢的方向；是還款還是借款，依目前欠款自動判斷
-            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 1 }) { Text("對方付錢給我", maxLines = 1) }
-            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 2 }) { Text("我付錢給對方", maxLines = 1) }
+            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 1 }) { Text("收款", maxLines = 1) }
+            androidx.compose.material3.Button(modifier = Modifier.weight(1f), onClick = { dialog = 2 }) { Text("付款", maxLines = 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(modifier = Modifier.weight(1f), onClick = { nav.navigate("txn/0?type=EXPENSE&split=${acc.id}") }) { Text("記一筆分帳", maxLines = 1) }
@@ -178,10 +178,10 @@ private fun LoanMoveDialog(acc: AccountEntity, l: Repository.LoanStatus, incomin
     var interest by remember { mutableStateOf(if (repay && l.monthlyInterest > 0) Money.fromMinor(l.monthlyInterest).stripTrailingZeros().toPlainString() else "") }
     var date by remember { mutableStateOf(LocalDate.now()) }
     val title = when {
-        incoming && repay -> "$who 還你"
-        incoming -> "向 $who 借"
-        repay -> "還給 $who"
-        else -> "借給 $who"
+        incoming && repay -> "收回 $who 欠款"
+        incoming -> "向 $who 借入"
+        repay -> "償還 $who 欠款"
+        else -> "借出予 $who"
     }
     val amt = Money.parseMinor(amount)?.let { kotlin.math.abs(it) } ?: 0L
     AlertDialog(
@@ -226,13 +226,13 @@ internal fun debtStatement(who: String, acc: AccountEntity, balance: Long, txns:
             val sign = if (t.toAccountId == acc.id) "＋" else "－"
             val amt = if (t.toAccountId == acc.id) (t.toAmount ?: t.amount) else t.amount
             val day = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(fmt)
-            val what = (t.merchant ?: com.enwei.moneymanager.data.stripSplitNote(t.note))?.trim()?.ifBlank { null } ?: if (sign == "＋") "我付" else "你付"
+            val what = (t.merchant ?: com.enwei.moneymanager.data.stripSplitNote(t.note))?.trim()?.ifBlank { null } ?: if (sign == "＋") "本人付款" else "您付款"
             appendLine("$day $what $sign${Money.withSymbol(amt, acc.currency)}")
         }
-        if (mine.isNotEmpty()) appendLine("（＋＝你欠我增加，－＝你欠我減少）")
+        if (mine.isNotEmpty()) appendLine("（＋＝您的應付增加，－＝您的應付減少）")
         append(when {
-            balance > 0 -> "目前合計：你欠我 ${Money.withSymbol(balance, acc.currency)}"
-            balance < 0 -> "目前合計：我欠你 ${Money.withSymbol(-balance, acc.currency)}"
+            balance > 0 -> "目前合計：您尚欠 ${Money.withSymbol(balance, acc.currency)}"
+            balance < 0 -> "目前合計：本人尚欠您 ${Money.withSymbol(-balance, acc.currency)}"
             else -> "目前已結清"
         })
     }
