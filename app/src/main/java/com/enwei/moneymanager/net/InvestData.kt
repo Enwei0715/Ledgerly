@@ -194,7 +194,9 @@ object InvestData {
             runCatching { java.time.ZonedDateTime.parse(it, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() }.getOrNull()
         } ?: 0L
         val encoded = tag("content:encoded").find(body)?.groupValues?.get(1)?.let(::plainText).orEmpty()
-        val summary = tag("description").find(body)?.groupValues?.get(1)?.let(::plainText).orEmpty()
+        // Google 新聞的 description 只是標題加來源，不當成摘要（升級後舊資料靠 NewsDataset 的「同標題、一方沒內容」規則合併，不會重複）
+        val summary = com.enwei.moneymanager.core.feed.RssText.realSummary(
+            tag("description").find(body)?.groupValues?.get(1)?.let(::plainText).orEmpty(), raw, title, source)
         val content = encoded.ifBlank { summary }
         val level = when {
             encoded.isNotBlank() -> "正文"
