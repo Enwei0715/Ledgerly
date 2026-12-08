@@ -290,6 +290,9 @@ interface NotificationLogDao {
     suspend fun countSame(pkg: String, title: String?, text: String?, since: Long): Int
 
     /** 同一則通知（發送時間完全相同）是否已處理過 */
+    /** 同一個 App、內文完全相同的通知，最近一次收到的時間（不晚於 [postedAt]） */
+    @Query("SELECT MAX(postedAt) FROM notification_log WHERE packageName = :pkg AND title IS :title AND text IS :text AND postedAt <= :postedAt")
+    suspend fun lastSamePostedAt(pkg: String, title: String?, text: String?, postedAt: Long): Long?
     @Query("SELECT COUNT(*) FROM notification_log WHERE packageName = :pkg AND title IS :title AND text IS :text AND postedAt = :postedAt")
     suspend fun countSameAt(pkg: String, title: String?, text: String?, postedAt: Long): Int
 

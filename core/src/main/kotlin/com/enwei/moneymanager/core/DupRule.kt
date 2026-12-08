@@ -32,6 +32,26 @@ object DupRule {
     fun seenAt(sources: Set<String>, local: LocalDateTime, hasNotificationTime: Boolean = true): LocalDateTime? =
         if (SCREEN in sources || !hasNotificationTime) null else local
 
+    /** What to do with a notice that repeats an earlier one from the same app (same key or identical text). */
+    enum class Repeat { NONE, SKIP, SECOND_PURCHASE }
+
+    /** An identical notice arriving this much later is the same notice shown again, not a new purchase. */
+    const val REPOST_AFTER_MS = 10 * 60_000L
+
+    /**
+     * Same bank twice = two purchases. Only the very same notice is skipped: processed again (0 ms apart)
+     * or shown again later ([REPOST_AFTER_MS]). [sinceIdenticalMs] = time since the last identical notice, null if none.
+     */
+    fun repeatNotice(sameKey: Boolean, identicalText: Boolean, sinceIdenticalMs: Long?): Repeat = when {
+        identicalText && sinceIdenticalMs != null && (sinceIdenticalMs <= 0 || sinceIdenticalMs > REPOST_AFTER_MS) -> Repeat.SKIP
+        identicalText || sameKey -> Repeat.SECOND_PURCHASE
+        else -> Repeat.NONE
+    }
+
+    /** [key], or [key]#2, #3… — the first one not [taken]. */
+    fun freeKey(key: String, taken: (String) -> Boolean): String =
+        if (!taken(key)) key else generateSequence(2) { it + 1 }.map { "$key#$it" }.first { !taken(it) }
+
     private const val EDGE_MINUTES = 2L
 
     /**

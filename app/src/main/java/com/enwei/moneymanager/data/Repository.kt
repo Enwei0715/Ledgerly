@@ -1428,16 +1428,24 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // 方向要算進去：自己兩個帳戶互轉時，轉出與轉入通知常是同一秒、同金額，不能被當成重複
         val sign = if (p.type == ParsedType.INCOME) "+" else "-"
         // 加上卡號末四碼（沒有就用來源 App）：兩張卡同一分鐘刷同金額不會被當成同一筆
-        val key = if (recordAnyway) null else p.occurredAt?.let { "N:$sign${p.amountMinor}:${it.withNano(0)}:${p.cardLast4 ?: pkg}" }
-        if (key != null && db.txns().byExternalKey(key) != null) { log.insert(logAs("DUPLICATE")); return null }
+        val baseKey = if (recordAnyway) null else p.occurredAt?.let { "N:$sign${p.amountMinor}:${it.withNano(0)}:${p.cardLast4 ?: pkg}" }
+        val keyTaken = baseKey != null && db.txns().byExternalKey(baseKey) != null
 
         val raw0 = listOfNotNull(title, text).joinToString("\n")
-        // 同一則通知隔幾小時又跳出（內文完全相同）：已經記過或已合併成轉帳的不再處理
         val dayMs = 24L * 3600 * 1000
         val rawWindow = if (p.occurredAt != null) dayMs else 30L * 60 * 1000
-        // 內文完全相同：有寫交易時間的視為同一筆；沒寫時間的可能是另一筆同額消費 → 照樣記下，放待確認讓你確認
+        // 內文完全相同：沒寫時間的可能是另一筆同額消費 → 照樣記下，放待確認讓你確認
         val sameText = !recordAnyway && db.txns().between(occurred - rawWindow, occurred + rawWindow).any { it.rawText != null && it.rawText.contains(raw0) }
-        if (sameText && p.occurredAt != null) { log.insert(logAs("DUPLICATE")); return null }
+        // 同一家銀行的兩則通知是兩筆消費（例如同一分鐘買來回車票）；只有同一則通知再次出現（重新處理，或隔一陣子又跳出）才略過
+        val repeat = if (p.occurredAt == null) DupRule.Repeat.NONE else DupRule.repeatNotice(
+            sameKey = keyTaken, identicalText = sameText,
+            sinceIdenticalMs = log.lastSamePostedAt(pkg, title, text, postedAt)?.let { postedAt - it },
+        )
+        if (repeat == DupRule.Repeat.SKIP) { log.insert(logAs("DUPLICATE")); return null }
+        val key = baseKey?.let { k -> if (!keyTaken) k else run {
+            val taken = (listOf(k) + (2..50).map { "$k#$it" }).filter { db.txns().byExternalKey(it) != null }.toSet()
+            DupRule.freeKey(k) { it in taken }
+        } }
         val accounts = db.accounts().all().filter { !it.archived }
         val account = resolveAccount(pkg, p, raw0, learned, bankSrc, accounts)
         // 銀行的股利入帳通知：已由「自動除息」記到這個帳戶時不再重複記收入
@@ -1830,7 +1838,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             guessedNearby -> "（店家依位置推測，不確定）"
             catFromPlace -> "（分類依同地點其他店家推測）"
             aiGuessed -> "（店名或分類由 AI 推測）"
-            sameText -> "（和稍早另一則通知內容相同，請確認不是重複）"
+            sameText || repeat == DupRule.Repeat.SECOND_PURCHASE -> "（和稍早另一則通知內容相同，請確認不是重複）"
             aiParsed && !aiAmountOk -> "（AI 判讀的金額不在通知原文中）"
             account != null && accountByEvidence == null -> "（帳戶為預設帳戶，請確認）"
             else -> null
@@ -1942,7 +1950,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             if (t.source == TxnSource.MANUAL) sources += DupRule.MANUAL
             if (!core) sources += "SRC:${t.source.name}"
             val local = t.date.toLocalDateTime()
-            val last4 = t.externalKey?.takeIf { it.startsWith("N:") }?.substringAfterLast(':')?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            val last4 = t.externalKey?.takeIf { it.startsWith("N:") }?.substringBefore('#')?.substringAfterLast(':')?.takeIf { it.length == 4 && it.all(Char::isDigit) }
             DupRule.Seen(t.id, sources, t.type == TxnType.INCOME, t.amount, local.toLocalDate(), DupRule.seenAt(sources, local, hasNotificationTime = t.externalKey?.startsWith("N:") == true), last4)
         }
     }

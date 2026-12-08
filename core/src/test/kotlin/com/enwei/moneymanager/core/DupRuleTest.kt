@@ -142,4 +142,30 @@ class DupRuleTest {
         val ex = listOf(seen(1, setOf("com.wallet"), walletAt))
         assertEquals(Verdict.Same(1), DupRule.match(inc("com.bank", t(12, 0)), ex))
     }
+
+    // Same bank twice = two purchases; only the very same notice shown again is skipped.
+    @Test fun sameNoticeReprocessedIsSkipped() {
+        assertEquals(DupRule.Repeat.SKIP, DupRule.repeatNotice(sameKey = true, identicalText = true, sinceIdenticalMs = 0))
+    }
+
+    @Test fun roundTripTicketsSameMinuteAreTwoPurchases() {
+        // identical text, second notice 20 s after the first: a second ticket
+        assertEquals(DupRule.Repeat.SECOND_PURCHASE, DupRule.repeatNotice(sameKey = true, identicalText = true, sinceIdenticalMs = 20_000))
+        // same key but different text (e.g. a new balance): certainly another purchase
+        assertEquals(DupRule.Repeat.SECOND_PURCHASE, DupRule.repeatNotice(sameKey = true, identicalText = false, sinceIdenticalMs = null))
+    }
+
+    @Test fun identicalNoticeShownAgainLaterIsSkipped() {
+        assertEquals(DupRule.Repeat.SKIP, DupRule.repeatNotice(sameKey = true, identicalText = true, sinceIdenticalMs = 3 * 3600_000L))
+        assertEquals(DupRule.Repeat.SKIP, DupRule.repeatNotice(sameKey = false, identicalText = true, sinceIdenticalMs = 3 * 3600_000L))
+    }
+
+    @Test fun nothingRepeatedIsNone() {
+        assertEquals(DupRule.Repeat.NONE, DupRule.repeatNotice(sameKey = false, identicalText = false, sinceIdenticalMs = null))
+    }
+
+    @Test fun secondPurchaseGetsItsOwnKey() {
+        val taken = setOf("N:-15000:2026-12-09T12:05:1234", "N:-15000:2026-12-09T12:05:1234#2")
+        assertEquals("N:-15000:2026-12-09T12:05:1234#3", DupRule.freeKey("N:-15000:2026-12-09T12:05:1234") { it in taken })
+    }
 }
