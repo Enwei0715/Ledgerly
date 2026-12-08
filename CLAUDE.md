@@ -1,5 +1,9 @@
 # 帳理 Ledgerly 開發守則
 
+## Conversation language
+- Converse with the user in English (replies, questions, plans, reviews and progress updates). This reduces token usage and keeps development discussions consistent.
+- This does not change the product: in-app text stays formal Traditional Chinese with English entries in `i18n_en.tsv`, and the rules below still apply.
+
 ## 更新與發佈（App 已有使用者在用）
 - 每次更新都假設已有使用者：資料要能從舊版平順升級，不可讓舊資料失效或重複。
 - 有新功能或明顯的操作改變時，同一次提交要一起做：
