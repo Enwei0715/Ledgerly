@@ -10,7 +10,7 @@ crons = ["*/5 * * * *"]
 binding = "DB"
 database_name = "ledgerly"
 # 由使用者執行 `npx wrangler d1 create ledgerly` 後填入（不是秘密）
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "3bdb06a1-d384-4c85-a9b7-7e2f95e62d28"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
