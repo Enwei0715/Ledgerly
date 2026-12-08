@@ -58,4 +58,30 @@ class FeedTest {
             |"summary":"s","outlook":"盤整","themes":["半導體"],"keyNews":[{"id":"a","why":"w"}],"overview":["一"],"createdAt":5}}""".trimMargin())
         assertEquals("盤整", r.report.outlook); assertEquals("a", r.report.keyNews[0].id)
     }
+
+    @Test fun rulesOnlySyncKeepsNewsEntries() {
+        val local = FeedManifest(files = listOf(FeedFile("news/latest.json", sha256 = "a")))
+        val remote = FeedManifest(files = listOf(FeedFile("news/latest.json", sha256 = "b"), FeedFile(FeedSync.NOTIFY_PATH, sha256 = "n")))
+        val next = FeedSync.nextManifest(local, remote, FeedSync::isRulesPath, setOf(FeedSync.NOTIFY_PATH))
+        assertEquals("a", next.files.first { it.path == "news/latest.json" }.sha256)
+        assertEquals("n", next.files.first { it.path == FeedSync.NOTIFY_PATH }.sha256)
+    }
+
+    @Test fun failedDownloadKeepsOldEntry() {
+        val local = FeedManifest(files = listOf(FeedFile(FeedSync.NOTIFY_PATH, sha256 = "old")))
+        val remote = FeedManifest(files = listOf(FeedFile(FeedSync.NOTIFY_PATH, sha256 = "new")))
+        val next = FeedSync.nextManifest(local, remote, FeedSync::isRulesPath, emptySet())
+        assertEquals("old", next.files.single().sha256)
+        assertTrue(FeedSync.isRulesPath(FeedSync.MERCHANTS_PATH))
+        assertFalse(FeedSync.isRulesPath("news/latest.json"))
+    }
+
+    @Test fun rulesFilesDecode() {
+        val n = FeedSync.json.decodeFromString<com.enwei.moneymanager.core.feed.FeedNotifyFile>(
+            """{"schema":1,"extra":1,"rules":[{"id":"r1","pattern":"x","type":"EXPENSE","samples":[{"text":"t","amountMinor":100}]}]}""")
+        assertEquals(1, n.rules.single().samples.size)
+        val m = FeedSync.json.decodeFromString<com.enwei.moneymanager.core.feed.FeedMerchantsFile>(
+            """{"schema":1,"merchants":[{"keys":["a"],"type":"FOOD","zzz":2}]}""")
+        assertEquals("FOOD", m.merchants.single().type)
+    }
 }

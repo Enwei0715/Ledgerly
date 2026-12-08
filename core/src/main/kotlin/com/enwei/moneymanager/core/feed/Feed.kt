@@ -1,5 +1,7 @@
 package com.enwei.moneymanager.core.feed
 
+import com.enwei.moneymanager.core.MerchantEntry
+import com.enwei.moneymanager.core.NotifyRule
 import kotlinx.serialization.Serializable
 
 /**
@@ -87,3 +89,11 @@ data class FeedReport(
 
 @Serializable
 data class FeedKeyNews(val id: String, val why: String = "")
+
+/** rules/notify.json：通知樣板規則。 */
+@Serializable
+data class FeedNotifyFile(val schema: Int = 0, val updatedAt: String = "", val rules: List<NotifyRule> = emptyList())
+
+/** dict/merchants.json：商家字典。 */
+@Serializable
+data class FeedMerchantsFile(val schema: Int = 0, val updatedAt: String = "", val merchants: List<MerchantEntry> = emptyList())

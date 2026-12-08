@@ -9,6 +9,28 @@ object FeedSync {
 
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
+    const val NOTIFY_PATH = "rules/notify.json"
+    const val MERCHANTS_PATH = "dict/merchants.json"
+
+    fun isRulesPath(path: String): Boolean = path == NOTIFY_PATH || path == MERCHANTS_PATH
+
+    /**
+     * 只下載部分檔案時要存的 manifest：想要且已下載的檔案用遠端項目，
+     * 其餘沿用本機項目（本機沒有就不存），以免誤判沒下載的檔案已是最新。
+     * schema／updatedAt 只有在所有想要的遠端檔案都下載完才採用遠端值。
+     */
+    fun nextManifest(local: FeedManifest?, remote: FeedManifest, wanted: (String) -> Boolean, fetched: Set<String>): FeedManifest {
+        val localBy = local?.files.orEmpty().associateBy { it.path }
+        val remoteBy = remote.files.associateBy { it.path }
+        val paths = remote.files.map { it.path } + local?.files.orEmpty().map { it.path }.filter { it !in remoteBy }
+        val files = paths.distinct().mapNotNull { p ->
+            if (wanted(p) && p in fetched) remoteBy[p] else localBy[p]
+        }
+        val complete = remote.files.all { !wanted(it.path) || it.path in fetched }
+        return if (complete || local == null) remote.copy(files = files)
+        else local.copy(files = files)
+    }
+
     fun accepts(schema: Int): Boolean = schema == SCHEMA
 
     /** remote 中 sha256 和本機不同、或本機沒有的檔案。 */
