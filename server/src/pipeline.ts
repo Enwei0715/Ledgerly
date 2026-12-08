@@ -4,9 +4,8 @@ import { mergeCollected, type Store } from "./store";
 import { D1Store } from "./d1store";
 import { MODELS, pickTagBatch, usageDay, type AiDeps } from "./ai";
 import { localTag } from "./localTag";
-import { QUERIES } from "./config/queries";
-import { googleNewsUrl, parseRss } from "./rss";
-import { toItems, markSingleSource } from "./dedupe";
+import { markSingleSource } from "./dedupe";
+import { parseInbox } from "./collect";
 import { OFFICIAL_URLS, officialItems, markOfficial } from "./official";
 import { blocksNeedingDigest, digestBlock, buildReport } from "./digest";
 import { isTradingDay, taipeiDay } from "./holidays";
@@ -15,14 +14,15 @@ import { publish, r2Bucket, type Bucket } from "./publish";
 export type Step = "collect" | "official" | "tag" | "digest" | "report" | "publish" | "idle";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY_SEC = 86400;
-const COLLECT_EVERY = 3 * HOUR, OFFICIAL_EVERY = HOUR, RETAG_EVERY = 30 * MIN, REPORT_RETRY = 30 * MIN;
-const QUERIES_PER_TICK = 25, TAG_BATCHES = 2, KEEP_DAYS = 14, LOCAL_TAG_MAX = 400, PUBLISH_EVERY = 15 * MIN;
+const OFFICIAL_EVERY = HOUR, RETAG_EVERY = 30 * MIN, REPORT_RETRY = 30 * MIN;
+/** 每次最多收幾段收件匣（每段約 80KB） */
+const INBOX_PER_TICK = 12, TAG_BATCHES = 2, KEEP_DAYS = 14, LOCAL_TAG_MAX = 400, PUBLISH_EVERY = 15 * MIN;
 
 export interface TickDeps extends Partial<AiDeps> { bucket?: Bucket }
 
 /**
  * 每次 Cron 只推進一步（免費方案：每次連外 ≤ 50、CPU 10ms）。
- * 順序：蒐集 → 官方 → 標註 → 整理重點 → 重新標註本機標過的 → 報告 → 發布。
+ * 順序：收進收件匣 → 官方 → 標註 → 整理重點 → 重新標註本機標過的 → 報告 → 發布。
  */
 export async function tick(env: Env, now: number, store: Store = new D1Store(env.DB), d: TickDeps = {}): Promise<Step> {
   // Workers 的 fetch 必須以全域方式呼叫，不能當成物件方法（否則 Illegal invocation）
@@ -40,28 +40,19 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     await store.set("prune.day", today);
   }
 
-  // 1. 蒐集（分批走完查詢清單）
-  const cursor = await num("collect.cursor");
-  if (cursor > 0 || now - (await num("collect.doneAt")) >= COLLECT_EVERY) {
+  // 1. 收進 GitHub Actions 蒐集的新聞（Cloudflare 連 Google 新聞常被拒，改由 Actions 抓取後寫入收件匣）
+  const inbox = await store.takeInbox(INBOX_PER_TICK);
+  if (inbox.length) {
     // 先在記憶體合併，再一次寫入（D1 免費方案每次執行最多 50 個查詢）
     const got = new Map<string, NewsItem>();
-    for (const q of QUERIES.slice(cursor, cursor + QUERIES_PER_TICK)) {
-      try {
-        const r = await deps.fetch(googleNewsUrl(q), { headers: { "User-Agent": "LedgerlyNews/1.0 (+https://enwei.org)", "Accept": "application/rss+xml, application/xml" } });
-        if (!r.ok) { console.warn("collect status", r.status, q.q); continue; }
-        for (const i of await toItems(parseRss(await r.text()), q.q, q.lang)) {
-          const o = got.get(i.id);
-          got.set(i.id, o ? mergeCollected(o, i) : i);
-        }
-      } catch (e) { console.error("collect failed", q.q, String(e)); /* 單一查詢失敗不影響其他查詢 */ }
+    for (const row of inbox) {
+      const items = parseInbox(row.body);
+      if (!items.length) console.warn("inbox row empty or malformed", row.id);
+      for (const i of items) { const o = got.get(i.id); got.set(i.id, o ? mergeCollected(o, i) : i); }
     }
     await store.addItems([...got.values()]);
-    const next = cursor + QUERIES_PER_TICK >= QUERIES.length ? 0 : cursor + QUERIES_PER_TICK;
-    await store.set("collect.cursor", String(next));
-    if (next === 0) {
-      await store.set("collect.doneAt", String(now));
-      await relabel(store, nowSec);
-    }
+    await store.dropInbox(inbox.map(r => r.id));
+    await relabel(store, nowSec);
     await touch();
     await dirty();
     return "collect";

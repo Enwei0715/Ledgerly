@@ -94,6 +94,13 @@ export class D1Store implements Store {
       this.db.prepare("DELETE FROM ai_usage WHERE day < ?").bind(beforeDay),
     ]);
   }
+  async takeInbox(limit: number) {
+    const { results } = await this.db.prepare("SELECT id, body FROM inbox ORDER BY id LIMIT ?").bind(limit).all();
+    return results.map((r: any) => ({ id: r.id as number, body: r.body as string }));
+  }
+  async dropInbox(ids: number[]) {
+    if (ids.length) await this.db.prepare("DELETE FROM inbox WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).run();
+  }
   async usageOf(day: string, model: string): Promise<Usage> {
     const r = await this.db.prepare("SELECT tokens, calls, cooling_until FROM ai_usage WHERE day = ? AND model = ?").bind(day, model)
       .first<{ tokens: number; calls: number; cooling_until: number }>();

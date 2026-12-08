@@ -2,6 +2,8 @@ import { tick, type Step } from "../src/pipeline";
 import { MemoryStore } from "../src/store";
 import { MemoryBucket } from "../src/publish";
 import { env, fakeDeps, resJson } from "./fakes";
+import { collectAll } from "../src/collect";
+import { QUERIES } from "../src/config/queries";
 
 // 2026-12-07（週一）台北 08:00 = UTC 00:00
 const MON_0800 = Date.UTC(2026, 11, 7, 0);
@@ -32,7 +34,14 @@ function world(now: number, aiDown = false) {
   return deps;
 }
 
-async function run(start: number, ticks: number, store = new MemoryStore(), bucket = new MemoryBucket(), aiDown = false) {
+/** 模擬 GitHub Actions：把各查詢的新聞寫進收件匣。 */
+async function seeded(now: number, store = new MemoryStore()): Promise<MemoryStore> {
+  store.addInbox((await collectAll(world(now).fetch, QUERIES)).items);
+  return store;
+}
+
+async function run(start: number, ticks: number, store?: MemoryStore, bucket = new MemoryBucket(), aiDown = false) {
+  store ??= await seeded(start);
   const steps: Step[] = [];
   const perTick: number[] = [];
   for (let k = 0; k < ticks; k++) {
@@ -44,10 +53,27 @@ async function run(start: number, ticks: number, store = new MemoryStore(), buck
   return { steps, perTick, store, bucket };
 }
 
-it("第一次執行是蒐集，每次最多 25 個查詢", async () => {
-  const { steps, perTick } = await run(MON_0800, 1);
+it("收件匣有新聞時，第一步收進並清空收件匣，不連外", async () => {
+  const { steps, perTick, store } = await run(MON_0800, 1);
   expect(steps).toEqual(["collect"]);
-  expect(perTick[0]).toBe(25);
+  expect(perTick[0]).toBe(0);
+  expect(store.inbox).toEqual([]);
+  expect(store.items.size).toBeGreaterThan(0);
+});
+
+it("收件匣是空的時不蒐集，也不連 Google 新聞", async () => {
+  const deps = world(MON_0800);
+  expect(await tick(env, MON_0800, new MemoryStore(), { ...deps, bucket: new MemoryBucket() })).toBe("official");
+  expect(deps.fetched.some(u => u.includes("news.google.com"))).toBe(false);
+});
+
+it("收件匣格式不對的段落照樣刪除，不會卡住", async () => {
+  const store = new MemoryStore();
+  store.inbox.push({ id: 99, body: "broken" });
+  const warn = console.warn; console.warn = () => {};
+  try { expect(await tick(env, MON_0800, store, { ...world(MON_0800), bucket: new MemoryBucket() })).toBe("collect"); }
+  finally { console.warn = warn; }
+  expect(store.inbox).toEqual([]);
 });
 
 it("一次執行的連外請求不超過 40", async () => {
@@ -86,24 +112,26 @@ it("週末不產生報告", async () => {
 });
 
 it("AI 完全不能用時仍全部標註（關鍵字）並發布", async () => {
-  const { steps, store } = await run(MON_0800, 40, new MemoryStore(), new MemoryBucket(), true);
+  const { steps, store } = await run(MON_0800, 40, await seeded(MON_0800), new MemoryBucket(), true);
   expect([...store.items.values()].every(i => i.tagged && i.local)).toBe(true);
   expect(steps.indexOf("idle")).toBeGreaterThan(steps.indexOf("publish"));
 });
 
-it("3 小時後重新蒐集", async () => {
-  const store = new MemoryStore();
+it("收件匣有新資料時下一次執行就收進，保留已有的標註", async () => {
+  const store = await seeded(MON_0800);
   const first = await run(MON_0800, 30, store);
   expect(first.steps).toContain("idle");
-  const later = await run(MON_0800 + 3 * 3600_000 + 10 * 60_000, 1, store, first.bucket);
+  await seeded(MON_0800 + 3600_000, store);
+  const later = await run(MON_0800 + 3600_000, 1, store, first.bucket);
   expect(later.steps).toEqual(["collect"]);
+  expect([...store.items.values()].filter(i => i.tier === 2).every(i => i.tagged)).toBe(true);
 });
 
 it("預設的 fetch 以全域方式呼叫（Workers 不允許改變 this）", async () => {
   const real = globalThis.fetch;
   const strict = function (this: unknown, _input: RequestInfo | URL) {
     if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
-    return Promise.resolve(new Response("<rss></rss>"));
+    return Promise.resolve(Response.json([]));
   };
   globalThis.fetch = strict as typeof fetch;
   const errors: unknown[] = [];
@@ -167,7 +195,7 @@ function counting(store: MemoryStore) {
 }
 
 it("每次執行對儲存層的呼叫不超過 30 次，蒐集時只寫入一次", async () => {
-  const base = new MemoryStore();
+  const base = await seeded(MON_0800);
   const { store, calls } = counting(base);
   const bucket = new MemoryBucket();
   for (let k = 0; k < 40; k++) {

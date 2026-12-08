@@ -21,6 +21,9 @@ export interface Store extends UsageStore {
   set(k: string, v: string): Promise<void>;
   /** 刪除早於 beforeSec 的新聞與 beforeDay 之前的重點、報告。 */
   prune(beforeSec: number, beforeDay: string): Promise<void>;
+  /** GitHub Actions 寫入的收件匣，最舊的先；body 是 NewsItem 的 JSON 陣列。 */
+  takeInbox(limit: number): Promise<{ id: number; body: string }[]>;
+  dropInbox(ids: number[]): Promise<void>;
 }
 
 /** 合併規則：保留既有標註，篇數取大，內容取長。 */
@@ -36,6 +39,13 @@ export class MemoryStore implements Store {
   reports = new Map<string, PublicReport>();
   kv = new Map<string, string>();
   usage = new Map<string, Usage>();
+  inbox: { id: number; body: string }[] = [];
+  private nextInbox = 1;
+
+  /** 測試用：模擬 GitHub Actions 寫入收件匣。 */
+  addInbox(items: NewsItem[]) { this.inbox.push({ id: this.nextInbox++, body: JSON.stringify(items) }); }
+  async takeInbox(limit: number) { return this.inbox.slice(0, limit); }
+  async dropInbox(ids: number[]) { const s = new Set(ids); this.inbox = this.inbox.filter(r => !s.has(r.id)); }
 
   async addItems(items: NewsItem[]) { for (const i of items) { const o = this.items.get(i.id); this.items.set(i.id, o ? mergeCollected(o, i) : i); } }
   async putItems(items: NewsItem[]) { for (const i of items) this.items.set(i.id, i); }
