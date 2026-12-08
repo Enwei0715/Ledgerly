@@ -1819,7 +1819,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             // 店名是 AI 自己編的（通知裡根本沒有這幾個字，例如只有金額的通知被填成「消費」「Payment」）也當成沒有店名
             fun norm(t: String) = t.replace(Regex("\\s"), "").lowercase()
             val invented = merchant != null && aiParsed && !norm(raw).contains(norm(merchant!!))
-            val weak = invented || merchant.isNullOrBlank() || CategoryGuesser.isGenericMerchant(merchant) || weakMerchant(merchant)
+            // 字典或內建關鍵字認得的店名（例如全大寫的「UBER EATS」）不算弱：網購、外送不能被附近的店蓋掉
+            val known = merchant?.let { m -> com.enwei.moneymanager.core.MerchantDict.lookup(ServerRules.merchants, m) != null || CategoryGuesser.guess(m) != null } == true
+            val weak = invented || merchant.isNullOrBlank() || CategoryGuesser.isGenericMerchant(merchant) || (weakMerchant(merchant) && !known)
             // 分類是 AI 依那個編出來的店名猜的：位置推測可以蓋過
             val catGuessed = categoryId == null || (weak && aiNote.contains("分類由 AI 推測"))
             val allTx = db.txns().all()
