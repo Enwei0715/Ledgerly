@@ -3815,3 +3815,10 @@ Google 授權已失效，請重新授權	Google authorization expired; please re
 目前不是 Wi-Fi，沿用上次下載的新聞	Not on Wi-Fi; using the last downloaded news
 新聞伺服器的資料格式較新，請更新 App	The news server uses a newer format. Please update the app
 部分新聞檔案下載失敗	Some news files failed to download
+官方公告	Official filing
+官方證實	Confirmed by filing
+單一來源	Single source
+新聞伺服器	News server
+前往新聞	Go to news
+新聞改由帳理伺服器統一整理，無須設定 AI 金鑰。新聞標示官方公告、官方證實與單一來源，並新增國際財經新聞。	News is now compiled by the Ledgerly server, with no AI key needed. Items are marked as official filings, confirmed by filing or single source, and international financial news is included.
+帳理伺服器整理的財經新聞：依題材整理重點，標示偏多或偏空與官方公告、官方證實、單一來源；持股新聞在手機上整理。點選可閱讀內容。	Financial news compiled by the Ledgerly server: key points by theme, marked bullish or bearish and as official filing, confirmed by filing or single source. News on your holdings is organized on this phone. Tap to read.

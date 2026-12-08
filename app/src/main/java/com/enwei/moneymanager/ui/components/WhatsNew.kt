@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("news-server-1", "新聞伺服器", "新聞改由帳理伺服器統一整理，無須設定 AI 金鑰。新聞標示官方公告、官方證實與單一來源，並新增國際財經新聞。",
+            "advisor:2", "前往新聞", need = { it.featureStocks }),
         Item("avatar", "帳號頭像", "帳號入口移至「工具」頁右上角，登入後顯示 Google 頭像。加好友的結果直接顯示在輸入框下方。",
             "account", "前往帳號", need = { com.enwei.moneymanager.net.Cloud.configured }),
         Item("reportSchedule", "每日報告時間", "選股與持股動作的報告改在設定的時間產生（預設週一至週五 8:30，台股休市日略過），其他時間只整理新聞。每天收盤後自動檢討推薦的股票，結論套用至下一次報告。",

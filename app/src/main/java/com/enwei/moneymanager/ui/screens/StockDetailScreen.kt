@@ -796,14 +796,30 @@ fun NewsLine(n: NewsItem, num: Int? = null) {
     val link = n.url.ifBlank { "https://www.google.com/search?tbm=nws&q=" + java.net.URLEncoder.encode(n.title, "UTF-8") }
     Column(Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(link) } }.padding(vertical = 4.dp)) {
         Text((num?.let { "[$it] " } ?: "") + (if (n.sentiment > 0) "▲ " else if (n.sentiment < 0) "▼ " else "• ") + n.title, fontSize = AppText.secondary, color = c)
-        Text(
-            listOfNotNull(
-                n.source.takeIf { it.isNotBlank() },
-                if (n.contentLevel == "title") "只有標題" else n.contentLevel,
-                "合併 ${n.duplicateCount.coerceAtLeast(1)} 篇".takeIf { n.duplicateCount > 1 },
-                n.theme.takeIf { it.isNotBlank() },
-                java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(n.epochSec * 1000)),
-            ).joinToString(" · ") + (n.note.takeIf { it.isNotBlank() }?.let { "　$it" } ?: ""),
+        // 來源標記：官方公告、有官方訊息證實；單一來源只標在重要新聞上（一般新聞多半只有一家報導）
+        val badge = when {
+            n.tier == 1 -> com.enwei.moneymanager.ui.tr("官方公告") to MaterialTheme.colorScheme.primary
+            n.official -> com.enwei.moneymanager.ui.tr("官方證實") to MaterialTheme.colorScheme.primary
+            n.singleSource && n.importance >= 4 -> com.enwei.moneymanager.ui.tr("單一來源") to MaterialTheme.colorScheme.tertiary
+            else -> null
+        }
+        val meta = listOfNotNull(
+            n.source.takeIf { it.isNotBlank() },
+            if (n.contentLevel == "title") "只有標題" else n.contentLevel,
+            "合併 ${n.duplicateCount.coerceAtLeast(1)} 篇".takeIf { n.duplicateCount > 1 },
+            n.theme.takeIf { it.isNotBlank() },
+            java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(n.epochSec * 1000)),
+        ).joinToString(" · ") + (n.note.takeIf { it.isNotBlank() }?.let { "　$it" } ?: "")
+        androidx.compose.material3.Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                badge?.let { (label, color) ->
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                    append(label)
+                    pop()
+                    append(" · ")
+                }
+                append(com.enwei.moneymanager.ui.I18n.tr(meta))
+            },
             fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
