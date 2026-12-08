@@ -29,7 +29,7 @@
 1. **Standing inside a mall with 40 shops within 80 m** → the nearest store of the expected type wins, brand matches first (as `typedNearby` does today). Test in Task 1 (`typedPrefersBrandThenDistance`).
 2. **A store name written differently in the notification and OSM** (「全家便利商店 信義店」 vs 「全家」, full-width letters) → name search still finds it. Test in Task 1 (`searchNormalizesNames`).
 3. **Store map half-downloaded or corrupt** (app killed mid-download, sha mismatch) → old map kept, or no map; never a crash. Test in Task 3 step 1 (`partialDownloadKeepsOldMap`) via core helper.
-4. **Built-in Google key reached its per-device cap or Google returns 403/429** → no further Google calls that day, lookup falls through silently. Test in Task 4 (`builtInCapStopsCalls`).
+4. **Built-in Google key reached its limit or Google returns 403/429** → no further Google calls that day, lookup falls through silently. Test in Task 4 (`builtInCapStopsCalls`).
 5. **User with their own AI key** → "整理不明花費" still asks AI exactly as today; local sorting only when AI is off. Test in Task 5 (`aiUsersKeepAiSorting`, logic in core).
 
 ---
@@ -136,16 +136,16 @@
 
 **Files:**
 - Modify: `app/src/main/java/com/enwei/moneymanager/net/GooglePlaces.kt` (`PlaceSearch` ≈ 126–147, key/enabled ≈ 23–27, `post` ≈ 47), `app/src/main/java/com/enwei/moneymanager/net/Mapbox.kt` (token ≈ 19–24), `app/src/main/java/com/enwei/moneymanager/data/PlaceHints.kt` (`typedNearby` ≈ 518, `nearbyPlace` ≈ 556, `overpassSearch` ≈ 609, `snapToStore` ≈ 633, `nearbyStores` ≈ 183, `geocodeMerchants` ≈ 147), `app/build.gradle.kts`, `.github/workflows/android.yml`
-- Create: `core/src/main/kotlin/com/enwei/moneymanager/core/places/DailyCap.kt` + `core/src/test/kotlin/com/enwei/moneymanager/core/DailyCapTest.kt`
+- Modify: `core/src/main/kotlin/com/enwei/moneymanager/core/places/ApiBudget.kt` + `core/src/test/kotlin/com/enwei/moneymanager/core/ApiBudgetTest.kt` (from plan A Task 6b)
 
 **Interfaces:**
-- Consumes: `StoreMapClient.map` (Task 3), `StoreMap.nearest/typed/search` (Task 1).
-- Produces: `BuildConfig.PLACES_KEY`, `BuildConfig.MAPBOX_TOKEN` (empty string when the Secret is unset); `GooglePlaces.userKey` / `GooglePlaces.builtIn: Boolean`; `object DailyCap { fun allow(usedToday: Int, cap: Int, blockedUntilMs: Long, nowMs: Long): Boolean }`; `PlaceSearch.source` adds 「商店地圖」.
-- Values: built-in Google per-device cap **20 calls/day** (user key keeps `DAILY_CAP = 150`); after HTTP 403 or 429 on the built-in key, block it until the next local midnight. Built-in key requests send `X-Android-Package: <applicationId>` and `X-Android-Cert: <signing SHA-1, uppercase hex without colons>` (required by Android-restricted keys on REST), read from `PackageManager` at runtime.
+- Consumes: `StoreMapClient.map` (Task 3), `StoreMap.nearest/typed/search` (Task 1), `PaidApi`, `ApiBudget`, `ApiMeter.tryUse` (plan A Task 6b — every paid request already goes through it).
+- Produces: `BuildConfig.PLACES_KEY`, `BuildConfig.MAPBOX_TOKEN` (empty string when the Secret is unset); `GooglePlaces.userKey` / `GooglePlaces.builtIn: Boolean`; new `PaidApi.GOOGLE_BUILTIN(20, 300, "Google 內建查詢")` counted **in addition to** the `GOOGLE_TEXT`/`GOOGLE_NEARBY` entry of the same request; `ApiBudget.blocked(blockedUntilMs: Long, nowMs: Long): Boolean`; `PlaceSearch.source` adds 「商店地圖」.
+- Values: built-in Google key **20 calls/day, 300/month per installation** on top of the Task 6b limits; after HTTP 403 or 429 on the built-in key, block it until the next local midnight. Built-in key requests send `X-Android-Package: <applicationId>` and `X-Android-Cert: <signing SHA-1, uppercase hex without colons>` (required by Android-restricted keys on REST), read from `PackageManager` at runtime.
 
-- [ ] **Step 1: Write the failing test** `builtInCapStopsCalls` (`DailyCapTest`): `allow(19, 20, 0, now)` true; `allow(20, 20, 0, now)` false; `allow(0, 20, now + 1, now)` false; `allow(0, 20, now - 1, now)` true.
-- [ ] **Step 2: Run** `./gradlew :core:test --tests "*DailyCapTest*"` — FAIL; implement `DailyCap`; run — PASS.
-- [ ] **Step 3: Rewire lookups** in this order everywhere `PlaceSearch`/Overpass is used: user Google/Mapbox key → `StoreMapClient.map` (`typed` for `typedNearby`, `nearest` within the same radii for `nearbyPlace`/`nearbyStores`, `search` for `overpassSearch`/`snapToStore`/`geocodeMerchants`) → built-in Google key, only when the map returned nothing and `DailyCap.allow` → existing Overpass/Nominatim code only when `map == null`. Mapbox tiles use the user token, else `BuildConfig.MAPBOX_TOKEN`.
+- [ ] **Step 1: Write the failing test** `builtInCapStopsCalls` (`ApiBudgetTest`): `allow(GOOGLE_BUILTIN, 19, 0)` true; `allow(GOOGLE_BUILTIN, 20, 0)` false; `allow(GOOGLE_BUILTIN, 0, 300)` false; `blocked(now + 1, now)` true; `blocked(now - 1, now)` false.
+- [ ] **Step 2: Run** `./gradlew :core:test --tests "*ApiBudgetTest*"` — FAIL; implement; run — PASS.
+- [ ] **Step 3: Rewire lookups** in this order everywhere `PlaceSearch`/Overpass is used: user Google/Mapbox key → `StoreMapClient.map` (`typed` for `typedNearby`, `nearest` within the same radii for `nearbyPlace`/`nearbyStores`, `search` for `overpassSearch`/`snapToStore`/`geocodeMerchants`) → built-in Google key, only when the map returned nothing, not `blocked`, and `ApiMeter.tryUse(GOOGLE_BUILTIN)` → existing Overpass/Nominatim code only when `map == null`. Mapbox tiles use the user token, else `BuildConfig.MAPBOX_TOKEN`.
 - [ ] **Step 4: CI and build config**: `buildConfigField` for `PLACES_KEY` / `MAPBOX_TOKEN` read from env `PLACES_API_KEY` / `MAPBOX_TOKEN` (empty when unset); `android.yml` build step passes `${{ secrets.PLACES_API_KEY }}` and `${{ secrets.MAPBOX_TOKEN }}` as env. No key value appears in the repo.
 - [ ] **Step 5: Attribution**: wherever store-map results are listed (`MerchantPlacesScreen`, the place suggestion text written by `PlaceHints.note`) and in the about/licences text, show 「© OpenStreetMap 貢獻者」 when the result came from the store map.
 - [ ] **Step 6: Build** `./gradlew :core:test :app:assembleGithubDebug` — expected PASS / BUILD SUCCESSFUL; `git grep -n "AIza\|pk\.ey"` — expected no matches.
