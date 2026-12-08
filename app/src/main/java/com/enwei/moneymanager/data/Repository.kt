@@ -692,7 +692,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     private suspend fun learnFromConfirmed(t: TxnEntity) {
         val s = settings.value
         if (!s.aiAutoTidy || t.source != TxnSource.NOTIFICATION || t.rawText?.contains(AI_TAG) != true) return
-        val entry = db.notificationLog().all().lastOrNull { it.txnId == t.id } ?: return
+        val entry = db.notificationLog().all().lastOrNull { it.txnId == t.id && it.packageName != SCREEN_LOG_PKG } ?: return
         val raw = listOfNotNull(entry.title, entry.text).joinToString(" ")
         if (NotificationParser.findAmount(NotificationParser.clean(raw))?.first != t.amount) return
         val key = learnKey(entry.title, entry.text)
@@ -2080,7 +2080,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 }
                 // 記下畫面已對過這一筆：之後另一筆同金額的畫面紀錄不會再併進來
                 if (!dryRun) db.notificationLog().insert(NotificationLogEntity(
-                    packageName = DupRule.SCREEN, title = null, text = null, postedAt = System.currentTimeMillis(), result = "MERGED", txnId = t.id))
+                    packageName = SCREEN_LOG_PKG, title = null, text = null, postedAt = System.currentTimeMillis(), result = "MERGED", txnId = t.id))
                 seenToday.indexOfFirst { it.txnId == t.id }.takeIf { it >= 0 }?.let { i -> seenToday[i] = seenToday[i].copy(sources = seenToday[i].sources + DupRule.SCREEN, at = null) }
                 return@forEach
             }

@@ -252,9 +252,12 @@ interface RuleDao {
     suspend fun clear()
 }
 
+/** Marker rows written when a wallet-screen read merges into a transaction; not a real notification. */
+const val SCREEN_LOG_PKG: String = com.enwei.moneymanager.core.DupRule.SCREEN
+
 @Dao
 interface NotificationLogDao {
-    @Query("SELECT * FROM notification_log WHERE packageName != 'SCREEN' ORDER BY postedAt DESC LIMIT 200")
+    @Query("SELECT * FROM notification_log WHERE packageName != '$SCREEN_LOG_PKG' ORDER BY postedAt DESC LIMIT 200")
     fun observeRecent(): Flow<List<NotificationLogEntity>>
 
     @Query("SELECT * FROM notification_log")
@@ -267,7 +270,8 @@ interface NotificationLogDao {
     @Query("SELECT DISTINCT packageName FROM notification_log WHERE txnId = :txnId")
     suspend fun packagesForTxn(txnId: Long): List<String>
 
-    @Query("SELECT * FROM notification_log WHERE txnId = :txnId ORDER BY postedAt DESC LIMIT 1")
+    /** 最近一則真正的通知（不含畫面合併的標記列） */
+    @Query("SELECT * FROM notification_log WHERE txnId = :txnId AND packageName != '$SCREEN_LOG_PKG' ORDER BY postedAt DESC LIMIT 1")
     suspend fun byTxn(txnId: Long): NotificationLogEntity?
 
     @Query("UPDATE notification_log SET result = :result WHERE txnId = :txnId")
