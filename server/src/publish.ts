@@ -2,6 +2,7 @@ import { localTag } from "./localTag";
 import type { Store } from "./store";
 import type { NewsItem } from "./types";
 import { taipeiDay } from "./holidays";
+import { publicNotify, publicMerchants } from "./rules";
 
 export const SCHEMA = 1;
 const LATEST_MAX = 400;
@@ -56,11 +57,11 @@ export async function publish(store: Store, bucket: Bucket, now: number): Promis
   const files = new Map(prev.map(f => [f.path, f]));
   const written: string[] = [];
 
-  const write = async (path: string, data: Record<string, unknown>) => {
+  const write = async (path: string, data: Record<string, unknown>, cacheControl = "public, max-age=300") => {
     const sha = await sha256(JSON.stringify(data));
     if (files.get(path)?.sha256 === sha) return;
     await bucket.put(path, JSON.stringify({ schema: SCHEMA, updatedAt: iso, ...data }),
-      { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=300" });
+      { contentType: "application/json; charset=utf-8", cacheControl });
     files.set(path, { path, updatedAt: iso, sha256: sha });
     written.push(path);
   };
@@ -78,6 +79,10 @@ export async function publish(store: Store, bucket: Bucket, now: number): Promis
     const r = await store.report(day);
     if (r) await write(`news/report/${day}.json`, { report: r });
   }
+
+  // 格式庫與商家字典：隨新聞發布一起檢查，內容沒變就不重寫（sha 不含 updatedAt）
+  await write("rules/notify.json", publicNotify(), "public, max-age=3600");
+  await write("dict/merchants.json", publicMerchants(), "public, max-age=3600");
 
   const oldest = taipeiDay(nowSec - KEEP_DAYS * 86400);
   for (const [p] of files) {

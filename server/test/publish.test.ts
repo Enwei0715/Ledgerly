@@ -22,7 +22,7 @@ const read = async (b: MemoryBucket, k: string) => JSON.parse((await b.get(k))!)
 it("寫出新聞、重點、報告與 manifest", async () => {
   const b = new MemoryBucket();
   const paths = await publish(seeded(), b, NOW);
-  expect(paths.sort()).toEqual(["manifest.json", "news/digest/2026-12-07.json", "news/latest.json", "news/report/2026-12-07.json"]);
+  expect(paths.sort()).toEqual(["dict/merchants.json", "manifest.json", "news/digest/2026-12-07.json", "news/latest.json", "news/report/2026-12-07.json", "rules/notify.json"]);
   const m = await read(b, "manifest.json");
   expect(m.schema).toBe(1);
   expect(m.files.map((f: any) => f.path).sort()).toEqual(paths.filter(p => p !== "manifest.json").sort());
