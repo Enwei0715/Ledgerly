@@ -50,7 +50,7 @@
 { "keys": [ "甜點" ], "type": "snack" },
 { "keys": [ "蛋糕" ], "type": "snack" },
 { "keys": [ "點心" ], "type": "snack" },
-{ "keys": [ "711" ], "name": "7-ELEVEN", "type": "convenience" },
+{ "keys": [ "7-eleven", "7eleven", "7-11", "統一超商", "seven-eleven", "seveneleven" ], "name": "7-ELEVEN", "type": "convenience" },
 { "keys": [ "全家" ], "type": "convenience" },
 { "keys": [ "萊爾富" ], "type": "convenience" },
 { "keys": [ "ok超商" ], "type": "convenience" },

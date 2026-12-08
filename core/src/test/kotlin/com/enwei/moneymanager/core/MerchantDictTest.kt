@@ -52,4 +52,24 @@ class MerchantDictTest {
         val bad = listOf(MerchantEntry(listOf("全聯"), null, "nope"))
         assertEquals(3L, id("全聯", bad)?.categoryId)
     }
+
+    private fun seedDict() = com.enwei.moneymanager.core.feed.FeedSync.json
+        .decodeFromString<com.enwei.moneymanager.core.feed.FeedMerchantsFile>(java.io.File("../server/data/merchants.json").readText()).merchants
+
+    @Test fun elevenNamedOnlyForRealSevenEleven() {
+        val d = seedDict()
+        assertEquals("7-ELEVEN", MerchantDict.lookup(d, "7-ELEVEN 信義門市")?.name)
+        assertEquals("7-ELEVEN", MerchantDict.lookup(d, "統一超商")?.name)
+        assertEquals("7-ELEVEN", MerchantDict.lookup(d, "統一超商 信義門市")?.name)
+        val k = MerchantDict.lookup(d, "家樂福 0711店")
+        assertEquals(null, k?.name)
+        assertEquals("grocery", k?.type)
+    }
+
+    @Test fun digitOnlyKeyDoesNotRename() {
+        val entries = listOf(MerchantEntry(listOf("711"), "7-ELEVEN", "convenience"))
+        val e = MerchantDict.lookup(entries, "某店0711")
+        assertEquals(null, e?.name)
+        assertEquals("convenience", e?.type)
+    }
 }
