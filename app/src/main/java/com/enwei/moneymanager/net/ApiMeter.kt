@@ -36,5 +36,5 @@ object ApiMeter {
 
     /** 拒絕時顯示的原因（說明是今天還是本月） */
     fun refusal(api: PaidApi): String =
-        if (usedToday(api) >= api.daily) "已達今日查詢上限（${api.label} ${api.daily} 次）" else "已達本月查詢上限（${api.label} ${api.monthly} 次）"
+        if (usedToday(api) >= api.daily) "已達今日查詢上限（${api.label}）" else "已達本月查詢上限（${api.label}）"
 }

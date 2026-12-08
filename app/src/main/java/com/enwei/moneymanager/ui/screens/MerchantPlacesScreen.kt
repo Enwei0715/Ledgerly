@@ -564,7 +564,7 @@ internal fun GooglePlacesKeyDialog(onClose: () -> Unit) = KeyDialog("Google Plac
         "登入 Google Cloud 並啟用帳單（每月有免費額度，個人使用通常不會產生費用）" to "https://console.cloud.google.com/billing",
         "於 API 程式庫啟用「Places API (New)」" to "https://console.cloud.google.com/apis/library/places.googleapis.com",
         "於「憑證」建立 API 金鑰，並建議限制僅能使用 Places API" to "https://console.cloud.google.com/apis/credentials",
-        "（建議）將每日用量上限設為 200" to "https://console.cloud.google.com/apis/api/places.googleapis.com/quotas",
+        "（建議）將 Text Search 與 Nearby Search 的每日用量上限各設為 100（App 已限制每支手機每日 60 次、每月 1,000 次）" to "https://console.cloud.google.com/apis/api/places.googleapis.com/quotas",
         "將 AIza 開頭的金鑰貼於下方" to null,
     ), onClose = onClose)
 
