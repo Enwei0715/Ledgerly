@@ -29,4 +29,13 @@ class ApiBudgetTest {
         assertTrue(PaidApi.GOOGLE_TEXT.daily * 31 <= 5_000)
         assertTrue(PaidApi.GOOGLE_NEARBY.daily * 31 <= 5_000)
     }
+
+    @Test fun builtInCapStopsCalls() {
+        assertTrue(ApiBudget.allow(PaidApi.GOOGLE_BUILTIN, 19, 0))
+        assertFalse(ApiBudget.allow(PaidApi.GOOGLE_BUILTIN, 20, 0))
+        assertFalse(ApiBudget.allow(PaidApi.GOOGLE_BUILTIN, 0, 300))
+        val now = 1_000_000L
+        assertTrue(ApiBudget.blocked(now + 1, now))
+        assertFalse(ApiBudget.blocked(now - 1, now))
+    }
 }

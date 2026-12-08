@@ -27,6 +27,30 @@ object GooglePlaces {
 
     val enabled: Boolean get() = key.startsWith("AIza")
 
+    /** App 內建的金鑰（CI 由 Secrets 帶入，限本 App 簽章使用）：使用者沒有金鑰、商店地圖也找不到時才用，每天、每月有上限 */
+    private val builtInKey: String get() = com.enwei.moneymanager.BuildConfig.PLACES_KEY
+    private val budget by lazy { MoneyApp.instance.getSharedPreferences("api_budget", Context.MODE_PRIVATE) }
+    val builtInReady: Boolean get() = builtInKey.startsWith("AIza") &&
+        !com.enwei.moneymanager.core.places.ApiBudget.blocked(budget.getLong("builtin_blocked_until", 0L), System.currentTimeMillis())
+
+    /** 這支 App 的簽章 SHA-1（大寫十六進位、無冒號）：內建金鑰限定本 App 使用時 Google 會檢查 */
+    private val certSha1: String by lazy {
+        runCatching {
+            val ctx = MoneyApp.instance
+            val pm = ctx.packageManager
+            val sigs = if (android.os.Build.VERSION.SDK_INT >= 28)
+                pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+            else @Suppress("DEPRECATION") pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures
+            java.security.MessageDigest.getInstance("SHA-1").digest(sigs!!.first().toByteArray()).joinToString("") { "%02X".format(it) }
+        }.getOrDefault("")
+    }
+
+    /** 內建金鑰被拒（403）或超過額度（429）：今天剩下的時間不再用 */
+    private fun blockBuiltInUntilMidnight() {
+        val midnight = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        budget.edit().putLong("builtin_blocked_until", midnight).apply()
+    }
+
     @Volatile var lastError: String = ""
     @Volatile var lastOk: Boolean = false
 
@@ -41,15 +65,18 @@ object GooglePlaces {
     val usedThisMonth: Int get() = ApiMeter.usedThisMonth(PaidApi.GOOGLE_TEXT) + ApiMeter.usedThisMonth(PaidApi.GOOGLE_NEARBY)
     val usedToday: Int get() = ApiMeter.usedToday(PaidApi.GOOGLE_TEXT) + ApiMeter.usedToday(PaidApi.GOOGLE_NEARBY)
 
-    private suspend fun post(path: String, body: JsonObject, near: Pair<Double, Double>?): List<Mapbox.Place>? = withContext(Dispatchers.IO) {
+    private suspend fun post(path: String, body: JsonObject, near: Pair<Double, Double>?, builtIn: Boolean = false): List<Mapbox.Place>? = withContext(Dispatchers.IO) {
         val api = if (path == "places:searchNearby") PaidApi.GOOGLE_NEARBY else PaidApi.GOOGLE_TEXT
+        if (builtIn && (!builtInReady || !ApiMeter.tryUse(PaidApi.GOOGLE_BUILTIN))) return@withContext null
         if (!ApiMeter.tryUse(api)) { lastError = ApiMeter.refusal(api); lastOk = false; return@withContext null }
         runCatching {
-            val req = okhttp3.Request.Builder().url("https://places.googleapis.com/v1/$path")
-                .header("X-Goog-Api-Key", key).header("X-Goog-FieldMask", FIELDS)
-                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val b = okhttp3.Request.Builder().url("https://places.googleapis.com/v1/$path")
+                .header("X-Goog-Api-Key", if (builtIn) builtInKey else key).header("X-Goog-FieldMask", FIELDS)
+            if (builtIn) b.header("X-Android-Package", MoneyApp.instance.packageName).header("X-Android-Cert", certSha1)
+            val req = b.post(body.toString().toRequestBody("application/json".toMediaType())).build()
             Http.fast.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
                 val text = r.body?.string().orEmpty()
+                if (builtIn && (r.code == 403 || r.code == 429)) blockBuiltInUntilMidnight()
                 if (!r.isSuccessful) {
                     val msg = runCatching {
                         ((Http.json.parseToJsonElement(text) as JsonObject)["error"] as JsonObject)["message"].let { (it as JsonPrimitive).content }
@@ -73,8 +100,8 @@ object GooglePlaces {
     }
 
     /** 用名稱找店（偏向 [near] 附近 5 公里），由近到遠 */
-    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8): List<Mapbox.Place> {
-        if (!enabled || q.isBlank()) return emptyList()
+    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8, builtIn: Boolean = false): List<Mapbox.Place> {
+        if (!(if (builtIn) builtInReady else enabled) || q.isBlank()) return emptyList()
         val k = "s|${q.trim().lowercase()}|${near?.let { "%.3f,%.3f".format(it.first, it.second) }}|$limit"
         cached(k)?.let { return it }
         val body = buildJsonObject {
@@ -86,13 +113,13 @@ object GooglePlaces {
                 }
             }
         }
-        val r = post("places:searchText", body, near) ?: return emptyList()
+        val r = post("places:searchText", body, near, builtIn) ?: return emptyList()
         return r.sortedBy { it.meters ?: 0f }.also { cache.put(k, System.currentTimeMillis() to it) }
     }
 
     /** 這個位置附近（[radius] 公尺內）的店，由近到遠 */
-    suspend fun nearby(lat: Double, lon: Double, radius: Double = 120.0, limit: Int = 10): List<Mapbox.Place> {
-        if (!enabled) return emptyList()
+    suspend fun nearby(lat: Double, lon: Double, radius: Double = 120.0, limit: Int = 10, builtIn: Boolean = false): List<Mapbox.Place> {
+        if (!(if (builtIn) builtInReady else enabled)) return emptyList()
         val k = "n|%.4f,%.4f|$limit".format(lat, lon)
         cached(k)?.let { return it }
         val body = buildJsonObject {
@@ -104,7 +131,7 @@ object GooglePlaces {
                 }
             }
         }
-        val r = post("places:searchNearby", body, lat to lon) ?: return emptyList()
+        val r = post("places:searchNearby", body, lat to lon, builtIn) ?: return emptyList()
         return r.sortedBy { it.meters ?: 0f }.also { cache.put(k, System.currentTimeMillis() to it) }
     }
 
@@ -118,27 +145,41 @@ object GooglePlaces {
 }
 
 /**
- * 店家搜尋：有 Google Places 金鑰用 Google，否則有 Mapbox 金鑰用 Mapbox，都沒有用 OpenStreetMap。
+ * 店家搜尋的順序：使用者自己的 Google／Mapbox 金鑰 → 手機裡的商店地圖（OpenStreetMap，位置不離開手機）
+ * → App 內建的 Google 金鑰（地圖找不到時，有每日上限）→ 還沒下載地圖時才用線上的 OpenStreetMap（Overpass）。
  */
 object PlaceSearch {
+    const val ATTRIBUTION = "© OpenStreetMap 貢獻者"
+    val userKey: Boolean get() = GooglePlaces.enabled || Mapbox.enabled
+    private val hasMap: Boolean get() = StoreMapClient.downloaded(com.enwei.moneymanager.MoneyApp.instance)
+
     val source: String get() = when {
         GooglePlaces.enabled -> "Google"
         Mapbox.enabled -> "Mapbox"
+        hasMap -> "商店地圖（$ATTRIBUTION）"
         else -> "OpenStreetMap"
     }
-    val online: Boolean get() = GooglePlaces.enabled || Mapbox.enabled
+    val online: Boolean get() = userKey || hasMap
     val lastError: String get() = if (GooglePlaces.enabled) GooglePlaces.lastError else Mapbox.lastError
 
-    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8): List<Mapbox.Place> = when {
-        GooglePlaces.enabled -> GooglePlaces.search(q, near, limit)
-        Mapbox.enabled -> Mapbox.search(q, near, limit)
-        // 沒有金鑰：用 OpenStreetMap（Overpass）在附近 3 公里內依名稱找，免費但資料較少、回應較慢
-        else -> if (near != null && q.trim().length >= 2) com.enwei.moneymanager.data.PlaceHints.overpassSearch(q.trim(), near.first, near.second, 3000).take(limit) else emptyList()
+    fun place(s: com.enwei.moneymanager.core.places.StoreMap.Store) =
+        Mapbox.Place(s.name + (s.branch?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "", s.lat, s.lon, s.meters)
+
+    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8): List<Mapbox.Place> {
+        if (GooglePlaces.enabled) return GooglePlaces.search(q, near, limit)
+        if (Mapbox.enabled) return Mapbox.search(q, near, limit)
+        val map = StoreMapClient.map
+        if (map != null && near != null) map.search(q, near.first, near.second, 5000, limit).map(::place).ifEmpty { null }?.let { return it }
+        GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
+        // 還沒有商店地圖：用 OpenStreetMap（Overpass）在附近 3 公里內依名稱找，免費但資料較少、回應較慢
+        return if (map == null && near != null && q.trim().length >= 2)
+            com.enwei.moneymanager.data.PlaceHints.overpassSearch(q.trim(), near.first, near.second, 3000).take(limit) else emptyList()
     }
 
-    suspend fun nearby(lat: Double, lon: Double): List<Mapbox.Place> = when {
-        GooglePlaces.enabled -> GooglePlaces.nearby(lat, lon)
-        Mapbox.enabled -> Mapbox.nearby(lat, lon)
-        else -> emptyList()
+    suspend fun nearby(lat: Double, lon: Double): List<Mapbox.Place> {
+        if (GooglePlaces.enabled) return GooglePlaces.nearby(lat, lon)
+        if (Mapbox.enabled) return Mapbox.nearby(lat, lon)
+        StoreMapClient.map?.nearest(lat, lon, 120, 10)?.map(::place)?.ifEmpty { null }?.let { return it }
+        return GooglePlaces.nearby(lat, lon, builtIn = true)
     }
 }

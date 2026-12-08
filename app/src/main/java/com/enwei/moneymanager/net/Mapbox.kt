@@ -107,7 +107,11 @@ object Mapbox {
     }
 
     /** 底圖圖磚（Mapbox Streets，512 像素）。呼叫前必須先通過 ApiMeter.tryUse(MAPBOX_TILES) */
-    fun tileUrl(z: Int, x: Int, y: Int) = "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/$z/$x/$y@2x?access_token=$token"
+    fun tileUrl(z: Int, x: Int, y: Int) = "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/$z/$x/$y@2x?access_token=$tileToken"
+
+    /** 底圖用的金鑰：使用者自己的，沒有就用 App 內建的（CI 由 Secrets 帶入） */
+    private val tileToken: String get() = if (enabled) token else com.enwei.moneymanager.BuildConfig.MAPBOX_TOKEN
+    val tilesEnabled: Boolean get() = tileToken.startsWith("pk.")
 
     /** 測試金鑰：成功回傳 null，失敗回傳原因 */
     suspend fun test(): String? {

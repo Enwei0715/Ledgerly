@@ -181,6 +181,10 @@ object PlaceHints {
 
     /** 附近的店（OpenStreetMap，[radius] 公尺內，由近到遠）：記帳時推薦店名用。 */
     suspend fun nearbyStores(loc: Location, radius: Int = 150): List<String> = withContext(Dispatchers.IO) {
+        com.enwei.moneymanager.net.StoreMapClient.map?.let { m ->
+            return@withContext m.nearest(loc.latitude, loc.longitude, radius, 40).filter { it.kind !in notSpend }
+                .map { com.enwei.moneymanager.net.PlaceSearch.place(it).name }.distinct().take(8)
+        }
         runCatching {
             val q = "[out:json][timeout:10];(" +
                 "node(around:$radius,${loc.latitude},${loc.longitude})[name][shop];" +
@@ -518,11 +522,22 @@ object PlaceHints {
     suspend fun typedNearby(loc: Location, hint: TypeHint): Place? = withContext(Dispatchers.IO) {
         val slack = loc.accuracy.coerceAtMost(60f)
         fun brandOf(n: String) = hint.brands.any { n.contains(it, ignoreCase = true) }
-        if (com.enwei.moneymanager.net.PlaceSearch.online && hint.brands.isNotEmpty()) runCatching {
+        if (com.enwei.moneymanager.net.PlaceSearch.userKey && hint.brands.isNotEmpty()) runCatching {
             com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude)
                 .filter { (it.meters ?: Float.MAX_VALUE) <= hint.radius + slack && brandOf(it.name) }
                 .minByOrNull { it.meters ?: Float.MAX_VALUE }
         }.getOrNull()?.let { return@withContext Place(it.name, hint.shop.firstOrNull() ?: hint.amenity.firstOrNull()) }
+        // 手機裡的商店地圖：品牌相符的優先，再取最近（大賣場中心點可能離收銀台遠，多放 150 公尺）
+        val map = com.enwei.moneymanager.net.StoreMapClient.map
+        map?.typed(loc.latitude, loc.longitude, (hint.radius + slack + 150f).toInt(), (hint.shop + hint.amenity).toSet(), hint.brands)
+            ?.let { return@withContext Place(it.name + (it.branch?.takeIf { b -> b.isNotBlank() }?.let { b -> " $b" } ?: ""), it.kind) }
+        // 地圖找不到：App 內建的 Google 金鑰（有每日上限）
+        if (hint.brands.isNotEmpty()) runCatching {
+            com.enwei.moneymanager.net.GooglePlaces.nearby(loc.latitude, loc.longitude, builtIn = true)
+                .filter { (it.meters ?: Float.MAX_VALUE) <= hint.radius + slack && brandOf(it.name) }
+                .minByOrNull { it.meters ?: Float.MAX_VALUE }
+        }.getOrNull()?.let { return@withContext Place(it.name, hint.shop.firstOrNull() ?: hint.amenity.firstOrNull()) }
+        if (map != null) return@withContext null
         runCatching {
             val r = hint.radius
             val parts = buildList {
@@ -554,10 +569,10 @@ object PlaceHints {
      * 店家、餐廳（較慢，最多等 15 秒）。查不到回傳 null。
      */
     suspend fun nearbyPlace(loc: Location): Place? = withContext(Dispatchers.IO) {
-        if (com.enwei.moneymanager.net.PlaceSearch.online)
-            com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude).firstOrNull()
-                ?.takeIf { (it.meters ?: 999f) <= 60f + loc.accuracy.coerceAtMost(60f) }?.let { Place(it.name, null) }
-        else overpass(loc)
+        // 自己的金鑰 → 商店地圖 → 內建 Google；都沒有結果且還沒下載地圖時才查線上的 OpenStreetMap
+        com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude).firstOrNull()
+            ?.takeIf { (it.meters ?: 999f) <= 60f + loc.accuracy.coerceAtMost(60f) }?.let { return@withContext Place(it.name, null) }
+        if (com.enwei.moneymanager.net.PlaceSearch.userKey || com.enwei.moneymanager.net.StoreMapClient.map != null) null else overpass(loc)
     }
 
     private val spendKeys = setOf("shop", "amenity", "tourism", "leisure", "craft")
@@ -607,6 +622,9 @@ object PlaceHints {
      */
     /** OpenStreetMap（Overpass）用名稱在附近找店，列出名稱與位置（由近到遠），給「搜尋店家」用 */
     suspend fun overpassSearch(name: String, lat: Double, lon: Double, radius: Int = 3000): List<com.enwei.moneymanager.net.Mapbox.Place> = withContext(Dispatchers.IO) {
+        com.enwei.moneymanager.net.StoreMapClient.map?.let { m ->
+            return@withContext m.search(name, lat, lon, radius, 10).map(com.enwei.moneymanager.net.PlaceSearch::place)
+        }
         runCatching {
             val key = matchKey(name).ifBlank { return@runCatching emptyList() }
             val esc = Regex.escape(key).replace("\\Q", "").replace("\\E", "").replace("\"", "")
@@ -631,6 +649,9 @@ object PlaceHints {
     }
 
     suspend fun snapToStore(name: String, lat: Double, lon: Double, radius: Int = 300): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        com.enwei.moneymanager.net.StoreMapClient.map?.let { m ->
+            return@withContext m.search(name, lat, lon, radius, 1).firstOrNull()?.let { it.lat to it.lon }
+        }
         runCatching {
             // 店名去掉分店、括號等，只用主要名稱比對（例如「萊爾富 永和店」→「萊爾富」）
             val key = matchKey(name).ifBlank { return@runCatching null }

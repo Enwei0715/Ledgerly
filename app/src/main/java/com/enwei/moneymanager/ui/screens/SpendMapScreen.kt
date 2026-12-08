@@ -462,7 +462,7 @@ private fun SpendMap(
         zoom = if (spots.size == 1) 16.0 else z.coerceIn(1.0, 16.0)
     }
     // 底圖：有 Mapbox 金鑰用 Mapbox Streets，否則 OpenStreetMap（深色模式在畫的時候轉暗）
-    val style = if (com.enwei.moneymanager.net.Mapbox.enabled) "mb" else "osm"
+    val style = if (com.enwei.moneymanager.net.Mapbox.tilesEnabled) "mb" else "osm"
     fun load(z: Int, x: Int, y: Int, pre: Boolean = false) {
         if (z < 0 || y < 0 || y >= (1 shl z)) return
         val key = "$style/$z/$x/$y"
