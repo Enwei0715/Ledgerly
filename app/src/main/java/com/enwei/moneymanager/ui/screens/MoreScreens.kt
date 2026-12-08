@@ -331,6 +331,7 @@ fun NotificationSettingsScreen(nav: NavController) {
     var testMsg by remember { mutableStateOf<String?>(null) }
     var simulationPreviews by remember { mutableStateOf<List<Pair<Boolean, String>>?>(null) }
     var teach by remember { mutableStateOf<TxnNotificationListener.ActiveNote?>(null) }
+    var reportDraft by remember { mutableStateOf<FormatReport?>(null) }
     // 三個分頁：紀錄（處理結果）、來源 App（監聽與帳戶）、進階（測試、教過的規則）
     var tab by com.enwei.moneymanager.ui.components.rememberTab("notif.tab")
     var logFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
@@ -741,6 +742,7 @@ fun NotificationSettingsScreen(nav: NavController) {
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
+    reportDraft?.let { FormatReportDialog(it) { reportDraft = null } }
     teach?.let { nn ->
         // 0 支出、1 收入、2 轉出、3 轉入
         var mode by remember(nn) { mutableStateOf(0) }
@@ -809,11 +811,45 @@ fun NotificationSettingsScreen(nav: NavController) {
                     }
                     teach = null
                     if (notes != null) loadNotes()
+                    // 已登入時詢問是否回報去識別化的格式（協助改善格式庫；送出前顯示全文）
+                    if (com.enwei.moneymanager.net.Cloud.user.value != null) {
+                        val merchant = NotificationParser.parse(nn.title, nn.text)?.merchant
+                        val (t, x) = com.enwei.moneymanager.core.NotifyTemplate.redact(nn.title, nn.text, merchant)
+                        reportDraft = FormatReport(nn.pkg, t, x, listOf("expense", "income", "transfer_out", "transfer_in")[mode])
+                    }
                 }) { Text("儲存") }
             },
             dismissButton = { TextButton(onClick = { teach = null }) { Text("取消") } },
         )
     }
+}
+
+/** 要回報的通知格式（已去識別化） */
+data class FormatReport(val pkg: String, val title: String, val text: String, val direction: String)
+
+@Composable
+fun FormatReportDialog(r: FormatReport, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("回報通知格式") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("協助改善辨識：送出去除金額、卡號、商家與人名後的通知格式，由開發者審核後加入格式庫。", fontSize = AppText.secondary)
+                Text("標題：${r.title.ifBlank { "（無）" }}", fontSize = AppText.secondary)
+                Text("內容：${r.text}", fontSize = AppText.secondary)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            onDone()
+            scope.launch {
+                val ok = com.enwei.moneymanager.net.LedgerlyApi.report(r.pkg, r.title, r.text, r.direction).isSuccess
+                android.widget.Toast.makeText(ctx, if (ok) "已送出，謝謝" else "暫時無法送出", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }) { Text("送出") } },
+        dismissButton = { TextButton(onClick = onDone) { Text("不用了") } },
+    )
 }
 
 @Composable

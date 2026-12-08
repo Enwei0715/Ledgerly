@@ -38,6 +38,11 @@ object LedgerlyApi {
         }.recoverCatching { e -> if (e is java.io.IOException) throw IllegalStateException(OFFLINE) else throw e }
     }
 
+    /** 去識別化的通知格式（使用者已看過全文並同意送出） */
+    suspend fun report(pkg: String, title: String, text: String, direction: String): Result<Unit> = post("v1/report", buildJsonObject {
+        put("pkg", pkg); put("title", title); put("text", text); put("direction", direction)
+    }).map { }
+
     suspend fun chat(p: AskPayload): Result<ServerAnswer> = post("v1/chat", buildJsonObject {
         put("question", p.question)
         putJsonArray("symbols") { p.symbols.forEach { add(JsonPrimitive(it)) } }
