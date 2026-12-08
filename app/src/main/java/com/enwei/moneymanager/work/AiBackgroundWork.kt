@@ -49,8 +49,6 @@ object AiBackgroundWork {
     // --- 輕量任務的 StateFlow，供 UI 層直接觀察與顯示即時 Loading ---
     val reviewProgress = MutableStateFlow(AiTaskProgress())
     val unknownProgress = MutableStateFlow(AiTaskProgress())
-    val duplicatesProgress = MutableStateFlow(AiTaskProgress())
-    val autoTidyProgress = MutableStateFlow(AiTaskProgress())
 
     /** 相容舊呼叫：直接執行（不再使用任何全域鎖）。 */
     suspend fun <T> withAiExecution(block: suspend () -> T): T = block()
@@ -117,64 +115,6 @@ object AiBackgroundWork {
         }
     }
 
-    /**
-     * AI 重複交易判斷（輕量任務）：由 UI/ViewModel Scope 直接以 launch 呼叫
-     */
-    suspend fun runDuplicatesCheck() {
-        val flow = duplicatesProgress
-        flow.value = AiTaskProgress(running = true, step = "搜尋可能重複的交易…")
-        try {
-            if (!GroqAi.enabled) throw IllegalStateException("AI 已停用或尚未設定可用金鑰。")
-            val repo = MoneyApp.repo
-            val pairs = repo.findDuplicates()
-            if (pairs.isEmpty()) {
-                flow.value = AiTaskProgress(running = false, step = "沒有待判斷的重複交易")
-                return
-            }
-            flow.value = AiTaskProgress(running = true, step = "AI 判斷可能重複的交易…", done = 0, total = pairs.size)
-            val results = repo.aiJudgeDuplicates(pairs) { done, total ->
-                flow.value = AiTaskProgress(running = true, step = "AI 判斷交易 $done / $total 組…", done = done, total = total)
-            }
-            if (results.isEmpty() && GroqAi.lastError != null) throw IllegalStateException(GroqAi.lastError!!)
-            flow.value = AiTaskProgress(running = false, step = "已判斷 ${results.size} 組可能重複交易")
-        } catch (e: CancellationException) {
-            flow.value = AiTaskProgress(running = false)
-            throw e
-        } catch (e: Exception) {
-            flow.value = AiTaskProgress(running = false, error = e.message ?: "AI 工作失敗")
-        }
-    }
-
-    /**
-     * AI 自動整理（輕量任務）：由 UI/ViewModel Scope 或 AutoTidyTriggerWorker 呼叫
-     */
-    suspend fun runAutoTidy() {
-        if (!GroqAi.enabled || !MoneyApp.repo.settings.value.aiAutoTidy) return
-        val flow = autoTidyProgress
-        flow.value = AiTaskProgress(running = true, step = "自動整理新進交易…")
-        try {
-            val repo = MoneyApp.repo
-            val count = repo.aiAutoTidy { done, total ->
-                flow.value = AiTaskProgress(running = true, step = "AI 自動整理 $done / $total 組…", done = done, total = total)
-            }
-            if (count == 0 && GroqAi.lastError != null) throw IllegalStateException(GroqAi.lastError!!)
-            flow.value = AiTaskProgress(running = false, step = "自動整理完成")
-        } catch (e: CancellationException) {
-            flow.value = AiTaskProgress(running = false)
-            throw e
-        } catch (e: Exception) {
-            flow.value = AiTaskProgress(running = false, error = e.message ?: "AI 工作失敗")
-        }
-    }
-
-    fun scheduleAutoTidy(context: Context) {
-        val request = OneTimeWorkRequestBuilder<AutoTidyTriggerWorker>()
-            .setInitialDelay(3, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork("ai-auto-tidy-trigger", ExistingWorkPolicy.REPLACE, request)
-    }
-
     // --- WorkManager 狀態輔助（專供 NewsWorker 與 ReportWorker 重型任務） ---
 
     fun status(infos: List<WorkInfo>?, uniqueName: String): AiWorkStatus? {
@@ -210,7 +150,7 @@ object AiBackgroundWork {
 
 class AutoTidyTriggerWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        AiBackgroundWork.runAutoTidy()
+        // 重複判斷改由規則處理；保留此類別以免已排程的舊工作找不到
         return Result.success()
     }
 }

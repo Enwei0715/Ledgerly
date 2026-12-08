@@ -132,7 +132,6 @@ class TxnNotificationListener : NotificationListenerService() {
             return
         }
         results.filterNotNull().forEach { result ->
-            if (result.kind == "RECORDED") app.repo.scheduleAutoTidy()
             // 有網路且有把握的直接記帳；沒網路或不確定的在「待確認」
             val pending = result.kind == "RECORDED" && result.pending
             QuickActions.notifyRecorded(

@@ -572,41 +572,21 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     }
 
     /**
-     * 找出近 [days] 天可能重複記的交易：同收支、同金額、30 分鐘內（錢包畫面只有日期時為同一天），
-     * 而且至少一筆來自通知或錢包畫面（自動記帳最容易重複）。標記過「不是重複」的不再列出。
+     * 找出近 [days] 天可能重複記的交易：依 [DupRule]（每個來源各數一次）判斷，不使用 AI。
+     * 標記過「不是重複」的不再列出；保留的一筆為通知 > 手動 > 錢包畫面。
      */
     suspend fun findDuplicates(days: Long = 90): List<DupPair> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { findDuplicatesImpl(days) }
 
     private suspend fun findDuplicatesImpl(days: Long): List<DupPair> {
         val since = System.currentTimeMillis() - days * 86_400_000
-        val dismissed = settings.value.dupDismissed
-        val list = db.txns().all().filter { it.type != TxnType.TRANSFER && it.date >= since }
+        val seen = seenBetween(since, Long.MAX_VALUE)
+        val byId = db.txns().between(since, Long.MAX_VALUE).associateBy { it.id }
         fun rank(t: TxnEntity) = when (t.source) { TxnSource.NOTIFICATION -> 0; TxnSource.MANUAL -> 1; TxnSource.SCREEN -> 2; else -> 3 }
-        fun midnight(t: TxnEntity) = java.time.Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalTime() == LocalTime.MIDNIGHT
-        val out = ArrayList<DupPair>()
-        val used = HashSet<Long>()
-        list.groupBy { it.type to it.amount }.values.filter { it.size > 1 }.forEach { group ->
-            val sorted = group.sortedBy { it.date }
-            for (i in sorted.indices) for (j in i + 1 until sorted.size) {
-                val a = sorted[i]; val b = sorted[j]
-                if (a.id in used || b.id in used) continue
-                val auto = setOf(TxnSource.NOTIFICATION, TxnSource.SCREEN)
-                if (a.source !in auto && b.source !in auto) continue
-                val near = kotlin.math.abs(a.date - b.date) <= 30 * 60_000L ||
-                    ((midnight(a) || midnight(b)) && a.date.toLocalDate() == b.date.toLocalDate())
-                if (!near) continue
-                // 同一個 App 的兩則通知：是兩筆消費（同一則的重送在記帳時就已略過），內容一樣也一樣（同店同額連刷兩次），不是重複
-                if (a.source == TxnSource.NOTIFICATION && b.source == TxnSource.NOTIFICATION) {
-                    val pa = db.notificationLog().byTxn(a.id)?.packageName
-                    if (pa != null && pa == db.notificationLog().byTxn(b.id)?.packageName) continue
-                }
-                val (keep, drop) = if (rank(a) <= rank(b)) a to b else b to a
-                val p = DupPair(keep, drop)
-                if (p.key in dismissed) continue
-                out += p; used += a.id; used += b.id
-            }
-        }
-        return out.sortedByDescending { it.keep.date }
+        return DupRule.candidates(seen, settings.value.dupDismissed).mapNotNull { (x, y) ->
+            val a = byId[x] ?: return@mapNotNull null
+            val b = byId[y] ?: return@mapNotNull null
+            if (rank(a) <= rank(b)) DupPair(a, b) else DupPair(b, a)
+        }.sortedByDescending { it.keep.date }
     }
 
     /** 合併：保留一筆，套用較好的名稱與分類，刪掉另一筆。 */
@@ -625,65 +605,6 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     }
 
     fun dismissDuplicate(p: DupPair) = settings.update { it.copy(dupDismissed = it.dupDismissed + p.key) }
-
-    /** 請 AI 判斷每組是否為同一筆，並給出較精確的交易名稱與分類。 */
-    suspend fun aiJudgeDuplicates(
-        pairs: List<DupPair>,
-        onProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> },
-    ): Map<String, DupJudgement> {
-        if (!com.enwei.moneymanager.net.GroqAi.enabled || pairs.isEmpty()) return emptyMap()
-        val all = db.categories().all()
-        val accounts = db.accounts().all().associateBy { it.id }
-        fun path(id: Long) = all.find { it.id == id }?.let { c -> c.parentId?.let { pid -> all.find { it.id == pid }?.name + " / " }.orEmpty() + c.name } ?: "?"
-        fun desc(t: TxnEntity) = "${t.date.toLocalDateTime().toString().replace('T', ' ').take(16)}｜${accounts[t.accountId]?.name ?: "未指定"}｜" +
-            "${t.source.label}｜${t.merchant ?: "（無名稱）"}${t.note?.let { "，$it" } ?: ""}" +
-            (t.categoryId?.let { "｜分類 ${path(it)}" } ?: "") + (t.rawText?.take(120)?.let { "｜原文：${it.replace('\n', ' ')}" } ?: "")
-        val out = HashMap<String, DupJudgement>()
-        val chunks = pairs.groupBy { it.keep.type }.values.flatMap { it.chunked(6) }
-        var done = 0
-        onProgress(done, pairs.size)
-        for (chunk in chunks) {
-            val type = chunk.first().keep.type
-            val cats = all.filter { it.kind == type && !it.archived && all.none { c -> c.parentId == it.id } && it.name != "不明" }.map { it.id to path(it.id) }
-            val items = chunk.map { p -> p.key to "金額 ${Money.format(p.keep.amount, p.keep.currency)}\n  A：${desc(p.keep)}\n  B：${desc(p.drop)}" }
-            out += com.enwei.moneymanager.net.GroqAi.judgeDuplicates(items, cats)
-            done += chunk.size
-            onProgress(done, pairs.size)
-            kotlinx.coroutines.delay(2500)
-        }
-        // 記住判斷結果：下次打開不用再問 AI
-        if (out.isNotEmpty()) settings.update { st -> st.copy(dupVerdicts = (st.dupVerdicts + out).entries.toList().takeLast(300).associate { it.key to it.value }) }
-        return out
-    }
-
-    /** 新的自動記帳進來後，等一陣子（通知、錢包畫面可能陸續到）再請 AI 整理一次。 */
-    fun scheduleAutoTidy() {
-        if (!settings.value.aiAutoTidy || !com.enwei.moneymanager.net.GroqAi.enabled) return
-        com.enwei.moneymanager.work.AiBackgroundWork.scheduleAutoTidy(MoneyApp.instance)
-    }
-
-    /**
-     * AI 自動整理（背景執行）：近 14 天新出現的可能重複，請 AI 判斷；
-     * 兩筆都是自動記帳（通知、錢包畫面）且 AI 判定為同一筆時直接合併，其餘留在「待確認」由使用者決定。
-     */
-    suspend fun aiAutoTidy(onProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> }): Int {
-        val s = settings.value
-        if (!s.aiAutoTidy || !com.enwei.moneymanager.net.GroqAi.enabled) return 0
-        val fresh = findDuplicates(14).filter { it.key !in s.dupVerdicts }.take(12)
-        if (fresh.isEmpty()) return 0
-        val verdicts = aiJudgeDuplicates(fresh, onProgress)
-        val auto = setOf(TxnSource.NOTIFICATION, TxnSource.SCREEN)
-        val done = ArrayList<String>()
-        fresh.forEach { p ->
-            val v = verdicts[p.key] ?: return@forEach
-            if (!v.same || p.keep.source !in auto || p.drop.source !in auto) return@forEach
-            mergeDuplicate(p, v.name, v.categoryId)
-            done += "${p.keep.date.toLocalDate()} ${Money.format(p.keep.amount, p.keep.currency)} ${v.name ?: p.keep.merchant ?: ""}：" +
-                "合併${p.keep.source.label}與${p.drop.source.label}的同一筆" + (v.reason.takeIf { it.isNotBlank() }?.let { "（$it）" } ?: "")
-        }
-        if (done.isNotEmpty()) settings.update { it.copy(aiTidyLog = (done + it.aiTidyLog).take(30)) }
-        return done.size
-    }
 
     /**
      * 確認一筆 AI 判讀的通知交易後，自動學會這種通知的格式（同「教它辨識」），之後由規則直接辨識、不再呼叫 AI。
@@ -2004,6 +1925,11 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         val zone = ZoneId.systemDefault()
         val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        return seenBetween(from, to, walletId)
+    }
+
+    /** [seenOn] 的區間版（毫秒，含頭尾）：查一次交易，每筆最多查一次通知紀錄。 */
+    private suspend fun seenBetween(from: Long, to: Long, walletId: Long? = null): List<DupRule.Seen> {
         return db.txns().between(from, to).mapNotNull { t ->
             if (t.type != TxnType.EXPENSE && t.type != TxnType.INCOME) return@mapNotNull null
             val core = t.source == TxnSource.NOTIFICATION || t.source == TxnSource.SCREEN || t.source == TxnSource.MANUAL

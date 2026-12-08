@@ -71,8 +71,6 @@ fun AiStatusBar(
     val chat by ChatJob.state.collectAsStateWithLifecycle()
     val review by AiBackgroundWork.reviewProgress.collectAsStateWithLifecycle()
     val unknown by AiBackgroundWork.unknownProgress.collectAsStateWithLifecycle()
-    val dups by AiBackgroundWork.duplicatesProgress.collectAsStateWithLifecycle()
-    val tidy by AiBackgroundWork.autoTidyProgress.collectAsStateWithLifecycle()
     val health by AiHealth.state.collectAsStateWithLifecycle()
     val grid by MoneyApp.news.grid.collectAsStateWithLifecycle()
     // 每秒更新剩餘時間與暫停倒數
@@ -110,7 +108,7 @@ fun AiStatusBar(
             add(AiLine("對話 步驟 $n/5 · " + it.step.ifBlank { "股票助理回覆中…" }, "advisor:1", true, progress = n / 5f))
         }
         if (review.running) add(AiLine(review.step.ifBlank { "收支分析中…" }, "review", true, progress(review.done, review.total)))
-        listOf(unknown, dups, tidy).filter { it.running }.forEach { add(AiLine(it.step.ifBlank { "AI 整理中…" }, "ai-hub", true, progress(it.done, it.total))) }
+        listOf(unknown).filter { it.running }.forEach { add(AiLine(it.step.ifBlank { "AI 整理中…" }, "ai-hub", true, progress(it.done, it.total))) }
         if (health.paused(now)) {
             add(AiLine("${health.pauseReason ?: "背景 AI 已暫停"}（${hhmm(health.pausedUntil)} 恢復）", "ai", false, warn = true,
                 action = "恢復" to { AiHealth.resume() }))

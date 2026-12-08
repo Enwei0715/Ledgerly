@@ -335,7 +335,7 @@ fun PendingScreen(nav: NavController) {
             items(pending, key = { it.id }) { t -> PendingCard(t, lk, nav) }
             // AI 建議分類：只在使用者接受後才修改交易
             item { AiSuggestionSection(lk) }
-            // 通知、錢包畫面、手動記帳可能重複記了同一筆：AI 判斷後合併
+            // 通知、錢包畫面、手動記帳可能重複記了同一筆：依規則列出，由使用者合併
             item { DuplicateSection(lk) }
         }
     }
@@ -440,28 +440,15 @@ private fun DuplicateSection(lk: Lookups) {
     val all by repo.transactions.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val dupProgress by com.enwei.moneymanager.work.AiBackgroundWork.duplicatesProgress.collectAsStateWithLifecycle()
-    val tidyProgress by com.enwei.moneymanager.work.AiBackgroundWork.autoTidyProgress.collectAsStateWithLifecycle()
     var pairs by remember { mutableStateOf<List<com.enwei.moneymanager.data.Repository.DupPair>>(emptyList()) }
-    // AI 的判斷會記住（自動整理或按下判斷時存起來）
-    val verdicts = settings.dupVerdicts
     val logFold = com.enwei.moneymanager.ui.components.rememberFold("pending.tidyLog", false)
     val showLog = logFold.open
-    val aiOn = settings.aiEnabled && settings.hasAiKey
     LaunchedEffect(all, settings.dupDismissed) { pairs = repo.findDuplicates() }
-    // 打開待確認頁時，順便請 AI 整理還沒判斷過的重複
-    LaunchedEffect(aiOn, settings.aiAutoTidy) {
-        if (aiOn && settings.aiAutoTidy) {
-            com.enwei.moneymanager.work.AiBackgroundWork.runAutoTidy()
-        }
-    }
     // AI 自動整理紀錄：收合成一張小卡，點開才看
     if (settings.aiTidyLog.isNotEmpty()) PendingSection("AI 自動整理紀錄（${settings.aiTidyLog.size}）",
         action = { Box(Modifier.clickable { logFold.toggle() }) { com.enwei.moneymanager.ui.components.FoldToggle(showLog) } }) {
         if (showLog) settings.aiTidyLog.take(10).forEach { Text("• $it", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    if (tidyProgress.running || tidyProgress.error != null)
-        com.enwei.moneymanager.ui.components.AiWorkProgress(tidyProgress, Modifier.fillMaxWidth().padding(horizontal = 4.dp))
     if (pairs.isEmpty()) return
     fun line(t: com.enwei.moneymanager.data.TxnEntity): String {
         val time = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
@@ -469,31 +456,15 @@ private fun DuplicateSection(lk: Lookups) {
         return "${t.source.label} · ${time.toLocalDate()}$clock · ${lk.account(t.accountId)?.name ?: "未指定"} · ${t.merchant ?: "未命名"}" +
             (lk.catLabel(t.categoryId)?.let { " · $it" } ?: "")
     }
-    val sure = pairs.filter { verdicts[it.key]?.same == true }
-    PendingSection("可能重複的交易（${pairs.size}）", action = if (sure.size > 1) ({
-        TextButton(onClick = {
-            scope.launch { sure.forEach { p -> verdicts[p.key].let { v -> repo.mergeDuplicate(p, v?.name, v?.categoryId) } } }
-        }) { Text("合併 ${sure.size} 組") }
-    }) else null) {
-        if (aiOn) OutlinedButton(enabled = !dupProgress.running, onClick = {
-            scope.launch { com.enwei.moneymanager.work.AiBackgroundWork.runDuplicatesCheck() }
-        }) { Text(if (dupProgress.running) "判斷中…" else "請 AI 判斷並整理名稱") }
-        if (dupProgress.running || dupProgress.error != null) com.enwei.moneymanager.ui.components.AiWorkProgress(dupProgress, Modifier.fillMaxWidth())
+    PendingSection("可能重複的交易（${pairs.size}）") {
         pairs.forEach { p ->
-            val v = verdicts[p.key]
             com.enwei.moneymanager.ui.components.RowDivider()
             Text(com.enwei.moneymanager.core.Money.withSymbol(p.keep.amount, p.keep.currency) + " · ${p.keep.type.label}", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
             Text("保留：${line(p.keep)}", fontSize = AppText.caption)
             Text("刪除：${line(p.drop)}", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (v != null) Text(
-                (if (v.same) "AI：同一筆" else "AI：不是同一筆") +
-                    (if (v.same) listOfNotNull(v.name, lk.catLabel(v.categoryId)).joinToString(" · ", prefix = " → ").takeIf { it != " → " }.orEmpty() else "") +
-                    (if (v.reason.isNotBlank()) "（${v.reason}）" else ""),
-                fontSize = AppText.caption, color = if (v.same) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { repo.dismissDuplicate(p) }) { Text("不是重複") }
-                Button(onClick = { scope.launch { repo.mergeDuplicate(p, v?.takeIf { it.same }?.name, v?.takeIf { it.same }?.categoryId) } }) { Text("合併") }
+                Button(onClick = { scope.launch { repo.mergeDuplicate(p) } }) { Text("合併") }
             }
         }
     }

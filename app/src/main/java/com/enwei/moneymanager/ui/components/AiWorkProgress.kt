@@ -145,11 +145,9 @@ fun AiAllTasksProgress(modifier: Modifier = Modifier) {
     val reportStatus = rememberAiWorkStatus("report-now")
     val reviewPrg by AiBackgroundWork.reviewProgress.collectAsStateWithLifecycle()
     val unknownPrg by AiBackgroundWork.unknownProgress.collectAsStateWithLifecycle()
-    val dupPrg by AiBackgroundWork.duplicatesProgress.collectAsStateWithLifecycle()
-    val tidyPrg by AiBackgroundWork.autoTidyProgress.collectAsStateWithLifecycle()
 
     val hasAny = (newsStatus?.running == true) || (reportStatus?.running == true) ||
-            reviewPrg.running || unknownPrg.running || dupPrg.running || tidyPrg.running ||
+            reviewPrg.running || unknownPrg.running ||
             newsStatus?.error != null || reportStatus?.error != null
 
     if (!hasAny) return
@@ -169,12 +167,6 @@ fun AiAllTasksProgress(modifier: Modifier = Modifier) {
         }
         if (unknownPrg.running || unknownPrg.error != null) {
             AiWorkProgress(unknownPrg, Modifier.fillMaxWidth().padding(vertical = 2.dp))
-        }
-        if (dupPrg.running || dupPrg.error != null) {
-            AiWorkProgress(dupPrg, Modifier.fillMaxWidth().padding(vertical = 2.dp))
-        }
-        if (tidyPrg.running || tidyPrg.error != null) {
-            AiWorkProgress(tidyPrg, Modifier.fillMaxWidth().padding(vertical = 2.dp))
         }
     }
 }

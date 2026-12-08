@@ -24,8 +24,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val repo = MoneyApp.repo
         repo.runRecurring()
         repo.runFeeRebates()
-        // AI 自動整理重複的交易（直接在協程中呼叫輕量任務）
-        AiBackgroundWork.runAutoTidy()
         // 每一步之間檢查工作是否已被系統取消（runCatching 會吞掉取消，不檢查就會繼續跑完）
         if (isStopped) return Result.success()
         runCatching { warnFunding(applicationContext, repo) }

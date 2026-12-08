@@ -65,7 +65,7 @@ fun AiSettingsScreen(nav: NavController) {
                     SwitchRow("啟用 AI", "判讀通知、整理名稱與分類、收支與股票分析", s.aiEnabled, true) { v ->
                         repo.settings.update { it.copy(aiEnabled = v) }
                     }
-                    if (s.aiEnabled) SwitchRow("AI 自動整理", "自動合併重複記的同一筆；確認 AI 判讀的通知後自動學會格式", s.aiAutoTidy, true) { v ->
+                    if (s.aiEnabled) SwitchRow("AI 自動整理", "確認 AI 判讀的通知後自動學會格式", s.aiAutoTidy, true) { v ->
                         repo.settings.update { it.copy(aiAutoTidy = v) }
                     }
                     if (s.aiEnabled && !s.hasAiKey)
