@@ -254,7 +254,7 @@ interface RuleDao {
 
 @Dao
 interface NotificationLogDao {
-    @Query("SELECT * FROM notification_log ORDER BY postedAt DESC LIMIT 200")
+    @Query("SELECT * FROM notification_log WHERE packageName != 'SCREEN' ORDER BY postedAt DESC LIMIT 200")
     fun observeRecent(): Flow<List<NotificationLogEntity>>
 
     @Query("SELECT * FROM notification_log")

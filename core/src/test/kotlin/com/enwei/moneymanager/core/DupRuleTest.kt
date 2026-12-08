@@ -101,4 +101,31 @@ class DupRuleTest {
         assertEquals(d, DupRule.dayOf(t(23, 59), received))
         assertEquals(LocalDate.of(2026, 12, 9), DupRule.dayOf(null, received))
     }
+
+    @Test fun screenSourceHasNoTime() {
+        val local = t(12, 30)
+        assertEquals(null, DupRule.seenAt(setOf(DupRule.SCREEN), local))
+        assertEquals(null, DupRule.seenAt(setOf("com.bank", DupRule.SCREEN), local))
+        assertEquals(local, DupRule.seenAt(setOf("com.bank"), local))
+        // a timed screen txn pairs with a notice three minutes later
+        val ex = listOf(seen(1, setOf(DupRule.SCREEN), DupRule.seenAt(setOf(DupRule.SCREEN), t(12, 30))))
+        assertEquals(Verdict.Same(1), DupRule.match(inc("com.bank", t(12, 33)), ex))
+    }
+
+    @Test fun midnightBothDirections() {
+        val next = d.plusDays(1)
+        val prev = d.minusDays(1)
+        val late = LocalDateTime.of(d, java.time.LocalTime.of(23, 59))
+        val early = LocalDateTime.of(next, java.time.LocalTime.of(0, 1))
+        val seenNext = seen(2, setOf("com.bank"), early, day = next)
+        val seenPrev = seen(3, setOf("com.bank"), late, day = d)
+        // incoming 23:59 on d sees next day's 00:01 entry
+        assertEquals(listOf(seenNext.copy(day = d)), DupRule.adjacentDayCandidates(d, late, emptyList(), listOf(seenNext)))
+        // incoming 00:01 on next sees d's 23:59 entry
+        assertEquals(listOf(seenPrev.copy(day = next)), DupRule.adjacentDayCandidates(next, early, listOf(seenPrev), emptyList()))
+        // mid-day: nothing; far in time: nothing
+        assertEquals(emptyList<Seen>(), DupRule.adjacentDayCandidates(d, t(12, 0), listOf(seenPrev), listOf(seenNext)))
+        assertEquals(emptyList<Seen>(), DupRule.adjacentDayCandidates(next, LocalDateTime.of(next, java.time.LocalTime.of(0, 1)),
+            listOf(seen(4, setOf("x"), LocalDateTime.of(d, java.time.LocalTime.of(23, 50)))), emptyList()))
+    }
 }

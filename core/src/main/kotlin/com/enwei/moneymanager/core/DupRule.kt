@@ -27,6 +27,25 @@ object DupRule {
     /** The day an incoming report belongs to: the in-notification time's date if present, else when it was received. */
     fun dayOf(occurredAt: LocalDateTime?, receivedAt: LocalDateTime): LocalDate = (occurredAt ?: receivedAt).toLocalDate()
 
+    /** A wallet-screen read pairs by day only: any transaction the screen has counted carries no time. */
+    fun seenAt(sources: Set<String>, local: LocalDateTime): LocalDateTime? = if (SCREEN in sources) null else local
+
+    private const val EDGE_MINUTES = 2L
+
+    /**
+     * Neighbouring-day transactions that are really the same moment: near midnight (first or last 2 minutes of the
+     * day) the matching purchase may be filed on the previous or next day. Returns those whose time is within the
+     * tolerance of [clock], re-dated to [day] so [match] can compare them.
+     */
+    fun adjacentDayCandidates(day: LocalDate, clock: LocalDateTime, previousDay: List<Seen>, nextDay: List<Seen>): List<Seen> {
+        val t = clock.toLocalTime()
+        val out = ArrayList<Seen>()
+        fun near(sn: Seen) = sn.at != null && Math.abs(Duration.between(sn.at, clock).seconds) <= AT_TOLERANCE_SECONDS
+        if (t < java.time.LocalTime.of(0, EDGE_MINUTES.toInt())) previousDay.filter(::near).forEach { out += it.copy(day = day) }
+        if (t >= java.time.LocalTime.of(23, 60 - EDGE_MINUTES.toInt())) nextDay.filter(::near).forEach { out += it.copy(day = day) }
+        return out
+    }
+
     private fun last4Agree(a: String?, b: String?) = a == null || b == null || a == b
 
     private fun atAgree(a: LocalDateTime?, b: LocalDateTime?) =
