@@ -12,7 +12,25 @@ import java.time.YearMonth
  * 存在獨立的設定檔 api_budget（不進任何備份，還原備份不會重設次數）。
  */
 object ApiMeter {
-    private val prefs by lazy { MoneyApp.instance.getSharedPreferences("api_budget", Context.MODE_PRIVATE) }
+    private val prefs by lazy {
+        MoneyApp.instance.getSharedPreferences("api_budget", Context.MODE_PRIVATE).also { migrateGooglePlaces(it) }
+    }
+
+    /** 舊版 GooglePlaces 自己在 gplaces 記次數（d:日期、m:年月）；第一次使用時併入 GOOGLE_TEXT 的計數，之後清掉並做記號。 */
+    private fun migrateGooglePlaces(p: android.content.SharedPreferences) {
+        if (p.getBoolean("migrated_gplaces", false)) return
+        val old = MoneyApp.instance.getSharedPreferences("gplaces", Context.MODE_PRIVATE)
+        val od = old.getInt("d:${LocalDate.now()}", 0); val om = old.getInt("m:${YearMonth.now()}", 0)
+        val dk = dayKey(PaidApi.GOOGLE_TEXT); val mk = monthKey(PaidApi.GOOGLE_TEXT)
+        val e = p.edit().putBoolean("migrated_gplaces", true)
+        if (od > 0) e.putInt(dk, p.getInt(dk, 0) + od)
+        if (om > 0) e.putInt(mk, p.getInt(mk, 0) + om)
+        if (e.commit()) {
+            val r = old.edit()
+            for (k in old.all.keys) if (k.startsWith("d:") || k.startsWith("m:")) r.remove(k)
+            r.commit()
+        }
+    }
 
     private fun dayKey(api: PaidApi) = "${api.name}|d:${LocalDate.now()}"
     private fun monthKey(api: PaidApi) = "${api.name}|m:${YearMonth.now()}"
