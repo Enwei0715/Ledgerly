@@ -24,11 +24,24 @@ class FeedImportTest {
         assertEquals("local", NewsItem(id = "x", title = "t").origin)
     }
 
-    @Test fun mergeKeepsLocalAndOlderServerItemsDropsVanishedRecentOnes() {
+    @Test fun mergeKeepsEveryItemWithinKeepDays() {
+        // 伺服器每次只發布前 400 則：沒列出的不代表撤下，手機保留到保留天數
         val oldServer = FeedImport.toNewsItem(server("old", now - 3 * 86400))
-        val gone = FeedImport.toNewsItem(server("gone", now - 3600))
-        val out = FeedImport.mergeItems(listOf(local("h"), oldServer, gone), listOf(FeedImport.toNewsItem(server("a"))), nowSec = now)
-        assertEquals(setOf("a", "h", "old"), out.map { it.id }.toSet())
+        val notListed = FeedImport.toNewsItem(server("gone", now - 3600))
+        val out = FeedImport.mergeItems(listOf(local("h"), oldServer, notListed), listOf(FeedImport.toNewsItem(server("a"))), nowSec = now)
+        assertEquals(setOf("a", "h", "old", "gone"), out.map { it.id }.toSet())
+    }
+
+    @Test fun untaggedServerItemStaysUntagged() {
+        assertFalse(FeedImport.toNewsItem(server("u").copy(tagged = false)).tagged)
+    }
+
+    @Test fun dailyCapCountsOnlyPhoneCollectedItems() {
+        val serverDay = (1..300).map { FeedImport.toNewsItem(server("s$it", now - it)) }
+        val mine = (1..5).map { local("m$it", now - it).copy(tagged = false) }
+        assertTrue(NewsDataset.overDailyCap(serverDay + mine).isEmpty())
+        val tooMany = (1..(NewsDataset.DAILY_CAP + 10)).map { local("x$it", now - it).copy(tagged = false) }
+        assertEquals(10, NewsDataset.overDailyCap(serverDay + tooMany).size)
     }
 
     @Test fun mergeDropsItemsOlderThanKeepDays() {

@@ -492,6 +492,20 @@ class NewsDataset(context: Context) {
             return d.contentHash == newsGroupHash(items) && ids.toSet() == items.map { it.id }.toSet() && ids.size == items.size
         }
 
+        /**
+         * 手機蒐集的新聞每天上限 [DAILY_CAP]：回傳超過時要捨棄的 id（還沒標註、分數最低的先）。
+         * 伺服器的新聞不計入，否則伺服器新聞一多，新蒐集的持股新聞會全部被捨棄。
+         */
+        fun overDailyCap(items: List<NewsItem>): Set<String> {
+            val zone = java.time.ZoneId.of("Asia/Taipei")
+            val drop = HashSet<String>()
+            items.filter { it.origin == "local" }.groupBy { java.time.Instant.ofEpochSecond(it.epochSec).atZone(zone).toLocalDate() }.values.forEach { day ->
+                val over = day.size - DAILY_CAP
+                if (over > 0) day.filter { !it.tagged }.sortedBy { NewsFilter.score(it) }.take(over).forEach { drop += it.id }
+            }
+            return drop
+        }
+
         /** 這個區塊的重點需不需要（重新）整理。 */
         fun needsDigest(old: ThemeDigest?, list: List<NewsItem>): Boolean = old == null || !covers(old, list)
         const val MAX_ITEMS = 12000
@@ -595,13 +609,8 @@ class NewsDataset(context: Context) {
                     )
                 }
             }
-            // 3. 每天上限：超過的部分，從還沒標註、分數最低的開始捨棄（已標註的保留，避免重做整理）
-            val zone = java.time.ZoneId.of("Asia/Taipei")
-            val drop = HashSet<String>()
-            existing.groupBy { java.time.Instant.ofEpochSecond(it.epochSec).atZone(zone).toLocalDate() }.values.forEach { day ->
-                val over = day.size - DAILY_CAP
-                if (over > 0) day.filter { !it.tagged }.sortedBy { NewsFilter.score(it) }.take(over).forEach { drop += it.id }
-            }
+            // 3. 每天上限（只算手機蒐集的）：超過的部分，從還沒標註、分數最低的開始捨棄
+            val drop = overDailyCap(existing)
             // 4. 超過 3 天、重要度低的只留標題（不再參與整理，省空間）
             val old3 = now - 3 * 86_400L
             val keep = existing.filter { now - it.epochSec <= KEEP_DAYS * 86_400L && it.id !in drop }
@@ -624,7 +633,7 @@ class NewsDataset(context: Context) {
         var n = 0
         update { st ->
             val items = st.items.map { x ->
-                if (x.tagged || x.origin != "local") return@map x
+                if (x.tagged) return@map x
                 n++
                 val score = NewsFilter.score(x)
                 x.copy(

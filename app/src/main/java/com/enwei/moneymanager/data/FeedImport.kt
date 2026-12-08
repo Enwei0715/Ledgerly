@@ -7,24 +7,20 @@ import com.enwei.moneymanager.core.feed.FeedSync
 
 /** 共用伺服器的新聞資料 → 手機資料集（純轉換，不讀寫檔案）。 */
 object FeedImport {
-    /** 伺服器發布的新聞範圍：最近 48 小時。範圍內伺服器不再列出的新聞視為已撤下。 */
-    private const val WINDOW_SEC = 48 * 3600L
-
     fun toNewsItem(f: FeedItem): NewsItem = NewsItem(
         id = f.id, title = f.title, content = f.content, contentLevel = f.contentLevel, source = f.source, epochSec = f.epochSec,
-        tagged = true, local = f.local, symbols = f.symbols, theme = NewsFilter.themeName(f.theme), sentiment = f.sentiment,
+        tagged = f.tagged, local = f.local, symbols = f.symbols, theme = NewsFilter.themeName(f.theme), sentiment = f.sentiment,
         importance = f.importance, note = f.note, url = f.url, duplicateCount = f.duplicateCount.coerceAtLeast(1),
         dims = f.dims, tier = f.tier, official = f.official, singleSource = f.singleSource, origin = "server",
     )
 
     /**
-     * 伺服器項目依 id 覆蓋手機上的；手機自己蒐集的（持股新聞）、和已超出伺服器 48 小時範圍的舊新聞保留；
+     * 伺服器項目依 id 覆蓋手機上的；其他都保留（伺服器每次只列前 400 則，沒列出不代表撤下），
      * 超過保留天數的刪掉。
      */
     fun mergeItems(local: List<NewsItem>, incoming: List<NewsItem>, nowSec: Long): List<NewsItem> {
-        val windowStart = nowSec - WINDOW_SEC
         val keepSince = nowSec - NewsDataset.KEEP_DAYS * 86_400L
-        return FeedSync.mergeById(local, incoming, { it.id }, { it.origin == "local" || it.epochSec < windowStart })
+        return FeedSync.mergeById(local, incoming, { it.id }, { true })
             .filter { it.epochSec >= keepSince }.sortedByDescending { it.epochSec }
     }
 
