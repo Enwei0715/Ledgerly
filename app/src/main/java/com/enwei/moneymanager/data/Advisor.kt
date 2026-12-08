@@ -1,6 +1,7 @@
 package com.enwei.moneymanager.data
 
 import com.enwei.moneymanager.core.Allocation
+import com.enwei.moneymanager.ui.tr
 import com.enwei.moneymanager.core.Discipline
 import com.enwei.moneymanager.core.DisciplineRule
 import com.enwei.moneymanager.core.Market
@@ -536,57 +537,35 @@ private fun relatedNews(ds: NewsDataset, st: NewsStore, q: String, holdings: Set
     return hits.filter { seen.add(it.first.title.filter { c -> c.isLetterOrDigit() }.take(14)) }.take(limit).map { it.first }
 }
 
-/** 背景蒐集與標註新聞（每天數次）；回傳新增則數。 */
+/**
+ * 背景更新新聞（每天數次）：先下載共用伺服器整理好的新聞、題材重點與市場大局，
+ * 再在手機上查持股與觀察清單的新聞（依關鍵字整理，不使用 AI）。
+ * 從未下載成功、且伺服器連不上時，改用舊的手機整理流程（也查一般市場新聞）。回傳手機新增則數。
+ */
 suspend fun Repository.refreshNews(
-    ds: NewsDataset, onStep: (String) -> Unit = {}, onBatch: (Int, Int) -> Unit = { _, _ -> }, onDigest: (Int, Int) -> Unit = { _, _ -> },
-    /** 時間預算與網路檢查：用完就在批次之間停下，下一輪接續 */
+    ds: NewsDataset, onStep: (String) -> Unit = {},
+    /** 時間預算與網路檢查：用完就停下，下一輪接續 */
     budget: com.enwei.moneymanager.work.WorkBudget? = null,
 ): Int {
+    val ctx = com.enwei.moneymanager.MoneyApp.instance
+    val feed = com.enwei.moneymanager.net.FeedClient
+    onStep(tr("下載新聞…"))
+    val r = feed.sync(ctx, settings.value.aiWifiOnly)
+    val fallback = r.news == null
+    if (!fallback) ds.importFeed(r)
+    // 讀快取時說明原因（例如不是 Wi-Fi、伺服器暫時連不上）
+    if (!fallback) r.error?.let { onStep(tr(it)) }
+    if (budget?.shouldStop() == true) return 0
     val holdings = holdingsByBroker.first().values.flatten().filter { it.market == Market.TW && it.shares > 0.0001 }
     val watch = ds.load().report?.picks.orEmpty().map { "${it.symbol} ${it.name}" }
-    // 持股、觀察清單、報告推薦的個股都另外查新聞
-    val watched = settings.value.watchlist
-    val extra = (holdings.map { "${it.symbol} ${it.name.orEmpty()}".trim() } + watched + watch).distinct().take(25)
-    // 接續上一輪（30 分鐘內剛蒐集過）：不重新蒐集，直接從還沒做完的地方繼續
-    val last = ds.load().lastCollect
-    val added = if (System.currentTimeMillis() - last < 30 * 60_000L) {
-        onStep("接續上一輪（沿用 ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(last))} 蒐集的新聞）…")
-        0
-    } else {
-        onStep("蒐集新聞…")
-        ds.collect(extra)
-    }
+    // 持股、觀察清單、報告推薦的個股另外在手機上查（伺服器不知道你的持股）
+    val extra = (holdings.map { "${it.symbol} ${it.name.orEmpty()}".trim() } + settings.value.watchlist + watch).distinct().take(25)
+    onStep(if (fallback) tr("無法連線至新聞伺服器，已改用手機整理") else tr("整理持股新聞…"))
+    val added = if (extra.isEmpty() && !fallback) 0 else ds.collect(extra, general = fallback)
     com.enwei.moneymanager.net.InvestData.lastHeadlineError?.let(onStep)
-    if (com.enwei.moneymanager.net.GroqAi.enabled) {
-        val stop = { budget?.shouldStop() == true }
-        // thread：逐批讀取（標註）新聞，讀完的新聞歸入「日期|題材」區塊
-        ds.tag(stop) { i, n -> onBatch(i, n); onStep("thread 標註 ${i + 1}/$n 批…") }
-        // 題材合併：各批取的名稱常不一樣，請 AI 對應到標準題材，避免同一件事分成很多題材
-        onStep("合併題材…")
-        runCatching { ds.consolidateThemes(stop) }
-        // block：把每個區塊的全部新聞整理成重點文章，區塊就完整了
-        ds.digest(stop = stop) { i, n -> onDigest(i, n); onStep("block 整理 ${i + 1}/$n 塊…") }
-        // grid：所有題材的重點彙整成市場大局（一次呼叫）
-        // grid：用目前已整理好的組先產生大局；還沒整理的組（本輪 AI 呼叫或時間用完）下一輪接續，完成後大局會再更新
-        if (!stop()) {
-            val g = ds.grid.value
-            onStep(if (g.blocks > 0 && g.complete < g.blocks) "grid 依已整理的 ${g.complete}/${g.blocks} 組產生市場大局（其餘下次接續）…" else "grid 整理市場大局…")
-            runCatching { ds.overview() }
-        }
-        // AI 這一輪沒標完（額度用完、沒回應或時間到）：剩下的先在手機上依關鍵字整理，新聞頁不會空著或卡住；
-        // 這些新聞標記為本機整理，AI 恢復後會重新標註與整理
-        runCatching {
-            if (ds.load().items.any { !it.tagged }) { ds.tagLocal(); ds.digestLocal() }
-            if (ds.load().overview.isEmpty()) ds.overviewLocal()
-        }
-        budget?.stopReason?.let { onStep("暫停：$it") }
-    } else {
-        // 沒有可用的 AI：在手機上依關鍵字分題材、標代號與多空，整理各題材的重點與大局（不花任何額度）
-        onStep("整理新聞（未使用 AI）…")
-        ds.tagLocal()
-        ds.digestLocal()
-        ds.overviewLocal()
-    }
+    ds.tagLocal()
+    ds.digestLocal()
+    if (fallback) ds.overviewLocal()
     return added
 }
 

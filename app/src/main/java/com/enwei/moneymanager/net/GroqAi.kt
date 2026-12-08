@@ -72,8 +72,6 @@ object GroqAi {
         DUPLICATE("重複交易判斷", "通知、錢包、手動重複記的同一筆", true),
         COMPANY("公司說明", "股票資訊頁的公司業務", true),
         WALLET("錢包畫面整理", "版面規則看不懂的交易紀錄畫面", true, userText = false),
-        NEWS_TAG("新聞標註", "每則新聞的相關個股、題材、多空、重要性", true),
-        DIGEST("新聞重點整理", "把每天每個題材的所有新聞整理成重點", true),
         UNKNOWN("整理不明花費", "依習慣推測不明交易的分類", false),
         REVIEW("收支分析", "逐筆讀整期交易、分析與提問", false),
         REPORT("每日投資報告", "讀整個新聞資料集產生報告", false),
@@ -955,47 +953,6 @@ object GroqAi {
         )
     }
 
-    /** 新聞標註結果。 */
-    data class NewsTag(val symbols: List<String>, val theme: String, val sentiment: Int, val importance: Int, val note: String)
-
-    /** 逐則標註新聞；模型只可依新聞來源提供的標題／內文判斷。 */
-    suspend fun tagNews(items: List<com.enwei.moneymanager.data.NewsItem>, known: List<String> = emptyList()): Map<String, NewsTag>? {
-        if (!enabled || items.isEmpty()) return emptyMap()
-        val system = "你是台股新聞標註員。逐則判斷：相關的台股代號（4～6 碼，只填你確定的，例如台積電 2330；不確定就空陣列）、" +
-            "題材請依內容自行歸納成簡短名稱，不得套用固定題材清單；題材必須是產業或投資概念（例如某種產品、技術、供應鏈或產業），" +
-            "大盤漲跌、外資買賣、總體經濟、利率匯率、政策這類市場新聞一律標成「大盤」或「總經」，不要把「台股重挫」這種事件當題材；對相關台股的多空 m（-2 大利空、-1 利空、0 中性、1 利多、2 大利多）、" +
-            "重要性 p（1～5，5 是會影響大盤或主流題材的重大消息，一般個股新聞 2～3，業配與無關新聞 1）；p 為 4 以上時用 n 寫 20 字內重點。" +
-            "內容標成「標題」時不得假設你已讀到正文；僅依輸入內容判斷。逐筆都要輸出，不能省略。" +
-            "只回 JSON：{\"r\": [{\"i\": 編號, \"s\": [代號], \"t\": 題材, \"m\": 數字, \"p\": 數字, \"n\": 字串或空}]}" +
-            (if (known.isNotEmpty()) "已經用過的題材名稱（不是固定清單）：${known.joinToString("、")}。新聞屬於其中某個題材時請用完全相同的名稱；" +
-                "都不合適才自己歸納新的簡短名稱（6 字內），不要只因用字不同就另開題材。" else "")
-        val user = items.mapIndexed { i, item ->
-            buildString {
-                append("$i. [${item.contentLevel}] ${item.title}")
-                if (item.content.isNotBlank()) append("\n來源內容：${headTail(item.content)}")
-            }
-        }.joinToString("\n\n")
-        val r = chatJson(system, user, 25 * items.size + 200, task = AiTask.NEWS_TAG, quality = { o ->
-            val got = (o["r"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
-                ((e as? JsonObject)?.get("i") as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt()?.takeIf { it in items.indices }
-            }?.toSet().orEmpty()
-            got.size.toDouble() / items.size
-        }) ?: return null
-        val arr = r["r"] as? kotlinx.serialization.json.JsonArray ?: return null
-        val code = Regex("^[0-9]{4,6}[A-Z]?$")
-        return arr.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            val idx = o.str("i")?.toDoubleOrNull()?.toInt() ?: return@mapNotNull null
-            val id = items.getOrNull(idx)?.id ?: return@mapNotNull null
-            val syms = (o["s"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> code.matches(s) } }.orEmpty()
-            id to NewsTag(
-                syms.distinct().take(5), o.str("t")?.take(40)?.ifBlank { "其他" } ?: "其他",
-                o.str("m")?.toDoubleOrNull()?.toInt()?.coerceIn(-2, 2) ?: 0, o.str("p")?.toDoubleOrNull()?.toInt()?.coerceIn(1, 5) ?: 1,
-                o.str("n")?.take(40).orEmpty(),
-            )
-        }.toMap()
-    }
-
     private fun parsePick(o: JsonObject, sym: Regex): com.enwei.moneymanager.data.StockPick? {
         val code = o.str("symbol")?.let { sym.find(it)?.value } ?: return null
         return com.enwei.moneymanager.data.StockPick(
@@ -1241,128 +1198,9 @@ object GroqAi {
         return d to r.str("recent")?.trim()?.take(80).orEmpty()
     }
 
-    /**
-     * 新聞重點整理：同一天、同一題材的所有標題整理成不重複的重點（同一事件只寫一次，附相關代號、多空與幾則新聞提到）。
-     */
-    /**
-     * 合併題材：把標註時各批取的題材名稱（同一件事常有不同說法）對應到少數標準題材。
-     * 回傳「原題材 → 標準題材」，沒有回覆時為 null。
-     */
-    suspend fun mergeThemes(themes: List<Pair<String, Int>>, canonical: List<String>): Map<String, String>? {
-        if (!enabled || themes.isEmpty()) return emptyMap()
-        val system = "你是台股新聞題材的分類員。把下列題材名稱（後面是則數）合併成不超過 40 個標準題材。規則：" +
-            "產業、產品、技術、供應鏈類用簡短的產業名稱（例如 被動元件、AI 伺服器、記憶體、低軌衛星、散熱、重電），意思相同或只是說法不同的一律合併；" +
-            "大盤漲跌、盤勢、指數一律為「大盤」；總體經濟、利率匯率、政策、關稅為「總經」；個股的一般消息（個股動態、討論、概覽、股價表現）為「個股消息」；" +
-            "法人買賣超、外資動向為「法人籌碼」；財報、營收、獲利、基本面為「財報營收」。" +
-            (if (canonical.isNotEmpty()) "已經使用的標準題材（優先沿用）：${canonical.joinToString("、")}。" else "") +
-            "每個原題材都要對應到一個標準題材，不能遺漏。只回 JSON：{\"map\": {\"原題材\": \"標準題材\"}}"
-        val out = LinkedHashMap<String, String>()
-        // 題材很多時分段送（每段約 120 個）
-        for (part in themes.chunked(120)) {
-            val user = part.joinToString("\n") { (t, n) -> "$t（$n）" }
-            val r = chatJson(system, user, 40 * part.size + 200, task = AiTask.DIGEST) ?: return out.takeIf { it.isNotEmpty() }
-            val m = r["map"] as? JsonObject ?: return out.takeIf { it.isNotEmpty() }
-            m.forEach { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.trim()?.take(12)?.takeIf { it.isNotBlank() }?.let { out[k.trim()] = it } }
-        }
-        return out
-    }
-
     /** 內文太長時只取開頭 200 字與結尾 200 字（新聞的重點多在開頭，結論在結尾） */
     fun headTail(text: String, n: Int = 200): String {
         val t = text.replace(Regex("\\s+"), " ").trim()
         return if (t.length <= n * 2 + 10) t else t.take(n) + " … " + t.takeLast(n)
-    }
-
-    /**
-     * block：同一個題材（或幾個較少見的題材合在一起）近幾天的所有新聞，一次整理成不重複的重點。
-     * 每則新聞都要歸到某個重點；回傳的 sourceIds 是新聞 id。
-     */
-    suspend fun digestBlock(label: String, items: List<com.enwei.moneymanager.data.NewsItem>, dayOf: (com.enwei.moneymanager.data.NewsItem) -> String): List<com.enwei.moneymanager.data.DigestPoint>? {
-        if (!enabled || items.isEmpty()) return emptyList()
-        val system = "你是台股新聞編輯。以下是「$label」近幾天的新聞（每筆有日期、題材、內容範圍與內容）。" +
-            "把所有新聞整理成不重複的事件重點（約每 3～8 則一點，同一事件不同日期的後續可合成一點並寫出最新進展）；" +
-            "每筆新聞的編號必須且只能歸入一個重點，不能漏掉。每點 50 字內、具體（公司、數字、事件），" +
-            "標出相關台股代號（確定的才填）與對相關個股的多空（-2～2）。內容只有標題時不可假設讀到正文。" +
-            "只回 JSON：{\"p\": [{\"t\": 重點, \"s\": [代號], \"m\": 數字, \"i\": [輸入編號]}]}"
-        val user = items.mapIndexed { i, item ->
-            buildString {
-                append("$i. [${dayOf(item).takeLast(5)}][${item.theme}][${item.contentLevel}] ${item.title}")
-                if (item.content.isNotBlank()) append("\n內容：${headTail(item.content)}")
-            }
-        }.joinToString("\n")
-        val r = chatJson(system, user, 30 * items.size + 400, task = AiTask.DIGEST, quality = { o ->
-            val got = (o["p"] as? kotlinx.serialization.json.JsonArray)?.flatMap { e ->
-                ((e as? JsonObject)?.get("i") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }.orEmpty()
-            }?.filter { it in items.indices }?.toSet().orEmpty()
-            (got.size.toDouble() / items.size / 0.8).coerceAtMost(1.0)
-        }) ?: return null
-        val code = Regex("^[0-9]{4,6}[A-Z]?$")
-        return (r["p"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            val t = o.str("t")?.take(80) ?: return@mapNotNull null
-            val ids = (o["i"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull {
-                (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let { idx -> items.getOrNull(idx)?.id }
-            }?.distinct().orEmpty()
-            if (ids.isEmpty()) return@mapNotNull null
-            val syms = (o["s"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> code.matches(s) } }.orEmpty()
-            com.enwei.moneymanager.data.DigestPoint(t, syms.distinct().take(5), o.str("m")?.toDoubleOrNull()?.toInt()?.coerceIn(-2, 2) ?: 0, ids.size, ids)
-        }
-    }
-
-    /**
-     * grid：所有 block 的重點彙整成大局（各題材現在在討論什麼、資金流向、主要風險），一次呼叫。
-     * 回傳條列（每點一行）；失敗時回傳 null。
-     */
-    suspend fun gridOverview(blocks: String): List<String>? {
-        if (!enabled || blocks.isBlank()) return null
-        val system = "你是台股市場分析師。以下是近幾天新聞依題材整理好的重點（題材、日期、重點、代號、多空、則數）。" +
-            "請寫出目前的市場大局：6～10 點，每點 60 字內，涵蓋大盤方向、最熱的題材與原因、資金流向、利多與利空、主要風險；" +
-            "要具體（題材名、公司、數字），只根據提供的內容。只回 JSON：{\"o\": [重點]}"
-        val r = chatJson(system, blocks, 1200, task = AiTask.REPORT) ?: return null
-        return (r["o"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(120)?.takeIf { t -> t.isNotEmpty() } }
-            ?.take(10)?.takeIf { it.isNotEmpty() }
-    }
-
-    suspend fun digestTheme(theme: String, day: String, items: List<com.enwei.moneymanager.data.NewsItem>): List<com.enwei.moneymanager.data.DigestPoint>? {
-        if (!enabled || items.isEmpty()) return emptyList()
-        val system = "你是台股新聞編輯。以下是 $day「$theme」題材的新聞，每筆包含來源提供的內容範圍與內容。" +
-            "把所有輸入新聞分成 3～12 個不重複事件重點；每筆新聞的編號必須且只能歸入一個重點，不能漏掉。" +
-            "每點 40 字內、具體（公司、數字、事件），標出相關台股代號（確定的才填）、對相關個股的多空（-2～2）。" +
-            "內容只有標題時不可假設讀到正文。JSON 中 i 是該重點包含的輸入編號陣列。" +
-            "只回 JSON：{\"p\": [{\"t\": 重點, \"s\": [代號], \"m\": 數字, \"i\": [輸入編號]}]}"
-        val user = items.mapIndexed { i, item ->
-            buildString {
-                append("$i. [${item.contentLevel}] ${item.title}")
-                if (item.content.isNotBlank()) append("\n來源內容：${item.content.take(300)}")
-            }
-        }.joinToString("\n\n")
-        val r = chatJson(system, user, 900, task = AiTask.DIGEST, quality = { o ->
-            // 至少八成的新聞有歸到重點就接受（少數漏掉的會用標題補上）
-            val got = (o["p"] as? kotlinx.serialization.json.JsonArray)?.flatMap { e ->
-                ((e as? JsonObject)?.get("i") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }.orEmpty()
-            }?.filter { it in items.indices }?.toSet().orEmpty()
-            (got.size.toDouble() / items.size / 0.8).coerceAtMost(1.0)
-        }) ?: return null
-        val code = Regex("^[0-9]{4,6}[A-Z]?$")
-        val points = (r["p"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            val t = o.str("t") ?: return@mapNotNull null
-            val indexes = (o["i"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull {
-                (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.takeIf { index -> index in items.indices }
-            }?.distinct().orEmpty()
-            if (indexes.isEmpty()) return@mapNotNull null
-            val sourceItems = indexes.map(items::get)
-            com.enwei.moneymanager.data.DigestPoint(
-                t.take(80),
-                (o["s"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { c -> code.matches(c) } }.orEmpty().distinct().take(5),
-                o.str("m")?.toDoubleOrNull()?.toInt()?.coerceIn(-2, 2) ?: 0,
-                sourceItems.sumOf { it.duplicateCount.coerceAtLeast(1) },
-                sourceItems.map { it.id },
-            )
-        }?.take(12)
-        val covered = points.orEmpty().flatMap { it.sourceIds }
-        return points?.takeIf {
-            covered.toSet() == items.map { item -> item.id }.toSet() && covered.size == items.size
-        }
     }
 }

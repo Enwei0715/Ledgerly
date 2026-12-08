@@ -146,8 +146,6 @@ object ReportJob {
                 repo.refreshNews(
                     ds,
                     onStep = { step -> update(step) },
-                    onBatch = { i, n -> update("thread 標註 ${i + 1}/$n 批…", i + 1, n) },
-                    onDigest = { i, n -> update("block 整理 ${i + 1}/$n 塊…", i + 1, n) },
                     budget = budget,
                 )
                 st = ds.load()

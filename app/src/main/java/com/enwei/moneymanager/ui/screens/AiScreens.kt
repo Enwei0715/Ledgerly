@@ -190,7 +190,7 @@ private fun RouteOverview() {
     val s by repo.settings.flow.collectAsStateWithLifecycle()
     val now = System.currentTimeMillis()
     // 大量資料的工作用長輸入的順序，其他用短輸入的順序
-    val longTasks = setOf(GroqAi.AiTask.NEWS_TAG, GroqAi.AiTask.DIGEST, GroqAi.AiTask.WALLET,
+    val longTasks = setOf(GroqAi.AiTask.WALLET,
         GroqAi.AiTask.REVIEW, GroqAi.AiTask.REPORT, GroqAi.AiTask.CHAT)
     fun short(m: String) = m.substringAfterLast('/').removeSuffix(":free")
     fun color(p: Provider) = when (p) {

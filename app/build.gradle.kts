@@ -24,6 +24,8 @@ android {
         versionCode = buildNumber
         versionName = appVersionName
         buildConfigField("String", "UPDATE_REPO", "\"Enwei0715/Money_Manager\"")
+        // 帳理共用伺服器（公開新聞資料，只下載）
+        buildConfigField("String", "FEED_BASE", "\"https://data.enwei.org/\"")
         // 好友與共用帳（Firebase，用 REST 呼叫）：設定從 google-services.json 讀出（CI 由 Secrets 寫入，不進版本庫）；沒有檔案時功能顯示「未設定」
         val fb = firebaseConfig()
         buildConfigField("String", "FB_API_KEY", "\"${fb["apiKey"].orEmpty()}\"")

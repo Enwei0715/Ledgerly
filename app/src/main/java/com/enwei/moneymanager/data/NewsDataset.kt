@@ -1,10 +1,8 @@
 package com.enwei.moneymanager.data
 
 import android.content.Context
-import com.enwei.moneymanager.net.GroqAi
 import com.enwei.moneymanager.net.InvestData
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,8 +38,18 @@ data class NewsItem(
     val tries: Int = 0,
     /** 完全相同的來源內容合併後的篇數。 */
     val duplicateCount: Int = 1,
-    /** 本機依關鍵字標註（沒有使用 AI）；之後 AI 可用時會重新標註 */
+    /** 依關鍵字標註（沒有使用 AI） */
     val local: Boolean = false,
+    /** 八大面向（伺服器標註） */
+    val dims: List<String> = emptyList(),
+    /** 1＝官方公告，2＝通訊社與財經媒體 */
+    val tier: Int = 2,
+    /** 有對應的官方重大訊息 */
+    val official: Boolean = false,
+    /** 只有一個媒體報導 */
+    val singleSource: Boolean = false,
+    /** server＝共用伺服器整理；local＝手機蒐集（持股新聞與舊資料） */
+    val origin: String = "local",
 )
 
 /** 新聞重點：同一事件只算一次，並保存涵蓋的新聞 id 以核對是否漏讀。 */
@@ -374,12 +382,7 @@ class NewsDataset(context: Context) {
         }
     }
 
-    private fun articleCovers(d: ThemeDigest, items: List<NewsItem>): Boolean {
-        // 本機整理的重點只列最重要的幾則：沒有 AI 時內容沒變就算完整；有 AI 時要等 AI 重新整理
-        if (d.v < 2) return !GroqAi.enabled && d.contentHash == groupContentHash(items)
-        val ids = d.points.flatMap { it.sourceIds }
-        return d.contentHash == groupContentHash(items) && ids.toSet() == items.map { it.id }.toSet() && ids.size == items.size
-    }
+    private fun articleCovers(d: ThemeDigest, items: List<NewsItem>): Boolean = covers(d, items)
 
     private fun progressOf(s: NewsStore): GridProgress {
         val since = recentSince(3)
@@ -481,15 +484,28 @@ class NewsDataset(context: Context) {
             return java.time.LocalDate.now(zone).minusDays((days - 1).coerceAtLeast(0).toLong()).atStartOfDay(zone).toEpochSecond()
         }
         const val KEEP_DAYS = 14
+
+        /** 重點是否涵蓋區塊的全部新聞：本機整理的（v=1）內容沒變就算；伺服器的（v=2）要逐則對上。 */
+        fun covers(d: ThemeDigest, items: List<NewsItem>): Boolean {
+            if (d.v < 2) return d.contentHash == newsGroupHash(items)
+            val ids = d.points.flatMap { it.sourceIds }
+            return d.contentHash == newsGroupHash(items) && ids.toSet() == items.map { it.id }.toSet() && ids.size == items.size
+        }
+
+        /** 這個區塊的重點需不需要（重新）整理。 */
+        fun needsDigest(old: ThemeDigest?, list: List<NewsItem>): Boolean = old == null || !covers(old, list)
         const val MAX_ITEMS = 12000
         /** 每天最多保留的新聞則數（依相關度排序） */
         const val DAILY_CAP = 150
     }
 
-    /** 以寬泛市場詞與個人持股／觀察標的蒐集新聞，不使用固定產業題材清單。 */
-    suspend fun collect(extraQueries: List<String>): Int {
-        val queries = (listOf("台灣 股市", "台灣 財經", "全球 市場 經濟") + extraQueries)
+    /**
+     * 在手機上查持股／觀察標的的新聞；[general] 為 true 時也查寬泛市場詞（共用伺服器連不上時的備援）。
+     */
+    suspend fun collect(extraQueries: List<String>, general: Boolean = true): Int {
+        val queries = ((if (general) listOf("台灣 股市", "台灣 財經", "全球 市場 經濟") else emptyList()) + extraQueries)
             .map(String::trim).filter(String::isNotBlank).distinct()
+        if (queries.isEmpty()) return 0
         val heads = InvestData.headlines(queries, perQuery = 100, max = 1200)
         InvestData.lastHeadlineError?.let {
             throw IllegalStateException(it)
@@ -597,171 +613,6 @@ class NewsDataset(context: Context) {
         return added
     }
 
-    /**
-     * 請 AI 標註還沒標過的新聞。每批送出後核對回覆：沒有回覆到的項目
-     * 會留在待標註清單，下一批優先重送；報告完整性檢查會阻止未完成的資料被當成完整結果。回傳標註則數。
-     */
-    suspend fun tag(stop: () -> Boolean = { false }, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int {
-        var done = 0
-        // 股票名稱清單：標題裡寫了公司名稱（或金控簡稱）也連到代號
-        runCatching { com.enwei.moneymanager.net.TwData.stockList(com.enwei.moneymanager.MoneyApp.instance) }
-        // 已標註的新聞補上標題裡提到、但 AI 沒標到的代號（只改有變動的）
-        if (com.enwei.moneymanager.net.TwData.cached().isNotEmpty()) update { st ->
-            var changed = false
-            val items = st.items.map { n ->
-                if (!n.tagged) return@map n
-                val add = com.enwei.moneymanager.net.TwData.codesIn(n.title, 4).filter { it !in n.symbols }
-                if (add.isEmpty()) n else { changed = true; n.copy(symbols = n.symbols + add) }
-            }
-            if (changed) st.copy(items = items) else st
-        }
-        // 依模型把每批限制在可完整送出的字符數；未回覆的新聞維持待辦，稍後重試。
-        val big = GroqAi.bigContext(GroqAi.AiTask.NEWS_TAG)
-        val maxChars = if (big) 18_000 else 2_500
-        val maxBatches = if (big) 40 else 15
-        val pendingCount = load().items.count { !it.tagged || it.local }
-        val total = pendingCount.coerceAtMost(maxBatches)
-        for (i in 0 until maxBatches) {
-            // 每一批之前檢查時間預算與網路：停下時已完成的批次都已寫入，下一輪接續
-            if (stop()) return done
-            // thread：可讀大量資料時每次 20 則（標題＋內文頭尾各 200 字），否則依字數限制
-            // 本機標註過的也交給 AI 重新標（還沒標過的先）
-            val todo = load().items.filter { !it.tagged || it.local }.sortedWith(compareBy<NewsItem> { it.local }.thenByDescending { it.tries })
-            val batch = if (big) takeNewsBatch(todo.take(20), 12_000) else takeNewsBatch(todo, maxChars)
-            if (batch.isEmpty()) break
-            onProgress(i, maxOf(total, i + 1))
-            val ids = batch.map { it.id }.toHashSet()
-            // 已有的題材名稱給 AI 參考：意思相同就沿用，避免同一件事分成很多個題材
-            val st0 = load()
-            val known = (st0.themeCanon + st0.items.asSequence().filter { it.tagged && it.theme.isNotBlank() }.groupingBy { it.theme }.eachCount()
-                .entries.sortedByDescending { it.value }.take(80).map { it.key }).distinct().take(80)
-            var tags = GroqAi.tagNews(batch, known)
-            if (big && tags?.keys?.containsAll(ids) != true) {
-                val retried = LinkedHashMap<String, GroqAi.NewsTag>()
-                val parts = chunkNews(batch, 2_500)
-                for (part in parts) {
-                    // 部分成功也保留，沒標到的下一輪再標
-                    GroqAi.tagNews(part, known)?.let { retried.putAll(it) }
-                }
-                if (retried.size > (tags?.size ?: 0)) tags = retried
-            }
-            val completeTags = tags
-            if (completeTags == null) {
-                update { st -> st.copy(items = st.items.map { if (it.id in ids) it.copy(tries = it.tries + 1) else it }) }
-                return done
-            }
-            update { st ->
-                st.copy(items = st.items.map { n ->
-                    completeTags[n.id]?.let { t -> n.copy(tagged = true, local = false, symbols = (t.symbols + com.enwei.moneymanager.net.TwData.codesIn(n.title, 4)).distinct(), theme = NewsFilter.themeName(t.theme), sentiment = t.sentiment, importance = t.importance, note = t.note) }
-                        ?: if (n.id in ids) n.copy(tries = n.tries + 1) else n
-                })
-            }
-            done += completeTags.size
-            // 這批只標到一部分也繼續下一批（沒標到的保留待辦）；一則都沒標到才停
-            if (completeTags.isEmpty()) return done
-            delay(if (big) 6_000 else 15_000)
-        }
-        return done
-    }
-
-    /**
-     * 新聞重點庫：近 3 天每天、每個題材的「全部」新聞整理成不重複的重點。
-     * - 依內容長度分段送，每段核對所有來源 id 均被納入，再合併重點。
-     * - 只有 1～2 則的小組不必叫 AI，直接把標題當重點，所以每一則都會進到重點庫。
-     * - 已整理過的只在新聞增加不少時才重整；先整理則數多的。回傳整理了幾組。
-     */
-    suspend fun digest(maxCalls: Int = 40, stop: () -> Boolean = { false }, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int {
-        val st = load()
-        val zone = java.time.ZoneId.of("Asia/Taipei")
-        fun dayOf(n: NewsItem) = java.time.Instant.ofEpochSecond(n.epochSec).atZone(zone).toLocalDate().toString()
-        // 包含題材空白的舊資料，否則那些區塊永遠不會完整
-        val groups = recent(st, 3).groupBy { dayOf(it) to it.theme }
-            .filter { (k, l) ->
-                val old = st.digests["${k.first}|${k.second}"]
-                needsDigest(old, l)
-            }.entries.sortedByDescending { it.value.size }
-        val big = GroqAi.bigContext(GroqAi.AiTask.DIGEST)
-        val maxChars = if (big) 18_000 else 2_500
-        var calls = 0
-        var done = 0
-        fun store(k: Pair<String, String>, list: List<NewsItem>, points: List<DigestPoint>, s: NewsStore) =
-            s.digests + ("${k.first}|${k.second}" to ThemeDigest(k.first, k.second, list.size, points, System.currentTimeMillis(), groupContentHash(list), v = 2))
-        fun keepRecent(m: Map<String, ThemeDigest>) = m.filterValues { d ->
-            runCatching { java.time.LocalDate.parse(d.day) }.getOrNull()?.isAfter(java.time.LocalDate.now().minusDays(KEEP_DAYS.toLong())) == true
-        }
-        // 只有 1～2 則的區塊不必叫 AI（標題就是重點）：一次全部寫入，區塊馬上完整
-        val small = groups.filter { it.value.size < 3 }
-        if (small.isNotEmpty()) {
-            update { s ->
-                var m = s.digests
-                small.forEach { (k, list) ->
-                    val pts = list.sortedByDescending { it.importance }
-                        .map { DigestPoint(it.note.ifBlank { it.title }.take(80), it.symbols, it.sentiment, it.duplicateCount, listOf(it.id)) }
-                    m = store(k, list, pts, s.copy(digests = m))
-                }
-                s.copy(digests = keepRecent(m))
-            }
-            done += small.size
-        }
-        // block：同一個題材近 3 天的新聞放同一塊（較少見的題材合成一塊），一次給 AI 全局整理；
-        // 只處理含有待整理區塊的題材，結果依新聞 id 寫回各「日期|題材」區塊（畫面與報告照舊讀取）
-        val large = groups.filter { it.value.size >= 3 }
-        if (large.isEmpty()) return done
-        val needThemes = large.map { it.key.second }.toSet()
-        val byTheme = recent(st, 3).filter { it.tagged && it.theme in needThemes }.groupBy { it.theme }
-        val rare = byTheme.filterValues { it.size < 8 }
-        val blocks = ArrayList<Pair<String, List<NewsItem>>>()
-        byTheme.filterValues { it.size >= 8 }.entries.sortedByDescending { it.value.size }.forEach { (t, l) ->
-            chunkNews(l.sortedByDescending { it.epochSec }.take(400), if (big) 18_000 else 2_500).forEach { blocks += t to it }
-        }
-        if (rare.isNotEmpty()) chunkNews(rare.values.flatten().sortedBy { it.theme }, if (big) 18_000 else 2_500).forEach { blocks += "其他題材" to it }
-        val groupOf = recent(st, 3).filter { it.tagged }.groupBy { dayOf(it) to it.theme }
-        var failures = 0
-        for ((bi, b) in blocks.withIndex()) {
-            if (stop()) return done
-            if (failures >= 3) return done
-            if (calls >= maxCalls) return done
-            val (label, items) = b
-            onProgress(bi, blocks.size)
-            calls++
-            var pts = GroqAi.digestBlock(label, items, ::dayOf)
-            // 大模型都失敗或漏掉一半以上：拆成小段，讓可讀量小的模型也能接手
-            if ((pts == null || coverage(pts, items) < 0.5) && big && items.size > 8) {
-                val got = ArrayList<DigestPoint>()
-                var ok = true
-                for (part in chunkNews(items, 2_500)) {
-                    if (stop() || calls >= maxCalls) { ok = false; break }
-                    calls++
-                    val r = GroqAi.digestBlock(label, part, ::dayOf)
-                    if (r == null) { ok = false; break }
-                    got += repair(r, part)
-                    delay(3_000)
-                }
-                pts = if (ok) got else pts
-            }
-            if (pts == null) { failures++; continue }
-            failures = 0
-            val fixed = repair(pts, items)
-            // 寫回：每個「日期|題材」區塊取屬於它的新聞的重點
-            val touched = items.map { dayOf(it) to it.theme }.toSet()
-            update { s ->
-                var m = s.digests
-                touched.forEach { k ->
-                    val list = groupOf[k] ?: return@forEach
-                    val ids = list.map { it.id }.toSet()
-                    val own = fixed.mapNotNull { p -> p.sourceIds.filter { it in ids }.takeIf { it.isNotEmpty() }?.let { p.copy(sourceIds = it, count = it.size) } }
-                    val missing = list.filter { n -> own.none { n.id in it.sourceIds } }
-                        .map { DigestPoint(it.note.ifBlank { it.title }.take(80), it.symbols, it.sentiment, it.duplicateCount, listOf(it.id)) }
-                    m = store(k, list, mergePoints(own + missing), s.copy(digests = m))
-                }
-                s.copy(digests = keepRecent(m))
-            }
-            done += touched.size
-            if (bi < blocks.lastIndex) delay(if (big) 3_000 else 8_000)
-        }
-        return done
-    }
-
     // ---------- 不使用 AI 的整理（免費模式）----------
 
     /**
@@ -773,7 +624,7 @@ class NewsDataset(context: Context) {
         var n = 0
         update { st ->
             val items = st.items.map { x ->
-                if (x.tagged) return@map x
+                if (x.tagged || x.origin != "local") return@map x
                 n++
                 val score = NewsFilter.score(x)
                 x.copy(
@@ -795,14 +646,19 @@ class NewsDataset(context: Context) {
      */
     suspend fun digestLocal(): Int {
         val st = load()
+        // 伺服器整理過的區塊（v=2）補上手機新增的新聞；伺服器還沒整理到的區塊先用標題當重點
         val groups = recent(st, 3).groupBy { it.day() to it.theme }.filter { (k, l) ->
-            val old = st.digests["${k.first}|${k.second}"]
-            old == null || (old.v < 2 && old.contentHash != groupContentHash(l))
+            needsDigest(st.digests["${k.first}|${k.second}"], l)
         }
         if (groups.isEmpty()) return 0
         update { s ->
             var m = s.digests
             groups.forEach { (k, list) ->
+                val server = m["${k.first}|${k.second}"]?.takeIf { it.v >= 2 }
+                if (server != null) {
+                    m = m + ("${k.first}|${k.second}" to FeedImport.coverDigest(k.first, k.second, server.points, server.updatedAt, list))
+                    return@forEach
+                }
                 val seen = ArrayList<Set<String>>()
                 val pts = list.sortedWith(compareByDescending<NewsItem> { it.importance }.thenByDescending { it.duplicateCount }.thenByDescending { it.epochSec })
                     .filter { x -> val g = NewsFilter.grams(x.title); if (seen.any { NewsFilter.similar(it, g) }) false else { seen += g; true } }
@@ -832,89 +688,8 @@ class NewsDataset(context: Context) {
         return true
     }
 
-    /**
-     * grid：把所有題材的重點彙整成市場大局（一次呼叫）。重點有更新、或上次整理超過 3 小時才重做。
-     */
-    suspend fun overview(force: Boolean = false): Boolean {
-        val st = load()
-        val newest = st.digests.values.maxOfOrNull { it.updatedAt } ?: return false
-        if (!force && st.overview.isNotEmpty() && st.overviewAt >= newest && System.currentTimeMillis() - st.overviewAt < 3 * 3600_000L) return false
-        val cutoff = java.time.LocalDate.now().minusDays(2).toString()
-        val text = buildString {
-            st.digests.values.filter { it.day >= cutoff }.groupBy { it.theme }
-                .entries.sortedByDescending { e -> e.value.sumOf { it.count } }.take(40).forEach { (theme, days) ->
-                    appendLine("【$theme】${days.sumOf { it.count }} 則")
-                    days.sortedByDescending { it.day }.forEach { d ->
-                        d.points.sortedByDescending { it.count }.take(6).forEach { p ->
-                            appendLine("- ${d.day.takeLast(5)} ${p.text}" + (if (p.symbols.isNotEmpty()) "｜${p.symbols.joinToString(",")}" else "") + "｜${p.sentiment}｜${p.count}則")
-                        }
-                    }
-                }
-        }.take(60_000)
-        val o = GroqAi.gridOverview(text) ?: return false
-        update { it.copy(overview = o, overviewAt = System.currentTimeMillis()) }
-        return true
-    }
-
-    /**
-     * 合併題材：近 7 天的題材超過 40 個時，請 AI 把同義、說法不同的題材對應到標準題材，
-     * 改寫新聞的題材並刪掉被合併掉的舊重點（下一步重新整理）。回傳合併掉的題材數。
-     */
-    suspend fun consolidateThemes(stop: () -> Boolean = { false }): Int {
-        // 先在本機統一寫法（「AI 伺服器」「AI伺服器」「ai伺服器」是同一個題材），不用 AI
-        update { s ->
-            if (s.items.none { it.theme != NewsFilter.themeName(it.theme) } && s.themeCanon.none { it != NewsFilter.themeName(it) }) return@update s
-            val items = s.items.map { n -> NewsFilter.themeName(n.theme).let { t -> if (t != n.theme) n.copy(theme = t) else n } }
-            val alive = items.filter { it.tagged }.map { "${it.day()}|${it.theme}" }.toSet()
-            s.copy(items = items, digests = s.digests.filterKeys { it in alive }, themeCanon = s.themeCanon.map { NewsFilter.themeName(it) }.distinct())
-        }
-        val st = load()
-        val since = recentSince(7)
-        val counts = st.items.filter { it.tagged && it.epochSec >= since && it.theme.isNotBlank() }.groupingBy { it.theme }.eachCount()
-        if (stop()) return 0
-        val canonical = st.themeCanon
-        val todo = counts.entries.filter { it.key !in canonical }.sortedByDescending { it.value }.map { it.key to it.value }
-        // 還沒有標準題材時：題材超過 20 個才合併；之後每次有新的題材名稱都對應到標準題材
-        if (todo.isEmpty() || canonical.isEmpty() && counts.size <= 20) return 0
-        val map = (GroqAi.mergeThemes(todo, canonical) ?: return 0).mapValues { NewsFilter.themeName(it.value) }
-        val changed = map.filter { (k, v) -> k != v }
-        update { s ->
-            val items = s.items.map { n -> map[n.theme]?.let { t -> if (t != n.theme) n.copy(theme = t) else n } ?: n }
-            val alive = items.filter { it.tagged }.map { "${it.day()}|${it.theme}" }.toSet()
-            s.copy(
-                items = items,
-                // 舊題材的重點已不對應任何新聞：刪掉，合併後的題材會重新整理
-                digests = s.digests.filterKeys { it in alive },
-                themeCanon = (s.themeCanon + map.values).distinct().take(80),
-            )
-        }
-        return changed.size
-    }
-
-    /** 分段整理出的重點合併：只有整理文字相同時才合併，避免同代號的不同事件被混成一點。 */
-    private fun mergePoints(points: List<DigestPoint>): List<DigestPoint> {
-        val out = ArrayList<DigestPoint>()
-        fun norm(t: String) = t.lowercase().replace(Regex("[\\s，,。、：:「」]"), "")
-        for (p in points.sortedByDescending { it.count }) {
-            val j = out.indexOfFirst { o -> norm(o.text) == norm(p.text) }
-            if (j >= 0) out[j] = out[j].copy(
-                count = out[j].count + p.count,
-                sourceIds = (out[j].sourceIds + p.sourceIds).distinct(),
-            ) else out += p
-        }
-        return out.sortedByDescending { it.count }
-    }
-
     /** 整理進度：近 3 天已標註、待標註、已進重點庫的則數。 */
     data class Coverage(val recent: Int, val pending: Int, val digested: Int)
-
-    /**
-     * 這個區塊需不需要（重新）整理重點：沒整理過就要；整理過的，新增的新聞夠多（至少 3 則或 30%）
-     * 且距上次整理超過 6 小時才重整，避免每多一則就整塊重做、很快用完 AI 每日額度。
-     */
-    fun needsDigest(old: ThemeDigest?, list: List<NewsItem>): Boolean =
-        // 本機整理的重點（v=1）：有 AI 時才需要重做；沒有 AI 時就算完成
-        old == null || (old.v < 2 && GroqAi.enabled) || (System.currentTimeMillis() - old.updatedAt > 6 * 3600_000L && list.size >= old.count + maxOf(3, old.count * 3 / 10))
 
     fun coverage(st: NewsStore): Coverage {
         val since = recentSince(3)
@@ -924,11 +699,10 @@ class NewsDataset(context: Context) {
             val day = java.time.Instant.ofEpochSecond(it.epochSec).atZone(zone).toLocalDate().toString()
             "$day|${it.theme}"
         }
-        // 整理過、且不需要重整（見 needsDigest）的區塊都算完成；不再要求每一則都逐字對上，否則每多一則就整塊重做，很耗 AI 額度
         val digested = groups.entries.sumOf { (key, items) -> if (needsDigest(st.digests[key], items)) 0 else items.size }
         return Coverage(
             recent = current.size,
-            pending = current.count { !it.tagged || (it.local && GroqAi.enabled) },
+            pending = current.count { !it.tagged },
             digested = digested,
         )
     }
@@ -966,65 +740,6 @@ class NewsDataset(context: Context) {
     fun about(st: NewsStore, symbol: String, limit: Int = 20): List<NewsItem> =
         st.items.filter { symbol in it.symbols }.sortedByDescending { it.epochSec }.take(limit)
 
-    private fun takeNewsBatch(items: List<NewsItem>, maxChars: Int): List<NewsItem> {
-        val batch = ArrayList<NewsItem>()
-        var chars = 0
-        for (item in items) {
-            val size = item.title.length + item.content.length + 40
-            if (batch.isNotEmpty() && chars + size > maxChars) break
-            batch += item
-            chars += size
-        }
-        return batch
-    }
-
-    private fun chunkNews(items: List<NewsItem>, maxChars: Int): List<List<NewsItem>> {
-        val chunks = ArrayList<List<NewsItem>>()
-        var chunk = ArrayList<NewsItem>()
-        var chars = 0
-        for (item in items) {
-            val size = item.title.length + item.content.length + 40
-            if (chunk.isNotEmpty() && chars + size > maxChars) {
-                chunks += chunk
-                chunk = ArrayList()
-                chars = 0
-            }
-            chunk += item
-            chars += size
-        }
-        if (chunk.isNotEmpty()) chunks += chunk
-        return chunks
-    }
-
-    /** AI 歸類到的新聞比例（重複歸類只算一次） */
-    private fun coverage(points: List<DigestPoint>, items: List<NewsItem>): Double {
-        val ids = items.map { it.id }.toSet()
-        return points.flatMap { it.sourceIds }.toSet().count { it in ids }.toDouble() / ids.size.coerceAtLeast(1)
-    }
-
-    /**
-     * 修正 AI 的歸類：同一則被放進多個重點時只留第一個、拿掉不在這批的編號與空的重點，
-     * 漏掉的新聞用它的摘要或標題自成一點，確保每一則都在重點裡、整理一定有進展。
-     */
-    private fun repair(points: List<DigestPoint>, items: List<NewsItem>): List<DigestPoint> {
-        val ids = items.map { it.id }.toSet()
-        val seen = HashSet<String>()
-        val fixed = points.mapNotNull { p ->
-            val src = p.sourceIds.filter { it in ids && seen.add(it) }
-            if (src.isEmpty()) null else p.copy(sourceIds = src, count = src.size)
-        }
-        val missing = items.filter { it.id !in seen }
-            .map { DigestPoint(it.note.ifBlank { it.title }.take(80), it.symbols, it.sentiment, it.duplicateCount, listOf(it.id)) }
-        return fixed + missing
-    }
-
-    private fun covers(points: List<DigestPoint>?, items: List<NewsItem>): Boolean {
-        if (points == null) return false
-        val covered = points.flatMap { it.sourceIds }
-        val expected = items.map { it.id }.toSet()
-        return covered.toSet() == expected && covered.size == expected.size
-    }
-
     private fun normalizedContent(title: String, content: String): String =
         (content.ifBlank { title }).lowercase().replace(Regex("\\s+"), " ").trim()
 
@@ -1038,10 +753,14 @@ class NewsDataset(context: Context) {
 
     private fun idOf(title: String, content: String): String = contentFingerprint(title, content).take(16)
 
-    private fun groupContentHash(items: List<NewsItem>): String =
-        contentFingerprint("", items.sortedBy { it.id }.joinToString("\n") {
-            "${it.id}:${it.title}:${it.contentLevel}:${it.content}:${it.duplicateCount}"
-        })
+    private fun groupContentHash(items: List<NewsItem>): String = newsGroupHash(items)
+}
+
+/** 一組新聞的內容雜湊（判斷區塊內容有沒有變）。 */
+internal fun newsGroupHash(items: List<NewsItem>): String {
+    val text = items.sortedBy { it.id }.joinToString("\n") { "${it.id}:${it.title}:${it.contentLevel}:${it.content}:${it.duplicateCount}" }
+    val normalized = text.lowercase().replace(Regex("\\s+"), " ").trim()
+    return java.security.MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }
 
 
@@ -1183,5 +902,25 @@ object NewsFilter {
         if (a.size < 6 || b.size < 6) return false
         val inter = a.count { it in b }
         return inter.toDouble() / (a.size + b.size - inter) >= 0.55
+    }
+}
+
+/**
+ * 匯入共用伺服器的新聞、題材重點與市場報告。伺服器的市場報告寫入市場大局；
+ * 不覆蓋個人化的每日報告（[NewsStore.report]）。沒有任何伺服器資料時不做事。
+ */
+suspend fun NewsDataset.importFeed(r: com.enwei.moneymanager.net.FeedClient.SyncResult) {
+    val news = r.news ?: return
+    val nowSec = System.currentTimeMillis() / 1000
+    update { st ->
+        val items = FeedImport.mergeItems(st.items, news.items.map(FeedImport::toNewsItem), nowSec)
+        val keep = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Taipei")).minusDays(NewsDataset.KEEP_DAYS.toLong()).toString()
+        val digests = FeedImport.mergeDigests(st.digests, r.digests.flatMap { it.digests }, items).filterValues { it.day > keep }
+        val report = r.report?.report
+        st.copy(
+            items = items, digests = digests, lastCollect = System.currentTimeMillis(),
+            overview = report?.let(FeedImport::overviewOf)?.takeIf { it.isNotEmpty() } ?: st.overview,
+            overviewAt = if (report != null) report.createdAt else st.overviewAt,
+        )
     }
 }
