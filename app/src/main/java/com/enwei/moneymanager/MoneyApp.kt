@@ -78,6 +78,9 @@ class MoneyApp : Application() {
         // 通知格式庫與商家字典：先讀快取，排定期下載，開 App 時也更新一次
         com.enwei.moneymanager.data.ServerRules.load(this)
         com.enwei.moneymanager.work.RulesWorker.schedule(this)
+        // 商店地圖：每週在 Wi-Fi 下檢查；查詢時才讀進記憶體
+        com.enwei.moneymanager.net.StoreMapClient.init(this)
+        com.enwei.moneymanager.work.PlacesWorker.schedule(this)
         appScope.launch { runCatching { com.enwei.moneymanager.net.FeedClient.syncRules(this@MoneyApp, repo.settings.value.aiWifiOnly) } }
         // 每日報告與推薦檢討：依使用者設定的時間排程，設定一改就重排
         appScope.launch {
@@ -134,5 +137,10 @@ class MoneyApp : Application() {
             private set
         val repo get() = instance.repo
         val news get() = instance.news
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) com.enwei.moneymanager.net.StoreMapClient.release()
     }
 }

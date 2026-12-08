@@ -9,4 +9,5 @@
     <exclude domain="sharedpref" path="lock_state.xml" />
         <exclude domain="sharedpref" path="backup_key.xml" />
     <exclude domain="file" path="pre_restore.lgbak" />
+    <exclude domain="file" path="places/" />
 </full-backup-content>

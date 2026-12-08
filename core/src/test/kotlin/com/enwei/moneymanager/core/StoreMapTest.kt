@@ -58,3 +58,16 @@ class StoreMapTest {
         assertEquals(listOf("隔壁格"), map.nearest(qLat, lon0, radiusM = 60).map { it.name })
     }
 }
+
+class StoreMapFileTest {
+    private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    @org.junit.Test fun partialDownloadKeepsOldMap() {
+        val bytes = "25033000\t121565400\tconvenience\t全家\t\n".toByteArray()
+        val index = com.enwei.moneymanager.core.places.StoreMapIndex(schema = 1, sha256 = sha(bytes), bytes = bytes.size.toLong(), count = 1)
+        org.junit.Assert.assertTrue(com.enwei.moneymanager.core.places.StoreMapFile.accept(index, bytes))
+        org.junit.Assert.assertFalse(com.enwei.moneymanager.core.places.StoreMapFile.accept(index, bytes.copyOf(bytes.size - 3)))
+        org.junit.Assert.assertFalse(com.enwei.moneymanager.core.places.StoreMapFile.accept(index.copy(sha256 = sha("x".toByteArray())), bytes))
+        org.junit.Assert.assertFalse(com.enwei.moneymanager.core.places.StoreMapFile.accept(index.copy(schema = 2), bytes))
+    }
+}

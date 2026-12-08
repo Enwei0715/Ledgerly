@@ -151,7 +151,7 @@ object FeedClient {
         if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw IOException("無法寫入新聞快取") }
     }
 
-    private fun unmetered(ctx: Context): Boolean {
+    internal fun unmetered(ctx: Context): Boolean {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
