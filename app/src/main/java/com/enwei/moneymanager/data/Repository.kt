@@ -1981,7 +1981,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             if (!core) sources += "SRC:${t.source.name}"
             val local = t.date.toLocalDateTime()
             val last4 = t.externalKey?.takeIf { it.startsWith("N:") }?.substringBefore('#')?.substringAfterLast(':')?.takeIf { it.length == 4 && it.all(Char::isDigit) }
-            DupRule.Seen(t.id, sources, t.type == TxnType.INCOME, t.amount, local.toLocalDate(), DupRule.seenAt(sources, local, hasNotificationTime = t.externalKey?.startsWith("N:") == true), last4)
+            DupRule.Seen(t.id, sources, t.type == TxnType.INCOME, t.amount, local.toLocalDate(), DupRule.seenAt(sources, local, hasNotificationTime = t.externalKey?.startsWith("N:") == true), last4,
+                merchant = t.merchant, accountId = t.accountId)
         }
     }
 

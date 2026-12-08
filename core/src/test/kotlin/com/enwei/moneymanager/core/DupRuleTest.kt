@@ -180,4 +180,15 @@ class DupRuleTest {
         val seen = listOf(seen(1, setOf("com.bank"), t(12, 5)), seen(2, setOf("com.bank"), t(12, 5)))
         assertEquals(emptyList<Pair<Long, Long>>(), DupRule.candidates(seen, emptySet()))
     }
+
+    @Test fun differentStoresOnDifferentAccountsAreNotListed() {
+        val a = seen(1, setOf("com.cathay"), t(12, 0)).copy(merchant = "7-ELEVEN 台科一門市", accountId = 1)
+        val b = seen(2, setOf("com.sinopac"), t(19, 38)).copy(merchant = "萊爾富便利商店 永和福和花園店", accountId = 2)
+        assertEquals(emptyList<Pair<Long, Long>>(), DupRule.candidates(listOf(a, b), emptySet()))
+        // same store named by both, or one side without a store name: still listed
+        assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(a, b.copy(merchant = "7-ELEVEN")), emptySet()))
+        assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(a, b.copy(merchant = null)), emptySet()))
+        // same account (e.g. the bank and its e-mail): still listed
+        assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(a, b.copy(accountId = 1)), emptySet()))
+    }
 }

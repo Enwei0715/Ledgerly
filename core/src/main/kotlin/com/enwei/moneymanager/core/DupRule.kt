@@ -12,7 +12,8 @@ object DupRule {
 
     /** A recorded transaction and every source that has reported it. */
     data class Seen(val txnId: Long, val sources: Set<String>, val income: Boolean, val amountMinor: Long,
-                    val day: LocalDate, val at: LocalDateTime?, val last4: String?)
+                    val day: LocalDate, val at: LocalDateTime?, val last4: String?,
+                    val merchant: String? = null, val accountId: Long? = null)
 
     /** A new report from one source. */
     data class Incoming(val source: String, val income: Boolean, val amountMinor: Long,
@@ -96,7 +97,16 @@ object DupRule {
         if (aManual || bManual) return (aManual && b.sources.any { it != MANUAL }) || (bManual && a.sources.any { it != MANUAL })
         // different sources, same day and amount: listed even when the stated times are more than 2 minutes apart
         // (only auto-merged within 2 minutes) — the user confirms, nothing is double-booked silently
-        return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4)
+        return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4) && !differentPlace(a, b)
+    }
+
+    /** Both name a store, the names do not overlap, and they were booked to different accounts: two purchases. */
+    private fun differentPlace(a: Seen, b: Seen): Boolean {
+        if (a.accountId == null || b.accountId == null || a.accountId == b.accountId) return false
+        fun key(m: String?) = m?.takeIf { !CategoryGuesser.isGenericMerchant(it) }?.let(CategorySuggester::canonical)?.takeIf { it.isNotEmpty() }
+        val x = key(a.merchant) ?: return false
+        val y = key(b.merchant) ?: return false
+        return !x.contains(y) && !y.contains(x)
     }
 
     /** Possible-duplicate pairs (lower id first) in history, excluding dismissed keys "a-b". */
