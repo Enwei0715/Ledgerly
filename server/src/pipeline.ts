@@ -166,8 +166,9 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
 }
 
 async function doPublish(store: Store, bucket: Bucket, now: number): Promise<Step> {
-  await store.set("dirty", "0");
+  // 寫入成功才清除（失敗時下次重試）
   await publish(store, bucket, now);
+  await store.set("dirty", "0");
   await store.set("publish.at", String(now));
   return "publish";
 }

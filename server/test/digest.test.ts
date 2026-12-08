@@ -67,3 +67,10 @@ it("報告展望只接受三種值", async () => {
   const deps = fakeDeps({ responses: [resJson({ summary: "s", outlook: "大漲", themes: [], key: [], overview: [] })] });
   expect((await buildReport(env, deps, "d", [], []))!.outlook).toBe("盤整");
 });
+
+it("題材含「|」時日期與題材仍正確", async () => {
+  const deps = fakeDeps({ exhausted: true });
+  const d = await digestBlock(env, deps, "2026-12-07|A|B", [item({ id: "x", tagged: true, theme: "A|B" })], undefined);
+  expect(d.day).toBe("2026-12-07");
+  expect(d.theme).toBe("A|B");
+});

@@ -10,6 +10,7 @@ function seeded(n2 = 3, n1 = 1): MemoryStore {
   const s = new MemoryStore();
   for (let k = 0; k < n2; k++) s.items.set("n" + k, item({ id: "n" + k, epochSec: NOW_SEC - k * 60, importance: (k % 5) + 1, tagged: true }));
   for (let k = 0; k < n1; k++) s.items.set("o" + k, item({ id: "o" + k, tier: 1, epochSec: NOW_SEC - k * 60, tagged: true }));
+  s.items.set("n0", { ...s.items.get("n0")!, theme: "半導體" });
   s.items.set("old", item({ id: "old", epochSec: NOW_SEC - 3 * 86400 }));
   s.digestMap.set("2026-12-07|半導體", { key: "2026-12-07|半導體", day: "2026-12-07", theme: "半導體", count: 1, contentHash: contentHash(["n0"]), updatedAt: NOW,
     points: [{ text: "重點", symbols: [], sentiment: 0, count: 1, sourceIds: ["n0"] }] });
@@ -71,4 +72,15 @@ it("發布的新聞都已標註（未標註的先用關鍵字標註）", () => {
   expect(out[0].tagged).toBe(true);
   expect(out[0].local).toBe(true);
   expect(out[0].theme).not.toBe("");
+});
+
+it("不發布已經沒有新聞的題材重點", async () => {
+  const s = seeded();
+  s.items.set("n0", { ...s.items.get("n0")!, theme: "半導體" });
+  s.digestMap.set("2026-12-07|已改題材", { key: "2026-12-07|已改題材", day: "2026-12-07", theme: "已改題材", count: 1, contentHash: "x", updatedAt: NOW,
+    points: [{ text: "舊", symbols: [], sentiment: 0, count: 1, sourceIds: ["gone"] }] });
+  const b = new MemoryBucket();
+  await publish(s, b, NOW);
+  const d = await read(b, "news/digest/2026-12-07.json");
+  expect(d.digests.map((x: any) => x.theme)).toEqual(["半導體"]);
 });

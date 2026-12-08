@@ -65,10 +65,13 @@ export async function publish(store: Store, bucket: Bucket, now: number): Promis
     written.push(path);
   };
 
-  await write("news/latest.json", { items: latestItems(await store.recent(nowSec - 48 * 3600)) });
+  const recent = await store.recent(nowSec - 3 * 86400);
+  await write("news/latest.json", { items: latestItems(recent.filter(i => i.epochSec >= nowSec - 48 * 3600)) });
 
   const days = [0, 1, 2].map(k => taipeiDay(nowSec - k * 86400));
-  const digests = [...(await store.digests()).values()];
+  // 只發布還有新聞的題材重點（新聞改了題材後，舊題材的重點不再發布）
+  const live = new Set(recent.filter(i => i.tagged).map(i => `${taipeiDay(i.epochSec)}|${i.theme}`));
+  const digests = [...(await store.digests()).values()].filter(d => live.has(d.key));
   for (const day of days) {
     const list = digests.filter(d => d.day === day).sort((a, b) => b.count - a.count);
     if (list.length) await write(`news/digest/${day}.json`, { day, digests: list });

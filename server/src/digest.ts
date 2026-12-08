@@ -49,7 +49,9 @@ const titlePoint = (n: NewsItem): DigestPoint =>
  * 沒被合併的舊重點原樣保留；AI 漏掉或失敗時，新聞標題直接成為重點（不遺漏）。
  */
 export async function digestBlock(env: Env, deps: AiDeps, key: string, items: NewsItem[], old: Digest | undefined): Promise<Digest> {
-  const [day, theme = ""] = key.split("|");
+  // 日期不含「|」：只切第一個，題材本身含「|」也不會被截斷
+  const cut = key.indexOf("|");
+  const day = cut < 0 ? key : key.slice(0, cut), theme = cut < 0 ? "" : key.slice(cut + 1);
   const oldPoints = old?.points ?? [];
   const seen = new Set(oldPoints.flatMap(p => p.sourceIds));
   const fresh = items.filter(i => !seen.has(i.id));

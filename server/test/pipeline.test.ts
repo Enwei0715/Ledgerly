@@ -193,3 +193,12 @@ it("沒事可做時不讀取整批新聞", async () => {
   }
   expect(idles).toBeGreaterThan(0);
 });
+
+it("發布失敗時下次重試", async () => {
+  const store = new MemoryStore();
+  store.kv.set("collect.doneAt", String(MON_0800)); store.kv.set("official.at", String(MON_0800)); store.kv.set("prune.day", "2026-12-07");
+  store.kv.set("dirty", "1"); store.kv.set("digest.dirty", "0");
+  const broken = { get: async () => null, put: async () => { throw new Error("R2 down"); } } as unknown as MemoryBucket;
+  await expect(tick(env, MON_0800, store, { ...world(MON_0800), bucket: broken })).rejects.toThrow();
+  expect(store.kv.get("dirty")).toBe("1");
+});
