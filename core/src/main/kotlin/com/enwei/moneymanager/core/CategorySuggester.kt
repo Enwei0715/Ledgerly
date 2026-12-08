@@ -7,8 +7,9 @@ import java.time.LocalDateTime
  * 自動分類：依序參考
  * 1. 使用者確認過的商家規則（最後一次選的分類）
  * 2. 過去的記帳紀錄（同一商家最常用的分類，含從 Money Manager 匯入的資料）
- * 3. 內建關鍵字（對應到使用者自己的分類名稱，例如「餐飲／食物／Food」都算吃的）
- * 4. 沒有商家名稱時：同一帳戶、同金額的固定支出（訂閱、月費）
+ * 3. 商家字典（伺服器發佈，沒有時略過）
+ * 4. 內建關鍵字（對應到使用者自己的分類名稱，例如「餐飲／食物／Food」都算吃的）
+ * 5. 沒有商家名稱時：同一帳戶、同金額的固定支出（訂閱、月費）
  * 選到餐點類（早餐／午餐／晚餐／宵夜）的子分類時，依交易時間換成對應的那一餐。
  */
 object CategorySuggester {
@@ -27,6 +28,7 @@ object CategorySuggester {
         history: List<Past> = emptyList(),
         amountMinor: Long = 0,
         accountId: Long? = null,
+        dict: List<MerchantEntry> = emptyList(),
     ): Suggestion? {
         val byId = cats.associateBy { it.id }
         val m = merchant?.takeIf { it.isNotBlank() && !CategoryGuesser.isGenericMerchant(it) }
@@ -52,15 +54,21 @@ object CategorySuggester {
             votes.maxByOrNull { it.value }?.let { (id, _) ->
                 byId[id]?.let { return Suggestion(meal(it, at, cats).id, "依過去「$m」的記帳紀錄") }
             }
-            // 3. 內建關鍵字（英文字要是完整的字：Sketch 不算 etc；中文單字有排除詞：飯店不算飯、鍋爐不算鍋）
+            // 3. 商家字典（伺服器發佈：關鍵字 → 分類類型）
+            MerchantDict.lookup(dict, m)?.let { e ->
+                val targets = CategoryTypes.targets[e.type]
+                val c = targets?.let { findCat(it, cats) }
+                if (c != null) return Suggestion(if (e.type in CategoryTypes.meal) meal(c, at, cats).id else c.id, "依商家字典")
+            }
+            // 4. 內建關鍵字（英文字要是完整的字：Sketch 不算 etc；中文單字有排除詞：飯店不算飯、鍋爐不算鍋）
             val raw = Normalizer.normalize(m, Normalizer.Form.NFKC).lowercase()
             for (g in groups) {
                 if (g.keywords.none { keywordHit(it, key, raw) }) continue
-                val c = findCat(g.targets, cats) ?: continue
-                return Suggestion(if (g.meal) meal(c, at, cats).id else c.id, "依商家名稱推測")
+                val c = findCat(CategoryTypes.targets.getValue(g.type), cats) ?: continue
+                return Suggestion(if (g.type in CategoryTypes.meal) meal(c, at, cats).id else c.id, "依商家名稱推測")
             }
         }
-        // 4. 沒有商家：同帳戶、同金額的固定支出
+        // 5. 沒有商家：同帳戶、同金額的固定支出
         if (amountMinor > 0) {
             val same = history.filter {
                 it.amountMinor == amountMinor && it.accountId == accountId && it.categoryId in byId &&
@@ -79,7 +87,7 @@ object CategorySuggester {
     /** 含這些字時，單字關鍵字（飯、麵、鍋、餃…）不算吃的 */
     private val notFood = listOf("飯店", "酒店", "旅店", "旅館", "民宿", "鍋爐", "飯盒工廠", "電鍋")
 
-    private fun keywordHit(kw: String, key: String, raw: String): Boolean {
+    internal fun keywordHit(kw: String, key: String, raw: String): Boolean {
         val k = canonical(kw).takeIf { it.isNotEmpty() } ?: return false
         if (kw.all { it.code < 128 } && kw.any { it.isLetter() }) {
             // 英文：前後不能接英文字母
@@ -123,48 +131,40 @@ object CategorySuggester {
 
     // ---------- 分類名稱對應 ----------
 
-    private class Group(val keywords: List<String>, val targets: List<String>, val meal: Boolean = false)
-
-    private val food = listOf("餐飲", "食物", "飲食", "美食", "餐費", "伙食", "food", "飲食費")
+    private class Group(val keywords: List<String>, val type: String)
 
     private val groups = listOf(
-        Group(listOf("netflix", "spotify", "youtube", "disney", "kkbox", "apple.com", "icloud", "google", "chatgpt", "openai", "anthropic", "claude", "notion", "adobe", "firstory", "soundon", "patreon", "pressplay"),
-            listOf("訂閱", "數位", "會員", "娛樂", "entertainment")),
-        Group(listOf("咖啡", "星巴克", "路易莎", "cama", "85度c", "50嵐", "可不可", "清心", "迷客夏", "茶湯會", "五十嵐", "麻古", "鶴茶樓", "得正", "coco都可", "飲料", "手搖"),
-            listOf("飲料", "咖啡", "手搖", "drinks", "drink", "coffee") + food),
-        Group(listOf("飯店", "酒店", "旅館", "旅店", "民宿", "hotel", "hostel", "motel", "inn", "airbnb"), listOf("住宿", "旅館", "travel", "旅遊")),
-        Group(listOf("麵包", "烘焙", "甜點", "蛋糕", "點心"), listOf("點心", "甜點", "零食", "下午茶", "snack") + food),
-        Group(listOf("711", "全家", "萊爾富", "ok超商", "okmart"), listOf("便利商店", "超商") + food, meal = true),
-        Group(listOf("ubereats", "foodpanda", "麥當勞", "肯德基", "摩斯", "漢堡王", "必勝客", "達美樂", "拿坡里", "八方雲集", "四海遊龍", "鬍鬚張", "爭鮮", "壽司郎", "藏壽司", "王品", "瓦城", "鼎泰豐",
-            "餐廳", "餐館", "小吃", "便當", "麵", "飯", "鍋", "燒肉", "拉麵", "早餐", "早午餐", "美食", "牛排", "滷味", "鹽酥雞", "自助餐", "食堂",
-            "包子", "饅頭", "水煎包", "蛋餅", "粥", "餃", "燒臘", "鐵板燒", "臭豆腐", "麻辣", "赤肉羹", "肉圓", "蚵仔煎", "壽司", "丼"),
-            food, meal = true),
-        Group(listOf("全聯", "家樂福", "carrefour", "大潤發", "好市多", "愛買", "美廉社", "超市", "市場", "楓康", "頂好", "jasons"),
-            listOf("市場", "超市", "菜", "食材", "日用品", "生活用品", "購物")),
-        Group(listOf("屈臣氏", "watsons", "康是美", "寶雅", "日藥本舖", "松本清", "大樹藥局", "杏一"), listOf("日用品", "生活用品", "美妝", "保養", "購物")),
-        Group(listOf("捷運", "metro", "mrt"), listOf("捷運", "大眾運輸", "交通", "transport")),
-        Group(listOf("台鐵", "臺鐵", "火車", "高鐵", "thsr"), listOf("火車", "高鐵", "台鐵", "大眾運輸", "交通", "transport")),
-        Group(listOf("公車", "客運", "國光", "統聯"), listOf("公車", "客運", "大眾運輸", "交通", "transport")),
-        Group(listOf("uber", "計程車", "taxi", "大車隊", "yoxi", "linego"), listOf("計程車", "taxi", "交通", "transport")),
-        Group(listOf("youbike", "微笑單車"), listOf("youbike", "腳踏車", "大眾運輸", "交通", "transport")),
-        Group(listOf("中油", "台塑", "全國加油", "加油", "cpc"), listOf("加油", "油錢", "油資", "汽油", "交通", "transport")),
-        Group(listOf("停車", "parking", "etc", "遠通"), listOf("停車", "過路費", "交通", "transport")),
-        Group(listOf("悠遊卡", "一卡通", "ipass", "easycard"), listOf("儲值", "大眾運輸", "交通", "transport")),
-        Group(listOf("uniqlo", "zara", "h&m", "lativ", "nike", "adidas"), listOf("服飾", "衣服", "服裝", "治裝", "購物", "shopping")),
-        Group(listOf("蝦皮", "momo", "pchome", "yahoo購物", "amazon", "淘寶", "露天", "coupang", "酷澎"), listOf("網購", "購物", "shopping")),
-        Group(listOf("百貨", "sogo", "新光三越", "遠百", "微風", "誠品", "ikea", "特力屋", "無印良品"), listOf("購物", "shopping", "居家")),
-        Group(listOf("steam", "playstation", "nintendo", "xbox", "遊戲"), listOf("遊戲", "game", "娛樂", "entertainment")),
-        Group(listOf("威秀", "秀泰", "國賓", "電影", "影城"), listOf("電影", "娛樂", "entertainment")),
-        Group(listOf("ktv", "錢櫃", "好樂迪"), listOf("唱歌", "ktv", "娛樂", "entertainment")),
-        Group(listOf("中華電信", "台灣大哥大", "遠傳", "台灣之星", "亞太電信"), listOf("電信", "手機", "通訊", "電話", "網路", "居家")),
-        Group(listOf("台電", "電費"), listOf("電費", "水電", "居家", "生活")),
-        Group(listOf("自來水", "水費"), listOf("水費", "水電", "居家", "生活")),
-        Group(listOf("瓦斯", "天然氣"), listOf("瓦斯", "水電", "居家", "生活")),
-        Group(listOf("房租", "管理費"), listOf("房租", "管理費", "居住", "居家")),
-        Group(listOf("醫院", "診所", "牙醫", "藥局", "藥妝", "健保"), listOf("醫療", "看病", "藥", "健康", "health")),
-        Group(listOf("保險", "人壽", "產險"), listOf("保險", "insurance")),
-        Group(listOf("書局", "博客來", "金石堂", "補習", "課程", "hahow", "udemy", "學費"), listOf("教育", "書", "學習", "進修", "education")),
-        Group(listOf("寵物", "動物醫院"), listOf("寵物", "pet")),
+        Group(listOf("netflix", "spotify", "youtube", "disney", "kkbox", "apple.com", "icloud", "google", "chatgpt", "openai", "anthropic", "claude", "notion", "adobe", "firstory", "soundon", "patreon", "pressplay"), "subscription"),
+        Group(listOf("咖啡", "星巴克", "路易莎", "cama", "85度c", "50嵐", "可不可", "清心", "迷客夏", "茶湯會", "五十嵐", "麻古", "鶴茶樓", "得正", "coco都可", "飲料", "手搖"), "drink"),
+        Group(listOf("飯店", "酒店", "旅館", "旅店", "民宿", "hotel", "hostel", "motel", "inn", "airbnb"), "lodging"),
+        Group(listOf("麵包", "烘焙", "甜點", "蛋糕", "點心"), "snack"),
+        Group(listOf("711", "全家", "萊爾富", "ok超商", "okmart"), "convenience"),
+        Group(listOf("ubereats", "foodpanda", "麥當勞", "肯德基", "摩斯", "漢堡王", "必勝客", "達美樂", "拿坡里", "八方雲集", "四海遊龍", "鬍鬚張", "爭鮮", "壽司郎", "藏壽司", "王品", "瓦城", "鼎泰豐", "餐廳", "餐館", "小吃", "便當", "麵", "飯", "鍋", "燒肉", "拉麵", "早餐", "早午餐", "美食", "牛排", "滷味", "鹽酥雞", "自助餐", "食堂", "包子", "饅頭", "水煎包", "蛋餅", "粥", "餃", "燒臘", "鐵板燒", "臭豆腐", "麻辣", "赤肉羹", "肉圓", "蚵仔煎", "壽司", "丼"), "meal"),
+        Group(listOf("全聯", "家樂福", "carrefour", "大潤發", "好市多", "愛買", "美廉社", "超市", "市場", "楓康", "頂好", "jasons"), "grocery"),
+        Group(listOf("屈臣氏", "watsons", "康是美", "寶雅", "日藥本舖", "松本清", "大樹藥局", "杏一"), "drugstore"),
+        Group(listOf("捷運", "metro", "mrt"), "metro"),
+        Group(listOf("台鐵", "臺鐵", "火車", "高鐵", "thsr"), "rail"),
+        Group(listOf("公車", "客運", "國光", "統聯"), "bus"),
+        Group(listOf("uber", "計程車", "taxi", "大車隊", "yoxi", "linego"), "taxi"),
+        Group(listOf("youbike", "微笑單車"), "bike"),
+        Group(listOf("中油", "台塑", "全國加油", "加油", "cpc"), "fuel"),
+        Group(listOf("停車", "parking", "etc", "遠通"), "parking"),
+        Group(listOf("悠遊卡", "一卡通", "ipass", "easycard"), "transit_card"),
+        Group(listOf("uniqlo", "zara", "h&m", "lativ", "nike", "adidas"), "clothing"),
+        Group(listOf("蝦皮", "momo", "pchome", "yahoo購物", "amazon", "淘寶", "露天", "coupang", "酷澎"), "online_shop"),
+        Group(listOf("百貨", "sogo", "新光三越", "遠百", "微風", "誠品", "ikea", "特力屋", "無印良品"), "department"),
+        Group(listOf("steam", "playstation", "nintendo", "xbox", "遊戲"), "game"),
+        Group(listOf("威秀", "秀泰", "國賓", "電影", "影城"), "movie"),
+        Group(listOf("ktv", "錢櫃", "好樂迪"), "ktv"),
+        Group(listOf("中華電信", "台灣大哥大", "遠傳", "台灣之星", "亞太電信"), "telecom"),
+        Group(listOf("台電", "電費"), "electricity"),
+        Group(listOf("自來水", "水費"), "water"),
+        Group(listOf("瓦斯", "天然氣"), "gas"),
+        Group(listOf("房租", "管理費"), "rent"),
+        Group(listOf("醫院", "診所", "牙醫", "藥局", "藥妝", "健保"), "medical"),
+        Group(listOf("保險", "人壽", "產險"), "insurance"),
+        Group(listOf("書局", "博客來", "金石堂", "補習", "課程", "hahow", "udemy", "學費"), "education"),
+        Group(listOf("寵物", "動物醫院"), "pet"),
     )
 
     private val travelWords = listOf("旅遊", "旅行", "出國", "出差", "travel", "trip")
@@ -233,4 +233,46 @@ object CategorySuggester {
         for (slot in slotAt(at)) subs.firstOrNull { it.first == slot }?.let { return it.second }
         return c
     }
+}
+
+/** 商家字典與內建關鍵字共用的分類類型：代碼 → 候選分類名稱（依序找使用者的分類）。 */
+object CategoryTypes {
+    private val food = listOf("餐飲", "食物", "飲食", "美食", "餐費", "伙食", "food", "飲食費")
+
+    val targets: Map<String, List<String>> = mapOf(
+        "subscription" to listOf("訂閱", "數位", "會員", "娛樂", "entertainment"),
+        "drink" to listOf("飲料", "咖啡", "手搖", "drinks", "drink", "coffee") + food,
+        "lodging" to listOf("住宿", "旅館", "travel", "旅遊"),
+        "snack" to listOf("點心", "甜點", "零食", "下午茶", "snack") + food,
+        "convenience" to listOf("便利商店", "超商") + food,
+        "meal" to food,
+        "grocery" to listOf("市場", "超市", "菜", "食材", "日用品", "生活用品", "購物"),
+        "drugstore" to listOf("日用品", "生活用品", "美妝", "保養", "購物"),
+        "metro" to listOf("捷運", "大眾運輸", "交通", "transport"),
+        "rail" to listOf("火車", "高鐵", "台鐵", "大眾運輸", "交通", "transport"),
+        "bus" to listOf("公車", "客運", "大眾運輸", "交通", "transport"),
+        "taxi" to listOf("計程車", "taxi", "交通", "transport"),
+        "bike" to listOf("youbike", "腳踏車", "大眾運輸", "交通", "transport"),
+        "fuel" to listOf("加油", "油錢", "油資", "汽油", "交通", "transport"),
+        "parking" to listOf("停車", "過路費", "交通", "transport"),
+        "transit_card" to listOf("儲值", "大眾運輸", "交通", "transport"),
+        "clothing" to listOf("服飾", "衣服", "服裝", "治裝", "購物", "shopping"),
+        "online_shop" to listOf("網購", "購物", "shopping"),
+        "department" to listOf("購物", "shopping", "居家"),
+        "game" to listOf("遊戲", "game", "娛樂", "entertainment"),
+        "movie" to listOf("電影", "娛樂", "entertainment"),
+        "ktv" to listOf("唱歌", "ktv", "娛樂", "entertainment"),
+        "telecom" to listOf("電信", "手機", "通訊", "電話", "網路", "居家"),
+        "electricity" to listOf("電費", "水電", "居家", "生活"),
+        "water" to listOf("水費", "水電", "居家", "生活"),
+        "gas" to listOf("瓦斯", "水電", "居家", "生活"),
+        "rent" to listOf("房租", "管理費", "居住", "居家"),
+        "medical" to listOf("醫療", "看病", "藥", "健康", "health"),
+        "insurance" to listOf("保險", "insurance"),
+        "education" to listOf("教育", "書", "學習", "進修", "education"),
+        "pet" to listOf("寵物", "pet"),
+    )
+
+    /** 依交易時間換成對應那一餐的類型 */
+    val meal: Set<String> = setOf("convenience", "meal")
 }
