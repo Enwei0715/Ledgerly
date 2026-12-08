@@ -25,6 +25,14 @@ class FeedTest {
         assertEquals(2, FeedSync.changed(null, b).size)
     }
 
+    @Test fun wantedFileMissingFromCacheCountsAsChanged() {
+        val m = FeedManifest(1, "t", listOf(FeedFile("rules/notify.json", "t", "same"), FeedFile("news/latest.json", "t", "n")))
+        assertEquals(emptyList<String>(), FeedSync.changedOrMissing(m, m, { true }, { true }).map { it.path })
+        assertEquals(listOf("rules/notify.json"), FeedSync.changedOrMissing(m, m, { it.startsWith("rules/") }, { false }).map { it.path })
+        // 不需要的檔案即使不存在也不算
+        assertEquals(emptyList<String>(), FeedSync.changedOrMissing(m, m, { false }, { false }).map { it.path })
+    }
+
     @Test fun mergeOverridesByIdAndKeepsLocalOnly() {
         data class N(val id: String, val v: Int, val local: Boolean)
         val out = FeedSync.mergeById(

@@ -90,7 +90,7 @@ object FeedClient {
         if (!FeedSync.accepts(remote.schema)) throw SchemaException()
         // 只處理預期的路徑，避免寫到快取資料夾以外
         val wanted = { p: String -> wantedByCaller(p) && (newsPath.matches(p) || FeedSync.isRulesPath(p)) }
-        val changed = FeedSync.changed(local, remote).map { it.path }.toSet()
+        val changed = FeedSync.changedOrMissing(local, remote, wanted) { cacheFile(ctx, it).exists() }.map { it.path }.toSet()
         // 已經是最新的檔案算「已取得」，這樣全部取得時才會採用遠端的 schema／updatedAt
         val fetched = HashSet<String>(remote.files.map { it.path }.filter { wanted(it) && it !in changed })
         var failed = false

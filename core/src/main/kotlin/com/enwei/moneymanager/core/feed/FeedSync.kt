@@ -39,6 +39,13 @@ object FeedSync {
         return remote.files.filter { have[it.path] != it.sha256 }
     }
 
+    /** [changed] 再加上：需要（[wanted]）、清單有、但快取檔不存在（[exists] 為 false）的檔案，例如舊版只存了清單、沒有檔案。 */
+    fun changedOrMissing(local: FeedManifest?, remote: FeedManifest, wanted: (String) -> Boolean, exists: (String) -> Boolean): List<FeedFile> {
+        val ch = changed(local, remote)
+        val paths = ch.mapTo(HashSet()) { it.path }
+        return ch + remote.files.filter { it.path !in paths && wanted(it.path) && !exists(it.path) }
+    }
+
     /**
      * 伺服器項目依 id 覆蓋本機；本機自己整理的（[keepLocal]）且伺服器沒有的保留；
      * 其他本機項目丟棄（伺服器已不再發布＝過期）。
