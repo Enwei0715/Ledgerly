@@ -168,4 +168,16 @@ class DupRuleTest {
         val taken = setOf("N:-15000:2026-12-09T12:05:1234", "N:-15000:2026-12-09T12:05:1234#2")
         assertEquals("N:-15000:2026-12-09T12:05:1234#3", DupRule.freeKey("N:-15000:2026-12-09T12:05:1234") { it in taken })
     }
+
+    // Bank 12:05 and an email stating 12:15: not merged automatically, but listed for the user to confirm
+    @Test fun crossSourceBeyondTwoMinutesIsListed() {
+        val seen = listOf(seen(1, setOf("com.bank"), t(12, 5)), seen(2, setOf("mail"), t(12, 15)))
+        assertEquals(Verdict.New, DupRule.match(inc("mail", t(12, 15)), listOf(seen[0])))
+        assertEquals(listOf(1L to 2L), DupRule.candidates(seen, emptySet()))
+    }
+
+    @Test fun sameSourceTwiceIsNeverListed() {
+        val seen = listOf(seen(1, setOf("com.bank"), t(12, 5)), seen(2, setOf("com.bank"), t(12, 5)))
+        assertEquals(emptyList<Pair<Long, Long>>(), DupRule.candidates(seen, emptySet()))
+    }
 }

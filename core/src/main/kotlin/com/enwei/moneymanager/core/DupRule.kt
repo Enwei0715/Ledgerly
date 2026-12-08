@@ -94,7 +94,9 @@ object DupRule {
         // manual vs an automatic record: listed for the user; two manual entries are two purchases
         val aManual = MANUAL in a.sources; val bManual = MANUAL in b.sources
         if (aManual || bManual) return (aManual && b.sources.any { it != MANUAL }) || (bManual && a.sources.any { it != MANUAL })
-        return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4) && atAgree(a.at, b.at)
+        // different sources, same day and amount: listed even when the stated times are more than 2 minutes apart
+        // (only auto-merged within 2 minutes) — the user confirms, nothing is double-booked silently
+        return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4)
     }
 
     /** Possible-duplicate pairs (lower id first) in history, excluding dismissed keys "a-b". */
