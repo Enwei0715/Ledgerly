@@ -4,6 +4,7 @@
     <exclude domain="sharedpref" path="settings.xml" />
     <exclude domain="sharedpref" path="gplaces.xml" />
     <exclude domain="sharedpref" path="mapbox.xml" />
+    <exclude domain="sharedpref" path="api_budget.xml" />
     <exclude domain="sharedpref" path="local_ai.xml" />
     <exclude domain="sharedpref" path="lock_state.xml" />
         <exclude domain="sharedpref" path="backup_key.xml" />

@@ -207,6 +207,14 @@ fun MerchantPlacesScreen(nav: NavController) {
                     Text(if (gOn) "本月查 ${com.enwei.moneymanager.net.GooglePlaces.usedThisMonth} 次" else "未設定", fontSize = AppText.caption,
                         color = if (gOn) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
                 }
+                // 計費服務的用量（超過每日或每月上限就不再送出查詢）
+                com.enwei.moneymanager.core.places.PaidApi.values().filter {
+                    if (it.name.startsWith("GOOGLE")) gOn else mbOn
+                }.forEach { api ->
+                    Text("${api.label} 今日 ${com.enwei.moneymanager.net.ApiMeter.usedToday(api)}／${api.daily}・本月 ${com.enwei.moneymanager.net.ApiMeter.usedThisMonth(api)}／${api.monthly}",
+                        fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp))
+                }
                 com.enwei.moneymanager.ui.components.LineDivider()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(progress ?: "${places.size} 家・${missing.size} 家沒有位置", fontSize = AppText.caption,

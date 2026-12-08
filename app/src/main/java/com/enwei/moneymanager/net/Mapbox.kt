@@ -2,6 +2,7 @@ package com.enwei.moneymanager.net
 
 import android.content.Context
 import com.enwei.moneymanager.MoneyApp
+import com.enwei.moneymanager.core.places.PaidApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -54,6 +55,7 @@ object Mapbox {
     @Volatile var lastOk: Boolean = false
 
     private suspend fun get(url: String): kotlinx.serialization.json.JsonElement? = withContext(Dispatchers.IO) {
+        if (!ApiMeter.tryUse(PaidApi.MAPBOX_SEARCH)) { lastError = ApiMeter.refusal(PaidApi.MAPBOX_SEARCH); lastOk = false; return@withContext null }
         runCatching { Http.getJson(url, quick = true) }
             .onFailure { lastError = (it.message ?: it.javaClass.simpleName).substringBefore(": http").let { m -> if (m.contains("401")) "金鑰無效（HTTP 401）" else m } }
             .onSuccess { lastError = ""; lastOk = true }
@@ -104,7 +106,7 @@ object Mapbox {
         return parse(root, lat to lon).sortedBy { it.meters ?: 0f }.also { cache.put(k, System.currentTimeMillis() to it) }
     }
 
-    /** 底圖圖磚（Mapbox Streets，512 像素） */
+    /** 底圖圖磚（Mapbox Streets，512 像素）。呼叫前必須先通過 ApiMeter.tryUse(MAPBOX_TILES) */
     fun tileUrl(z: Int, x: Int, y: Int) = "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/$z/$x/$y@2x?access_token=$token"
 
     /** 測試金鑰：成功回傳 null，失敗回傳原因 */

@@ -477,7 +477,7 @@ private fun SpendMap(
                     fetched = true
                     // 依序試：通用電子地圖 → OpenStreetMap（這一格載不到就換下一個，不會一片空白）
                     val urls = buildList {
-                        if (key.startsWith("mb/")) add(com.enwei.moneymanager.net.Mapbox.tileUrl(z, x, y))
+                        if (key.startsWith("mb/") && com.enwei.moneymanager.net.ApiMeter.tryUse(com.enwei.moneymanager.core.places.PaidApi.MAPBOX_TILES)) add(com.enwei.moneymanager.net.Mapbox.tileUrl(z, x, y))
                         add("https://tile.openstreetmap.org/$z/$x/$y.png")
                     }
                     var bmp: android.graphics.Bitmap? = null
