@@ -14,7 +14,7 @@ export interface AiDeps { fetch: typeof fetch; now: number; usage: UsageStore }
 /** 依序嘗試的模型與每日 token 上限（數值可依實際方案調整）。 */
 export const MODELS: { provider: "groq" | "gemini"; model: string; dailyTokens: number }[] = [
   { provider: "groq", model: "openai/gpt-oss-20b", dailyTokens: 200_000 },
-  { provider: "gemini", model: "gemini-2.5-flash", dailyTokens: 1_000_000 },
+  { provider: "gemini", model: "gemini-3.5-flash-lite", dailyTokens: 1_000_000 },
 ];
 
 /** 額度以 UTC 日期計算（Groq 以 UTC 重置；Gemini 實際在美西午夜，保守地以較早者為準）。 */
@@ -33,7 +33,9 @@ async function callOne(deps: AiDeps, provider: "groq" | "gemini", key: string, m
   if (provider === "groq") {
     return deps.fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, temperature: 0.2, max_tokens: maxOut, response_format: { type: "json_object" },
+      // gpt-oss 是推理模型：思考過程也算在 max_tokens 裡，調低推理強度並多留空間，否則輸出會是空的
+      body: JSON.stringify({ model, temperature: 0.2, max_tokens: Math.min(32_768, Math.max(1024, maxOut * 4)), reasoning_effort: "low",
+        response_format: { type: "json_object" },
         messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     });
   }
@@ -53,13 +55,15 @@ export async function chatJson(env: Env, deps: AiDeps, system: string, user: str
     const u = await deps.usage.usageOf(day, m.model);
     if (u.coolingUntil > deps.now || u.tokens >= m.dailyTokens * 0.95) continue;
     let resp: Response;
-    try { resp = await callOne(deps, m.provider, key, m.model, system, user, maxOut); } catch { continue; }
+    try { resp = await callOne(deps, m.provider, key, m.model, system, user, maxOut); }
+    catch (e) { console.error("ai fetch failed", m.model, String(e)); continue; }
     if (resp.status === 429 || resp.status === 503) {
+      console.warn("ai cooling", m.model, resp.status, (await resp.text().catch(() => "")).slice(0, 300));
       const sec = Number(resp.headers.get("Retry-After")) || 60;
       await deps.usage.cool(day, m.model, deps.now + sec * 1000);
       continue;
     }
-    if (!resp.ok) continue;
+    if (!resp.ok) { console.warn("ai status", m.model, resp.status, (await resp.text().catch(() => "")).slice(0, 300)); continue; }
     let body: any;
     try { body = await resp.json(); } catch { continue; }
     const content: string = m.provider === "groq" ? body?.choices?.[0]?.message?.content ?? ""
