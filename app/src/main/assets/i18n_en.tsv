@@ -3802,3 +3802,9 @@ Google 授權已失效，請重新授權	Google authorization expired; please re
 檢討結果套用至下一次報告的選股。	Review results are applied to the next report's picks.
 設定時間	Set time
 選股與持股動作的報告改在設定的時間產生（預設週一至週五 8:30，台股休市日略過），其他時間只整理新聞。每天收盤後自動檢討推薦的股票，結論套用至下一次報告。	The picks and holdings report is now generated at your chosen time (default weekdays 8:30, skipping TW market holidays); at other times only news is collected. Recommended stocks are reviewed automatically after each close, and the results apply to the next report.
+帳號頭像	Account avatar
+帳號入口移至「工具」頁右上角，登入後顯示 Google 頭像。加好友的結果直接顯示在輸入框下方。	The account entry is now the avatar at the top right of Tools, showing your Google photo once signed in. Add-friend results now appear below the code field.
+前往帳號	Go to account
+「工具」頁右上角的頭像為「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。	The avatar at the top right of Tools is your account. Sign in with Google to use friends, shared bills and other cloud features. Your records stay on the phone.
+外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。右上角頭像為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。	Appearance, entry, notification and AI settings; replay the tour and What's new under About. The avatar at the top right is your account: sign in with Google to use friends, shared bills and cloud backup.
+帳號	Account

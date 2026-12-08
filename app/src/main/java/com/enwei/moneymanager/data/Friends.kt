@@ -170,6 +170,14 @@ object Friends {
         val other = c.f["uid"]?.toString() ?: return "找不到這個好友碼"
         if (other == u.uid) return "這是你自己的好友碼"
         val id = listOf(u.uid, other).sorted().joinToString("_")
+        // 先直接建立邀請；已存在（409）才讀回狀態。不存在的文件，部分規則版本不允許讀取，會誤報沒有權限
+        val created = try {
+            Cloud.create("friendships", id, mapOf(
+                "members" to listOf(u.uid, other), "requester" to u.uid, "status" to "pending",
+                "names" to mapOf(u.uid to u.name, other to c.f["name"]?.toString().orEmpty()),
+            )); true
+        } catch (e: Cloud.Conflict) { false }
+        if (created) { runCatching { refresh() }; return "已送出邀請，等待對方接受" }
         val old = Cloud.get("friendships/$id")
         if (old != null) {
             val accepted = old.f["status"] == "accepted"
@@ -179,11 +187,6 @@ object Friends {
             }
             return if (accepted) "已經是好友" else "已送出邀請，等待對方接受"
         }
-        Cloud.create("friendships", id, mapOf(
-            "members" to listOf(u.uid, other), "requester" to u.uid, "status" to "pending",
-            "names" to mapOf(u.uid to u.name, other to c.f["name"]?.toString().orEmpty()),
-        ))
-        refresh()
         return "已送出邀請，等待對方接受"
     }
 

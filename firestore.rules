@@ -24,7 +24,8 @@ service cloud.firestore {
 
     // 好友關係：只有兩位當事人看得到；邀請人建立（pending），被邀請的人才能接受
     match /friendships/{id} {
-      allow read: if signedIn() && me() in resource.data.members;
+      // resource == null：查詢尚未建立的關係時回傳「不存在」而不是「沒有權限」
+      allow read: if signedIn() && (resource == null || me() in resource.data.members);
       allow create: if signedIn()
         && request.resource.data.members.size() == 2
         && me() in request.resource.data.members

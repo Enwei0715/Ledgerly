@@ -39,7 +39,7 @@ object Cloud {
     /** 設定檔裡有沒有 Google 登入用的 Web client */
     val canSignIn get() = configured && BuildConfig.FB_WEB_CLIENT.isNotBlank()
 
-    data class User(val uid: String, val name: String, val email: String)
+    data class User(val uid: String, val name: String, val email: String, val photo: String = "")
 
     private val _user = MutableStateFlow<User?>(null)
     val user: StateFlow<User?> = _user
@@ -54,7 +54,7 @@ object Cloud {
         val p = prefs()
         val uid = p.getString("uid", null) ?: return
         if (p.getString("refresh", null).isNullOrBlank()) return
-        _user.value = User(uid, p.getString("name", "").orEmpty(), p.getString("email", "").orEmpty())
+        _user.value = User(uid, p.getString("name", "").orEmpty(), p.getString("email", "").orEmpty(), p.getString("photo", "").orEmpty())
     }
 
     private fun Context.activity(): Activity? {
@@ -84,9 +84,20 @@ object Cloud {
         val uid = r.s("localId") ?: throw IOException("登入失敗")
         val name = google.displayName ?: r.s("displayName") ?: r.s("email").orEmpty().substringBefore('@')
         val email = r.s("email").orEmpty()
+        val photo = google.profilePictureUri?.toString() ?: r.s("photoUrl").orEmpty()
         idToken = r.s("idToken"); expiresAt = System.currentTimeMillis() + ((r.s("expiresIn")?.toLongOrNull() ?: 3600) - 60) * 1000
-        prefs().edit().putString("uid", uid).putString("name", name).putString("email", email).putString("refresh", r.s("refreshToken")).apply()
-        return User(uid, name, email).also { _user.value = it }
+        prefs().edit().putString("uid", uid).putString("name", name).putString("email", email).putString("photo", photo).putString("refresh", r.s("refreshToken")).apply()
+        return User(uid, name, email, photo).also { _user.value = it }
+    }
+
+    /** 舊版登入時沒存頭像：向 Firebase 查一次 Google 頭像網址 */
+    suspend fun fetchPhoto() {
+        if (_user.value == null || prefs().contains("photo")) return
+        val body = buildJsonObject { put("idToken", token()) }
+        val r = post("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${BuildConfig.FB_API_KEY}", body.toString()).jsonObject
+        val photo = (r["users"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull()?.jsonObject?.s("photoUrl").orEmpty()
+        prefs().edit().putString("photo", photo).apply()
+        _user.value = _user.value?.copy(photo = photo)
     }
 
     fun signOut() {

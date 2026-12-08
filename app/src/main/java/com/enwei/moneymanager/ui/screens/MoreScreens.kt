@@ -153,6 +153,10 @@ fun MoreScreen(nav: NavController) {
                 actions = {
                     TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "編輯") }
                     IconButton(onClick = { nav.navigate("config") }, modifier = Modifier.coachTarget("more.settings")) { Icon(Icons.Outlined.Settings, "設定") }
+                    // 帳號：Google 頭像（未登入顯示人像圖示）
+                    if (com.enwei.moneymanager.net.Cloud.configured) IconButton(onClick = { nav.navigate("account") }) {
+                        com.enwei.moneymanager.ui.components.UserAvatar(30.dp)
+                    }
                 },
             )
         },

@@ -43,13 +43,15 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("avatar", "帳號頭像", "帳號入口移至「工具」頁右上角，登入後顯示 Google 頭像。加好友的結果直接顯示在輸入框下方。",
+            "account", "前往帳號", need = { com.enwei.moneymanager.net.Cloud.configured }),
         Item("reportSchedule", "每日報告時間", "選股與持股動作的報告改在設定的時間產生（預設週一至週五 8:30，台股休市日略過），其他時間只整理新聞。每天收盤後自動檢討推薦的股票，結論套用至下一次報告。",
             "config?g=stocks", "設定時間", need = { it.featureStocks && it.aiEnabled }),
         Item("loanTab", "借貸", "新增交易上方新增「借貸」，可直接記錄借出、借入、收回欠款與償還欠款，不必先進入往來對象頁。借貸不計入支出或收入。",
             "txn/0?type=LOAN", "前往借貸", need = { it.featureSplit }),
         Item("drive", "Google 雲端備份", "登入帳號後開啟「每日自動備份」，資料會備份至你 Google 雲端硬碟中帳理專屬的空間；換手機時登入同一帳號即可還原。",
             "backup", "前往備份", need = { Cloud.configured }),
-        Item("account", "App 帳號", "設定首頁最上方新增「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。",
+        Item("account", "App 帳號", "「工具」頁右上角的頭像為「帳號」，以 Google 帳號登入，作為好友、共用帳等雲端功能的共同帳號。記帳資料仍保存在手機。",
             "account", "前往帳號", need = { Cloud.configured }),
         Item("friends", "好友與共用帳", "以好友碼加入好友，並將往來對象綁定好友。分帳由其中一方記錄後，對方確認即自動入帳，雙方不必重複記帳。",
             "friends", "前往好友", need = { Cloud.configured && it.featureSplit }),

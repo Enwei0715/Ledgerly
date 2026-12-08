@@ -54,6 +54,7 @@ import com.enwei.moneymanager.ui.components.AppCard
 import com.enwei.moneymanager.ui.components.BackTopBar
 import com.enwei.moneymanager.ui.components.Text
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZoneId
 
@@ -76,12 +77,16 @@ fun FriendsScreen(nav: NavController) {
     val inbox by Friends.inbox.collectAsStateWithLifecycle()
     val code by Friends.code.collectAsStateWithLifecycle()
     var busy by remember { mutableStateOf(false) }
+    var addMsg by remember { mutableStateOf<String?>(null) }
+    // 依序執行（不丟掉載入中按下的操作）；訊息在結束載入後才顯示
+    val queue = remember { kotlinx.coroutines.sync.Mutex() }
     fun act(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true
         scope.launch {
-            runCatching { block() }.onFailure { e -> snack.showSnackbar(e.message ?: "發生錯誤") }
-            busy = false
+            val err = queue.withLock {
+                busy = true
+                try { runCatching { block() }.exceptionOrNull() } finally { busy = false }
+            }
+            if (err != null) snack.showSnackbar(err.message ?: "發生錯誤")
         }
     }
     LaunchedEffect(user?.uid) {
@@ -118,7 +123,7 @@ fun FriendsScreen(nav: NavController) {
                         ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(android.content.Intent.EXTRA_TEXT, "在帳理加我為好友，好友碼：$c"), null))
                     })
-                    AddFriendCard { c -> act { snack.showSnackbar(Friends.addByCode(c)) } }
+                    AddFriendCard(addMsg) { c -> addMsg = null; act { addMsg = runCatching { Friends.addByCode(c) }.getOrElse { e -> e.message ?: "發生錯誤" } } }
                     if (inbox.isNotEmpty()) InboxCard(inbox, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, act = ::act)
                     FriendsCard(friends, act = ::act)
                 }
@@ -168,13 +173,18 @@ private fun ProfileCard(name: String, code: String?, onRename: (String) -> Unit,
 }
 
 @Composable
-private fun AddFriendCard(onAdd: (String) -> Unit) {
+private fun AddFriendCard(msg: String?, onAdd: (String) -> Unit) {
     var v by remember { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     AppCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(v, { v = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, Modifier.weight(1f),
-                singleLine = true, placeholder = { Text("輸入好友碼") })
-            Button(onClick = { onAdd(v); v = "" }, enabled = v.length == 6) { Text("加好友") }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(v, { v = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, Modifier.weight(1f),
+                    singleLine = true, placeholder = { Text("輸入好友碼") })
+                Button(onClick = { focus.clearFocus(); onAdd(v); v = "" }, enabled = v.length == 6) { Text("加好友") }
+            }
+            // 結果直接顯示在卡片內（鍵盤開著時，底部提示會被遮住）
+            if (msg != null) Text(msg, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

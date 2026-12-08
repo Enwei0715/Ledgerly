@@ -46,6 +46,7 @@ import com.enwei.moneymanager.ui.components.AppCard
 import com.enwei.moneymanager.ui.components.BackTopBar
 import com.enwei.moneymanager.ui.components.Text
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * App 的帳號（Google 登入）：整個 App 共用一個登入；登入後可用的雲端功能列在下方（目前是好友與共用帳）。
@@ -61,10 +62,16 @@ fun AccountScreen(nav: NavController) {
     var busy by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
+    // 依序執行（不丟掉載入中按下的操作）；訊息在結束載入後才顯示
+    val queue = remember { kotlinx.coroutines.sync.Mutex() }
     fun act(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch { runCatching { block() }.onFailure { snack.showSnackbar(it.message ?: "發生錯誤") }; busy = false }
+        scope.launch {
+            val err = queue.withLock {
+                busy = true
+                try { runCatching { block() }.exceptionOrNull() } finally { busy = false }
+            }
+            if (err != null) snack.showSnackbar(err.message ?: "發生錯誤")
+        }
     }
     com.enwei.moneymanager.ui.components.PageTour("account", listOf(
         com.enwei.moneymanager.ui.components.Coach.Step(null, "帳號", "以 Google 帳號登入，作為好友、共用帳與雲端備份的共同帳號。好友只看得到彼此共用的帳；備份存在你自己的 Google 雲端硬碟。"),
@@ -92,9 +99,7 @@ fun AccountScreen(nav: NavController) {
                 }
                 else -> AppCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                            Text(user!!.name.take(1).ifBlank { "?" }, fontSize = AppText.title, color = MaterialTheme.colorScheme.primary)
-                        }
+                        com.enwei.moneymanager.ui.components.UserAvatar(48.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(user!!.name, fontSize = AppText.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(user!!.email, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -152,27 +157,7 @@ fun AccountScreen(nav: NavController) {
         onDismissRequest = { confirmOut = false },
         title = { Text("登出帳號") },
         text = { Text("登出後不再同步共用帳，Google 雲端備份也會暫停；手機上的記帳資料不受影響。") },
-        confirmButton = { TextButton(onClick = { confirmOut = false; Cloud.signOut(); act { Friends.refresh() } }) { Text("登出") } },
+        confirmButton = { TextButton(onClick = { confirmOut = false; Cloud.signOut(); com.enwei.moneymanager.ui.components.AvatarImage.clear(); act { Friends.refresh() } }) { Text("登出") } },
         dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("取消") } },
     )
-}
-
-/** 設定首頁最上方的帳號列：已登入顯示名稱與 Email，未登入顯示「登入帳號」 */
-@Composable
-fun AccountEntry(nav: NavController) {
-    if (!Cloud.configured) return
-    val user by Cloud.user.collectAsStateWithLifecycle()
-    AppCard(Modifier.fillMaxWidth().clickable { nav.navigate("account") }) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                Text(user?.name?.take(1)?.ifBlank { null } ?: "＋", fontSize = AppText.body, color = MaterialTheme.colorScheme.primary)
-            }
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(user?.name ?: "登入帳號", fontSize = AppText.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(user?.email ?: "使用 Google 帳號，啟用好友與共用帳", fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
 }
