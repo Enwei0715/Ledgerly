@@ -6,10 +6,15 @@ import android.net.NetworkCapabilities
 import com.enwei.moneymanager.BuildConfig
 import com.enwei.moneymanager.core.feed.FeedDigestFile
 import com.enwei.moneymanager.core.feed.FeedManifest
+import com.enwei.moneymanager.core.feed.FeedMerchantsFile
+import com.enwei.moneymanager.core.feed.FeedNotifyFile
+import com.enwei.moneymanager.data.ServerRules
 import com.enwei.moneymanager.core.feed.FeedNews
 import com.enwei.moneymanager.core.feed.FeedReportFile
 import com.enwei.moneymanager.core.feed.FeedSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -29,45 +34,85 @@ object FeedClient {
     )
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "feed")
-    private fun cacheFile(ctx: Context, path: String) = File(dir(ctx), path.replace('/', File.separatorChar))
+    fun cacheFile(ctx: Context, path: String) = File(dir(ctx), path.replace('/', File.separatorChar))
 
     /** 曾經同步成功過（有快取）。 */
     fun hasCache(ctx: Context): Boolean = File(dir(ctx), "manifest.json").exists()
 
+    /** 新聞同步與規則同步共用：同一時間只有一個在下載並寫 manifest。 */
+    private val lock = Mutex()
+
+    private class Downloaded(val fetched: Set<String>, val failed: Boolean)
+
     suspend fun sync(ctx: Context, wifiOnly: Boolean): SyncResult = withContext(Dispatchers.IO) {
-        val local = readCache(ctx, "manifest.json", FeedManifest.serializer())
         val error = when {
             wifiOnly && !unmetered(ctx) -> "目前不是 Wi-Fi，沿用上次下載的新聞"
-            else -> runCatching { download(ctx, local) }.exceptionOrNull()?.let { e ->
-                if (e is IOException && e !is SchemaException) "無法連線至新聞伺服器" else e.message ?: "無法連線至新聞伺服器"
-            }
+            else -> runSync(ctx, { true }, "新聞", "無法連線至新聞伺服器")
         }
         result(ctx, error)
     }
 
-    private class SchemaException : IOException("新聞伺服器的資料格式較新，請更新 App")
+    /** 下載通知格式庫與商家字典；回傳錯誤說明，成功為 null。 */
+    suspend fun syncRules(ctx: Context, wifiOnly: Boolean): String? = withContext(Dispatchers.IO) {
+        if (wifiOnly && !unmetered(ctx)) "目前不是 Wi-Fi，沿用上次下載的格式庫"
+        else runSync(ctx, FeedSync::isRulesPath, "格式庫", "無法連線至伺服器")
+    }
 
-    private fun download(ctx: Context, local: FeedManifest?) {
+    private suspend fun runSync(ctx: Context, wanted: (String) -> Boolean, what: String, offline: String): String? {
+        var fetched: Set<String> = emptySet()
+        val error = lock.withLock {
+            val local = readCache(ctx, "manifest.json", FeedManifest.serializer())
+            runCatching { download(ctx, local, wanted).also { fetched = it.fetched; if (it.failed) throw IOException("部分${what}檔案下載失敗") } }
+                .exceptionOrNull()?.let { e ->
+                    if (e is IOException && e !is SchemaException) offline else e.message ?: offline
+                }
+        }
+        // 任何一次同步只要寫入了規則檔，就更新記憶體中的規則
+        if (fetched.any(FeedSync::isRulesPath)) ServerRules.load(ctx)
+        return error
+    }
+
+    private class SchemaException : IOException("伺服器的資料格式較新，請更新 App")
+
+    private val newsPath = Regex("""news/(latest|digest/\d{4}-\d{2}-\d{2}|report/\d{4}-\d{2}-\d{2})\.json""")
+
+    /** 下載後檢查內容：規則檔必須能解析且格式版本認得，否則不算下載成功。 */
+    private fun verify(path: String, text: String) {
+        when (path) {
+            FeedSync.NOTIFY_PATH -> check(FeedSync.accepts(FeedSync.json.decodeFromString(FeedNotifyFile.serializer(), text).schema))
+            FeedSync.MERCHANTS_PATH -> check(FeedSync.accepts(FeedSync.json.decodeFromString(FeedMerchantsFile.serializer(), text).schema))
+        }
+    }
+
+    private fun download(ctx: Context, local: FeedManifest?, wantedByCaller: (String) -> Boolean): Downloaded {
         val remoteText = get("manifest.json")
         val remote = FeedSync.json.decodeFromString(FeedManifest.serializer(), remoteText)
         if (!FeedSync.accepts(remote.schema)) throw SchemaException()
-        val failed = HashSet<String>()
-        for (f in FeedSync.changed(local, remote)) {
-            // 只接受預期的路徑，避免寫到快取資料夾以外
-            if (!Regex("""news/(latest|digest/\d{4}-\d{2}-\d{2}|report/\d{4}-\d{2}-\d{2})\.json""").matches(f.path)) continue
-            runCatching { writeAtomic(cacheFile(ctx, f.path), get(f.path, f.sha256)) }.onFailure { failed += f.path }
+        // 只處理預期的路徑，避免寫到快取資料夾以外
+        val wanted = { p: String -> wantedByCaller(p) && (newsPath.matches(p) || FeedSync.isRulesPath(p)) }
+        val changed = FeedSync.changed(local, remote).map { it.path }.toSet()
+        // 已經是最新的檔案算「已取得」，這樣全部取得時才會採用遠端的 schema／updatedAt
+        val fetched = HashSet<String>(remote.files.map { it.path }.filter { wanted(it) && it !in changed })
+        var failed = false
+        for (f in remote.files) {
+            if (f.path !in changed || !wanted(f.path)) continue
+            // 檔案寫入並驗證成功才算下載；失敗的沿用舊的 manifest 項目，下次再重試
+            runCatching {
+                val text = get(f.path, f.sha256)
+                verify(f.path, text)
+                writeAtomic(cacheFile(ctx, f.path), text)
+            }.onSuccess { fetched += f.path }.onFailure { failed = true }
         }
-        // 下載失敗的檔案沿用舊的 manifest 項目，下次再重試
-        val old = local?.files.orEmpty().associateBy { it.path }
-        val saved = remote.copy(files = remote.files.mapNotNull { if (it.path in failed) old[it.path] else it })
-        // 伺服器不再列出的檔案刪掉
-        val keep = saved.files.map { it.path }.toSet()
+        val listed = remote.files.map { it.path }.toSet()
+        val next = FeedSync.nextManifest(local, remote, wanted, fetched)
+        // 伺服器不再列出的檔案（只限這次負責的種類）從 manifest 與快取移除
+        val saved = next.copy(files = next.files.filter { !wanted(it.path) || it.path in listed })
         dir(ctx).walkBottomUp().filter { it.isFile && it.name != "manifest.json" }.forEach { file ->
             val rel = file.relativeTo(dir(ctx)).invariantSeparatorsPath
-            if (rel !in keep) file.delete()
+            if (wanted(rel) && rel !in listed) file.delete()
         }
         writeAtomic(File(dir(ctx), "manifest.json"), FeedSync.json.encodeToString(FeedManifest.serializer(), saved))
-        if (failed.isNotEmpty()) throw IOException("部分新聞檔案下載失敗")
+        return Downloaded(fetched.filter { it in changed }.toSet(), failed)
     }
 
     private fun result(ctx: Context, error: String?): SyncResult {

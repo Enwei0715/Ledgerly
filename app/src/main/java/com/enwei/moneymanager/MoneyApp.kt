@@ -75,6 +75,10 @@ class MoneyApp : Application() {
         // 打開 App 時也檢查一次颱風停班公告
         appScope.launch { runCatching { SyncWorker.refreshTyphoon(repo) } }
         com.enwei.moneymanager.work.NewsWorker.schedule(this)
+        // 通知格式庫與商家字典：先讀快取，排定期下載，開 App 時也更新一次
+        com.enwei.moneymanager.data.ServerRules.load(this)
+        com.enwei.moneymanager.work.RulesWorker.schedule(this)
+        appScope.launch { runCatching { com.enwei.moneymanager.net.FeedClient.syncRules(this@MoneyApp, repo.settings.value.aiWifiOnly) } }
         // 每日報告與推薦檢討：依使用者設定的時間排程，設定一改就重排
         appScope.launch {
             repo.settings.flow.map { s ->
