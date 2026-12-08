@@ -5,8 +5,8 @@ import { localTag } from "./localTag";
 
 export interface Usage { tokens: number; calls: number; coolingUntil: number }
 export interface UsageStore {
-  get(day: string, model: string): Promise<Usage>;
-  add(day: string, model: string, tokens: number): Promise<void>;
+  usageOf(day: string, model: string): Promise<Usage>;
+  addUsage(day: string, model: string, tokens: number): Promise<void>;
   cool(day: string, model: string, until: number): Promise<void>;
 }
 export interface AiDeps { fetch: typeof fetch; now: number; usage: UsageStore }
@@ -50,7 +50,7 @@ export async function chatJson(env: Env, deps: AiDeps, system: string, user: str
   for (const m of MODELS) {
     const key = m.provider === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
     if (!key) continue;
-    const u = await deps.usage.get(day, m.model);
+    const u = await deps.usage.usageOf(day, m.model);
     if (u.coolingUntil > deps.now || u.tokens >= m.dailyTokens * 0.95) continue;
     let resp: Response;
     try { resp = await callOne(deps, m.provider, key, m.model, system, user, maxOut); } catch { continue; }
@@ -66,7 +66,7 @@ export async function chatJson(env: Env, deps: AiDeps, system: string, user: str
       : (body?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
     const tokens = Number(m.provider === "groq" ? body?.usage?.total_tokens : body?.usageMetadata?.totalTokenCount)
       || Math.ceil((system.length + user.length + content.length) / 2);
-    await deps.usage.add(day, m.model, tokens);
+    await deps.usage.addUsage(day, m.model, tokens);
     const parsed = parseLoose(content);
     if (parsed) return parsed;
   }

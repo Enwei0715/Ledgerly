@@ -25,8 +25,8 @@ export function fakeDeps(o: { responses?: (Response | ((url: string) => Response
   const queue = [...(o.responses ?? [])];
   const calls: FakeDeps["calls"] = [], cooled: FakeDeps["cooled"] = [], fetched: string[] = [];
   const usage: UsageStore = {
-    async get() { return { tokens: o.exhausted ? 10_000_000 : 0, calls: 0, coolingUntil: 0 }; },
-    async add() {},
+    async usageOf() { return { tokens: o.exhausted ? 10_000_000 : 0, calls: 0, coolingUntil: 0 }; },
+    async addUsage() {},
     async cool(_day, model, until) { cooled.push([model, until]); },
   };
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
