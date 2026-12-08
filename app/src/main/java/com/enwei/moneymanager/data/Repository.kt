@@ -1808,27 +1808,31 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         val tagged = if (p.kind == ParsedKind.TRANSFER_OUT || p.kind == ParsedKind.TRANSFER_IN) "$TRANSFER_TAG\n$raw" else raw
         // 店名對照：使用者曾把銀行通知裡的這個店名改成別的名字（例如公司登記名稱 → 店家招牌名稱），直接用改過的名字
         // 通知只寫消費類型（「超市/量販」）時不套用對照：不同家超市都會寫成同一個類型
-        val aliased = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }?.let { s.merchantAlias[it] }
-        // 沒有使用者對照、也不是類型標籤時，用伺服器字典的標準店名（優先序：使用者確認 → 過去紀錄 → 字典 → 內建）
-        val dictName = if (aliased == null && p.kind == ParsedKind.NORMAL)
-            p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }
-                ?.let { com.enwei.moneymanager.core.MerchantDict.lookup(ServerRules.merchants, it)?.name?.trim()?.takeIf { n -> n.isNotEmpty() } }
+        val rawKey = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }
+        // 沒有使用者對照時，用伺服器字典的標準店名；使用者改過字典名稱的對照優先（優先序：使用者確認 → 過去紀錄 → 字典 → 內建）
+        val dictName = if (p.kind == ParsedKind.NORMAL && rawKey != null && s.merchantAlias[rawKey] == null)
+            com.enwei.moneymanager.core.MerchantDict.lookup(ServerRules.merchants, rawKey)?.name?.trim()?.takeIf { n -> n.isNotEmpty() }
         else null
-        var merchant = aliased ?: dictName ?: p.merchant ?: when (p.kind) {
+        val named = com.enwei.moneymanager.core.MerchantNaming.choose(rawKey, s.merchantAlias, dictName)
+        // 已有確定的名字（使用者對照或字典）：不再請 AI 重新命名
+        val aliased = named.name.takeIf { named.skipAiRename }
+        var merchant = aliased ?: p.merchant ?: when (p.kind) {
             ParsedKind.TRANSFER_OUT -> "轉出"
             ParsedKind.TRANSFER_IN -> "轉入"
             else -> null
         }
         // 轉出／轉入多半是自己帳戶間的轉帳（之後會合併），不猜分類
-        var categoryId = if (p.kind == ParsedKind.NORMAL) suggestCategory(aliased ?: p.merchant, type, occurred, p.amountMinor, account?.id)?.categoryId else null
+        // 字典名稱可能被使用者改過（分類規則以存下的名字為準），先用最後的名字找，找不到再用原始店名查字典
+        var categoryId = if (p.kind == ParsedKind.NORMAL) (suggestCategory(aliased ?: p.merchant, type, occurred, p.amountMinor, account?.id)
+            ?: if (dictName != null) suggestCategory(p.merchant, type, occurred, p.amountMinor, account?.id) else null)?.categoryId else null
         // 規則挑不出分類，或商家名稱是代碼（例如「GOOGLE*WALLET TEMP」）：請 AI 命名並挑分類
         var aiNote = if (aiParsed) "（AI 判讀，請確認）" else ""
         // AI 替代碼店名取了名字或挑了分類：沒有對照依據，放待確認
         var aiGuessed = false
         val pm = p.merchant
-        if (p.kind == ParsedKind.NORMAL && pm != null && (categoryId == null || (aliased == null && dictName == null && looksRaw(pm)))) {
+        if (p.kind == ParsedKind.NORMAL && pm != null && (categoryId == null || (aliased == null && looksRaw(pm)))) {
             aiNameAndCategory(pm, type, occurred)?.let { (name, cat) ->
-                if (name != null && dictName == null && looksRaw(pm)) { merchant = name; aiGuessed = true }
+                if (name != null && aliased == null && looksRaw(pm)) { merchant = name; aiGuessed = true }
                 if (categoryId == null && cat != null) { categoryId = cat; aiNote += "（分類由 AI 推測）"; aiGuessed = true }
             }
         }

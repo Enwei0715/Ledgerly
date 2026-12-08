@@ -24,3 +24,14 @@ object MerchantDict {
         return best
     }
 }
+
+/** 新交易的店名：使用者改過的名字（原始店名或字典名稱的對照）優先，其次字典名稱，最後原始店名。 */
+object MerchantNaming {
+    data class Choice(val name: String?, val skipAiRename: Boolean)
+
+    fun choose(raw: String?, aliases: Map<String, String>, dictName: String?): Choice {
+        raw?.let { aliases[it] }?.let { return Choice(it, true) }
+        if (dictName != null) return Choice(aliases[dictName] ?: dictName, true)
+        return Choice(raw, false)
+    }
+}
