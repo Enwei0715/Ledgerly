@@ -46,14 +46,15 @@ async function callOne(deps: AiDeps, provider: "groq" | "gemini", key: string, m
   });
 }
 
-/** 依序試各模型；略過沒有金鑰、冷卻中或今日用量達 95% 的模型。都失敗回 null。 */
-export async function chatJson(env: Env, deps: AiDeps, system: string, user: string, maxOut: number): Promise<unknown | null> {
+/** 依序試各模型；略過沒有金鑰、冷卻中或今日用量達 share（預設 95%）的模型。都失敗回 null。
+ *  問 AI 只用一半額度，留給新聞整理。 */
+export async function chatJson(env: Env, deps: AiDeps, system: string, user: string, maxOut: number, share = 0.95): Promise<unknown | null> {
   const day = usageDay(deps.now);
   for (const m of MODELS) {
     const key = m.provider === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
     if (!key) continue;
     const u = await deps.usage.usageOf(day, m.model);
-    if (u.coolingUntil > deps.now || u.tokens >= m.dailyTokens * 0.95) continue;
+    if (u.coolingUntil > deps.now || u.tokens >= m.dailyTokens * share) continue;
     let resp: Response;
     try { resp = await callOne(deps, m.provider, key, m.model, system, user, maxOut); }
     catch (e) { console.error("ai fetch failed", m.model, String(e)); continue; }

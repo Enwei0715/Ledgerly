@@ -2,7 +2,8 @@
  * 通知格式回報：使用者同意後，App 送出去除金額、卡號、商家與人名的格式範本。
  * 存成「待審」；開發者審核後再手動寫進 rules/notify.json（伺服器不自動產生規則）。回報不記錄是誰送的。
  */
-import { bearer } from "./auth";
+import { bearer, uidHash } from "./auth";
+import { taipeiDay } from "./holidays";
 import type { Env } from "./index";
 
 export interface Report {
@@ -32,13 +33,18 @@ export class D1Reports implements ReportStore {
   }
 }
 
-export interface ReportDeps { store: ReportStore; now: number; verify: (token: string) => Promise<string | null> }
+export interface ReportDeps {
+  store: ReportStore; now: number; verify: (token: string) => Promise<string | null>;
+  /** 每個帳號每日回報上限（與問 AI 共用計數表，鍵加 "r:" 前綴）。 */
+  limit?: { take(uidHash: string, day: string, limit: number): Promise<boolean> };
+}
+const DAILY_REPORTS = 20;
 
 const DIRECTIONS = new Set(["expense", "income", "transfer_out", "transfer_in"]);
 const STATUSES = new Set(["pending", "approved", "rejected"]);
 const PKG = /^[a-zA-Z0-9_.]{3,100}$/;
 /** 去識別化的再次檢查：仍有兩位以上的數字或金額就拒收 */
-const LEFTOVER = /\d{2,}|(?:NT\$|NTD|TWD|新[臺台]幣|\$)\s*\d|\d\s*元/i;
+const LEFTOVER = /\d{2,}|(?:NT\$|NTD|TWD|新[臺台]幣|\$)\s*\d|\d\s*元|@/i;
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -46,13 +52,16 @@ const json = (status: number, body: unknown) =>
 export async function handleReport(req: Request, _env: Env, d: ReportDeps): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method not allowed" });
   const token = bearer(req);
-  if (!token || !(await d.verify(token))) return json(401, { error: "需要登入 Google 帳號" });
+  const uid = token ? await d.verify(token) : null;
+  if (!uid) return json(401, { error: "需要登入 Google 帳號" });
   let o: Record<string, unknown>;
   try { o = (await req.json()) as Record<string, unknown>; } catch { return json(400, { error: "格式不正確" }); }
   const s = (k: string) => (typeof o?.[k] === "string" ? (o[k] as string).trim() : "");
   const r = { pkg: s("pkg"), title: s("title"), text: s("text"), direction: s("direction") };
   if (!PKG.test(r.pkg) || r.title.length > 100 || !r.text || r.text.length > 400 || !DIRECTIONS.has(r.direction) ||
-    LEFTOVER.test(r.title) || LEFTOVER.test(r.text)) return json(400, { error: "格式不正確" });
+    LEFTOVER.test(r.title.normalize("NFKC")) || LEFTOVER.test(r.text.normalize("NFKC"))) return json(400, { error: "格式不正確" });
+  if (d.limit && !(await d.limit.take("r:" + (await uidHash(uid)), taipeiDay(Math.floor(d.now / 1000)), DAILY_REPORTS)))
+    return json(429, { error: "今日的回報次數已達上限，明天再試。" });
   await d.store.add(r, d.now);
   return json(202, { ok: true });
 }

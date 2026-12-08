@@ -71,3 +71,18 @@ describe("handleAdmin", () => {
     expect((await handleAdmin(admin("/v1/admin/reports/1", { method: "POST", body: JSON.stringify({ status: "live" }) }), e, d)).status).toBe(400);
   });
 });
+
+describe("report limits", () => {
+  it("reportsCappedPerDay", async () => {
+    const counts = new Map<string, number>();
+    const d = { ...deps(), limit: { take: async (h: string, day: string, n: number) => {
+      const k = h + day; const c = counts.get(k) ?? 0; if (c >= n) return false; counts.set(k, c + 1); return true; } } };
+    for (let i = 0; i < 20; i++) expect((await handleReport(post({ ...body, title: "t" + "x".repeat(i) }), e, d)).status).toBe(202);
+    expect((await handleReport(post({ ...body, title: "another" }), e, d)).status).toBe(429);
+  });
+
+  it("fullWidthDigitsAndEmailsAreRejected", async () => {
+    const d = deps();
+    for (const t of ["末四碼１２３４消費", "寄至 a.b@example.com"]) expect((await handleReport(post({ ...body, text: t }), e, d)).status).toBe(400);
+  });
+});

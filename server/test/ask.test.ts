@@ -75,3 +75,13 @@ describe("handleChat", () => {
     expect([...d.counter.rows.keys()][0]).toMatch(/^[0-9a-f]{64}\|2026-12-07$/);
   });
 });
+
+describe("shared AI quota", () => {
+  it("askStopsAtHalfTheDailyTokens so the news pipeline keeps working", async () => {
+    const d = deps();
+    d.ai.usage.usageOf = async (_day: string, model: string) => ({ tokens: model.includes("gemini") ? 600_000 : 120_000, calls: 0, coolingUntil: 0 });
+    const r = await handleChat(req(ok), env, d);
+    expect(r.status).toBe(503);
+    expect(d.ai.calls.length).toBe(0);
+  });
+});

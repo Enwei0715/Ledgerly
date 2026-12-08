@@ -37,6 +37,8 @@ export interface AskDeps {
 
 const CODE = /^(?:[0-9]{4,6}[A-Z]?|[A-Z][A-Z.]{0,9})$/;
 const MAX_QUESTION = 500;
+/** 問 AI 最多用每個模型每日額度的一半，其餘留給新聞整理。 */
+const ASK_SHARE = 0.5;
 const MAX_NEWS = 20;
 const NEWS_HOURS = 72;
 
@@ -96,7 +98,7 @@ export async function handleChat(req: Request, env: Env, d: AskDeps): Promise<Re
       : "相關新聞：無",
   ].filter(Boolean).join("\n");
 
-  const out = await chatJson(env, d.ai, SYSTEM, user, 1500) as { text?: unknown; points?: unknown; newsIds?: unknown } | null;
+  const out = await chatJson(env, d.ai, SYSTEM, user, 1500, ASK_SHARE) as { text?: unknown; points?: unknown; newsIds?: unknown } | null;
   const text = typeof out?.text === "string" ? out.text.trim() : "";
   if (!text) {
     await d.counter.giveBack(h, day);

@@ -38,7 +38,7 @@ export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Pro
     return handleChat(req, env, { ai: { fetch: d.fetch, now: d.now, usage: store }, counter: new D1Counter(env.DB),
       now: d.now, verify, news: s => store.recent(s) });
   }
-  const reports = { store: new D1Reports(env.DB), now: d.now, verify };
+  const reports = { store: new D1Reports(env.DB), now: d.now, verify, limit: new D1Counter(env.DB) };
   if (path === "/v1/report") return handleReport(req, env, reports);
   if (path.startsWith("/v1/admin/")) return handleAdmin(req, env, reports);
   return new Response("not found", { status: 404 });

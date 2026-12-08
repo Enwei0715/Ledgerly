@@ -829,8 +829,7 @@ data class FormatReport(val pkg: String, val title: String, val text: String, va
 
 @Composable
 fun FormatReportDialog(r: FormatReport, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text("回報通知格式") },
@@ -843,9 +842,10 @@ fun FormatReportDialog(r: FormatReport, onDone: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = {
             onDone()
-            scope.launch {
+            // 對話框關閉後畫面的 scope 會被取消，所以改在 App 的 scope 送出
+            com.enwei.moneymanager.MoneyApp.instance.appScope.launch {
                 val ok = com.enwei.moneymanager.net.LedgerlyApi.report(r.pkg, r.title, r.text, r.direction).isSuccess
-                android.widget.Toast.makeText(ctx, if (ok) "已送出，謝謝" else "暫時無法送出", android.widget.Toast.LENGTH_SHORT).show()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { android.widget.Toast.makeText(ctx, if (ok) "已送出，謝謝" else "暫時無法送出", android.widget.Toast.LENGTH_SHORT).show() }
             }
         }) { Text("送出") } },
         dismissButton = { TextButton(onClick = onDone) { Text("不用了") } },
