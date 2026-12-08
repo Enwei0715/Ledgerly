@@ -153,3 +153,43 @@ it("AI 先標最新的新聞", async () => {
   expect(store.items.get("u0")!.tagged).toBe(true);
   expect(store.items.get("u99")!.tagged).toBe(false);
 });
+
+/** 計算每次執行對儲存層的呼叫次數（D1 每次執行最多 50 個查詢）。 */
+function counting(store: MemoryStore) {
+  const calls: string[] = [];
+  const proxy = new Proxy(store, {
+    get(t, k, r) {
+      const v = Reflect.get(t, k, r);
+      return typeof v === "function" ? (...a: unknown[]) => { calls.push(String(k)); return v.apply(t, a); } : v;
+    },
+  });
+  return { store: proxy as MemoryStore, calls };
+}
+
+it("每次執行對儲存層的呼叫不超過 30 次，蒐集時只寫入一次", async () => {
+  const base = new MemoryStore();
+  const { store, calls } = counting(base);
+  const bucket = new MemoryBucket();
+  for (let k = 0; k < 40; k++) {
+    calls.length = 0;
+    const now = MON_0800 + k * 300_000;
+    const step = await tick(env, now, store, { ...world(now), bucket });
+    expect(calls.length).toBeLessThanOrEqual(30);
+    if (step === "collect") expect(calls.filter(c => c === "addItems").length).toBe(1);
+  }
+});
+
+it("沒事可做時不讀取整批新聞", async () => {
+  const { store, calls } = counting(new MemoryStore());
+  const bucket = new MemoryBucket();
+  // 變動後第一次 idle 會檢查一次題材重點；之後連續的 idle 不再讀取
+  let idles = 0, prev = "";
+  for (let k = 0; k < 40; k++) {
+    calls.length = 0;
+    const now = MON_0800 + k * 300_000;
+    const step = await tick(env, now, store, { ...world(now), bucket });
+    if (step === "idle" && prev === "idle") { idles++; expect(calls).not.toContain("recent"); }
+    prev = step;
+  }
+  expect(idles).toBeGreaterThan(0);
+});

@@ -1,3 +1,4 @@
+import { localTag } from "./localTag";
 import type { Store } from "./store";
 import type { NewsItem } from "./types";
 import { taipeiDay } from "./holidays";
@@ -34,7 +35,9 @@ async function sha256(s: string): Promise<string> {
 }
 
 /** 最近 48 小時：官方訊息全部，一般新聞依重要性取前 400；整體依時間新到舊。 */
-export function latestItems(items: NewsItem[]): NewsItem[] {
+export function latestItems(all: NewsItem[]): NewsItem[] {
+  // 還沒標註的先用關鍵字標註，App 收到的新聞一定有題材與重要性；AI 標完後下次發布會更新
+  const items = all.map(i => (i.tagged ? i : localTag(i)));
   const official = items.filter(i => i.tier === 1);
   const general = items.filter(i => i.tier === 2)
     .sort((a, b) => b.importance - a.importance || b.epochSec - a.epochSec).slice(0, LATEST_MAX);

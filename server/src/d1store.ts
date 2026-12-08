@@ -11,6 +11,11 @@ function toRow(i: NewsItem): unknown[] {
     i.official ? 1 : 0, i.singleSource ? 1 : 0];
 }
 
+/** 一次寫入多列：整批放進一個 JSON 參數，用 json_each 展開（免費方案每次執行最多 50 個查詢）。 */
+const BULK_UPSERT = `INSERT OR REPLACE INTO items (${COLS}) SELECT ${COLS.split(",").map((_, k) => `json_extract(value, '$[${k}]')`).join(",")} FROM json_each(?)`;
+/** 每個參數約 1.5MB 以內（D1 單一值上限 2MB；中文一字 3 位元組）。 */
+const BULK_CHARS = 500_000;
+
 function fromRow(r: any): NewsItem {
   return { id: r.id, title: r.title, content: r.content, contentLevel: r.content_level, source: r.source, domain: r.domain, url: r.url,
     lang: r.lang, tier: r.tier, epochSec: r.epoch_sec, query: r.query, duplicateCount: r.duplicate_count, tagged: !!r.tagged, local: !!r.local,
@@ -18,7 +23,6 @@ function fromRow(r: any): NewsItem {
     note: r.note, official: !!r.official, singleSource: !!r.single_source };
 }
 
-const UPSERT = `INSERT OR REPLACE INTO items (${COLS}) VALUES (${COLS.split(",").map(() => "?").join(",")})`;
 
 /** D1 實作；寫入一律用 batch，一次執行只算少量請求。 */
 export class D1Store implements Store {
@@ -26,11 +30,9 @@ export class D1Store implements Store {
 
   private async byIds(ids: string[]): Promise<Map<string, NewsItem>> {
     const out = new Map<string, NewsItem>();
-    for (let k = 0; k < ids.length; k += 90) {
-      const part = ids.slice(k, k + 90);
-      const { results } = await this.db.prepare(`SELECT * FROM items WHERE id IN (${part.map(() => "?").join(",")})`).bind(...part).all();
-      for (const r of results) out.set((r as any).id, fromRow(r));
-    }
+    if (!ids.length) return out;
+    const { results } = await this.db.prepare("SELECT * FROM items WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+    for (const r of results) out.set((r as any).id, fromRow(r));
     return out;
   }
 
@@ -40,8 +42,15 @@ export class D1Store implements Store {
     await this.putItems(items.map(i => { const o = old.get(i.id); return o ? mergeCollected(o, i) : i; }));
   }
   async putItems(items: NewsItem[]) {
-    for (let k = 0; k < items.length; k += 50)
-      await this.db.batch(items.slice(k, k + 50).map(i => this.db.prepare(UPSERT).bind(...toRow(i))));
+    const parts: string[] = [];
+    let rows: string[] = [], size = 0;
+    for (const i of items) {
+      const r = JSON.stringify(toRow(i));
+      if (rows.length && size + r.length > BULK_CHARS) { parts.push(`[${rows.join(",")}]`); rows = []; size = 0; }
+      rows.push(r); size += r.length;
+    }
+    if (rows.length) parts.push(`[${rows.join(",")}]`);
+    if (parts.length) await this.db.batch(parts.map(p => this.db.prepare(BULK_UPSERT).bind(p)));
   }
   async untagged(limit: number) {
     const { results } = await this.db.prepare("SELECT * FROM items WHERE tagged = 0 ORDER BY epoch_sec DESC LIMIT ?").bind(limit).all();

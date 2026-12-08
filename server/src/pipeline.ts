@@ -1,6 +1,6 @@
 import type { Env } from "./index";
 import type { NewsItem } from "./types";
-import type { Store } from "./store";
+import { mergeCollected, type Store } from "./store";
 import { D1Store } from "./d1store";
 import { MODELS, pickTagBatch, usageDay, type AiDeps } from "./ai";
 import { localTag } from "./localTag";
@@ -31,6 +31,8 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
   const nowSec = Math.floor(now / 1000);
   const num = async (k: string) => Number((await store.get(k)) ?? 0);
   const dirty = () => store.set("dirty", "1");
+  /** 新聞有變動，題材重點要重新檢查（沒變動時不必每次讀整批新聞） */
+  const touch = () => store.set("digest.dirty", "1");
 
   const today = taipeiDay(nowSec);
   if ((await store.get("prune.day")) !== today) {
@@ -41,32 +43,43 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
   // 1. 蒐集（分批走完查詢清單）
   const cursor = await num("collect.cursor");
   if (cursor > 0 || now - (await num("collect.doneAt")) >= COLLECT_EVERY) {
+    // 先在記憶體合併，再一次寫入（D1 免費方案每次執行最多 50 個查詢）
+    const got = new Map<string, NewsItem>();
     for (const q of QUERIES.slice(cursor, cursor + QUERIES_PER_TICK)) {
       try {
         const r = await deps.fetch(googleNewsUrl(q));
-        if (r.ok) await store.addItems(await toItems(parseRss(await r.text()), q.q, q.lang));
+        if (!r.ok) continue;
+        for (const i of await toItems(parseRss(await r.text()), q.q, q.lang)) {
+          const o = got.get(i.id);
+          got.set(i.id, o ? mergeCollected(o, i) : i);
+        }
       } catch (e) { console.error("collect failed", q.q, String(e)); /* 單一查詢失敗不影響其他查詢 */ }
     }
+    await store.addItems([...got.values()]);
     const next = cursor + QUERIES_PER_TICK >= QUERIES.length ? 0 : cursor + QUERIES_PER_TICK;
     await store.set("collect.cursor", String(next));
     if (next === 0) {
       await store.set("collect.doneAt", String(now));
       await relabel(store, nowSec);
     }
+    await touch();
     await dirty();
     return "collect";
   }
 
   // 2. 官方重大訊息
   if (now - (await num("official.at")) >= OFFICIAL_EVERY) {
+    const got: NewsItem[] = [];
     for (const [market, url] of Object.entries(OFFICIAL_URLS) as [keyof typeof OFFICIAL_URLS, string][]) {
       try {
         const r = await deps.fetch(url);
-        if (r.ok) await store.addItems(await officialItems(await r.json(), market));
+        if (r.ok) got.push(...await officialItems(await r.json(), market));
       } catch (e) { console.error("official failed", market, String(e)); /* 稍後重試 */ }
     }
+    await store.addItems(got);
     await relabel(store, nowSec);
     await store.set("official.at", String(now));
+    await touch();
     await dirty();
     return "official";
   }
@@ -80,6 +93,7 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     if (all.length) {
       await store.putItems(all.map(localTag));
       await relabel(store, nowSec, false);
+      await touch();
       await dirty();
       return "tag";
     }
@@ -95,18 +109,22 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     }
     // 新標上的代號立即比對官方訊息（不用等下一次官方步驟）
     await relabel(store, nowSec, false);
+    await touch();
     await dirty();
     return "tag";
   }
 
-  // 4. 題材重點（最近 3 天）
-  const recent3 = await store.recent(nowSec - 3 * DAY_SEC);
-  const digests = await store.digests();
-  const blocks = blocksNeedingDigest(recent3, digests);
-  if (blocks.length) {
-    for (const blk of blocks) await store.putDigest(await digestBlock(env, deps, blk.key, blk.items, digests.get(blk.key)));
-    await dirty();
-    return "digest";
+  // 4. 題材重點（最近 3 天；新聞有變動才檢查）
+  if ((await store.get("digest.dirty")) !== "0") {
+    const recent3 = await store.recent(nowSec - 3 * DAY_SEC);
+    const digests = await store.digests();
+    const blocks = blocksNeedingDigest(recent3, digests);
+    if (blocks.length) {
+      for (const blk of blocks) await store.putDigest(await digestBlock(env, deps, blk.key, blk.items, digests.get(blk.key)));
+      await dirty();
+      return "digest";
+    }
+    await store.set("digest.dirty", "0");
   }
 
   // 5. 本機標過的，AI 有額度時重新標註（每 30 分鐘最多一次，避免 AI 不能用時一直重試）
@@ -122,6 +140,7 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
         const ids = new Set(done.map(i => i.id));
         todo = todo.filter(i => !ids.has(i.id));
       }
+      await touch();
       await dirty();
       return "tag";
     }
@@ -132,7 +151,8 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
   if (minutes >= 7 * 60 + 30 && isTradingDay(today) && !(await store.report(today))
       && now - (await num("report.triedAt")) >= REPORT_RETRY) {
     await store.set("report.triedAt", String(now));
-    const recent2 = recent3.filter(i => i.epochSec >= nowSec - 2 * DAY_SEC);
+    const recent2 = await store.recent(nowSec - 2 * DAY_SEC);
+    const digests = await store.digests();
     const days = new Set([today, taipeiDay(nowSec - DAY_SEC)]);
     const important = recent2.filter(i => i.tier === 2).sort((a, b) => b.importance - a.importance || b.epochSec - a.epochSec).slice(0, 30);
     const r = await buildReport(env, deps, today, [...digests.values()].filter(x => days.has(x.day)), important);

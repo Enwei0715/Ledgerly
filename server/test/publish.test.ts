@@ -1,4 +1,4 @@
-import { publish, MemoryBucket } from "../src/publish";
+import { publish, MemoryBucket, latestItems } from "../src/publish";
 import { MemoryStore } from "../src/store";
 import { contentHash } from "../src/digest";
 import { item } from "./helpers";
@@ -64,4 +64,11 @@ it("latest 最多 400 則一般新聞（重要的先），官方訊息另計", a
   expect(general).toHaveLength(400);
   expect(general.filter((i: any) => i.importance === 1)).toHaveLength(450 / 5 - 50);
   expect(l.items.filter((i: any) => i.tier === 1)).toHaveLength(30);
+});
+
+it("發布的新聞都已標註（未標註的先用關鍵字標註）", () => {
+  const out = latestItems([item({ id: "u", tagged: false, title: "央行宣布升息半碼" })]);
+  expect(out[0].tagged).toBe(true);
+  expect(out[0].local).toBe(true);
+  expect(out[0].theme).not.toBe("");
 });
