@@ -2,6 +2,9 @@ package com.enwei.moneymanager.work
 
 import android.content.Context
 import androidx.work.Constraints
+import androidx.work.BackoffPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -14,8 +17,9 @@ import java.util.concurrent.TimeUnit
 /** 每週在 Wi-Fi 下檢查商店地圖（公開資料，不上傳任何資料）。失敗時沿用舊地圖，下個週期再試。 */
 class PlacesWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        StoreMapClient.sync(applicationContext)
-        return Result.success()
+        val err = StoreMapClient.sync(applicationContext)
+        // 還沒有地圖時下載失敗（地圖尚未發布、連線中斷）：稍後重試，不要等到下週
+        return if (err != null && !StoreMapClient.downloaded(applicationContext) && runAttemptCount < 5) Result.retry() else Result.success()
     }
 
     companion object {
@@ -24,6 +28,14 @@ class PlacesWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("places", ExistingPeriodicWorkPolicy.KEEP, req)
+            // 手機上還沒有地圖（新安裝，或之前下載失敗而要等一週）：在 Wi-Fi 下馬上下載一次
+            if (!StoreMapClient.downloaded(context)) {
+                val now = OneTimeWorkRequestBuilder<PlacesWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+                    .build()
+                WorkManager.getInstance(context).enqueueUniqueWork("places-now", ExistingWorkPolicy.KEEP, now)
+            }
         }
     }
 }
