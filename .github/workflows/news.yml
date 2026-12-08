@@ -1,10 +1,10 @@
 name: News collect
 
-# Cloudflare 連 Google 新聞常被拒（503），改由 GitHub Actions 每小時抓取，寫入 D1 收件匣；
+# Cloudflare 連 Google 新聞常被拒（503），改由 GitHub Actions 每小時整點抓取，寫入 D1 收件匣；
 # Worker 下一次執行（每 5 分鐘）收進新聞並標註、發布。
 on:
   schedule:
-    - cron: "7 * * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 concurrency:
