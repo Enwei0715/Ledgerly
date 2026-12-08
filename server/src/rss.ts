@@ -20,6 +20,20 @@ function plainText(raw: string): string {
   return unescape(cdata).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Google 新聞的 description 只是「標題連結＋來源名稱」，不是摘要：這種情況回空字串，
+ * 避免同樣的文字存兩次，也避免 AI 以為讀到了摘要。
+ */
+function realSummary(summary: string, raw: string, title: string, source: string): string {
+  for (const head of [raw, title]) {
+    if (head && summary.startsWith(head)) {
+      const rest = summary.slice(head.length).replace(/^(?:[\s\-–—|:：]|&nbsp;)+/, "").trim();
+      if (!rest || rest === source || (source && source.startsWith(rest))) return "";
+    }
+  }
+  return summary;
+}
+
 /** 移植自 App InvestData.parseRss：只讀 RSS 提供的欄位，不抓文章頁。 */
 export function parseRss(xml: string): Headline[] {
   const out: Headline[] = [];
@@ -36,7 +50,7 @@ export function parseRss(xml: string): Headline[] {
     const pub = get("pubDate");
     const ms = pub ? Date.parse(plainText(pub[2])) : NaN;
     const encoded = plainText(get("content:encoded")?.[2] ?? "");
-    const summary = plainText(get("description")?.[2] ?? "");
+    const summary = realSummary(plainText(get("description")?.[2] ?? ""), raw, title, source);
     const level: ContentLevel = encoded ? "正文" : summary ? "摘要" : "title";
     out.push({
       title, source, sourceUrl, url: plainText(get("link")?.[2] ?? ""),

@@ -46,3 +46,14 @@ it("查詢清單涵蓋中英文與每個白名單網域", () => {
   expect(QUERIES.some(q => q.lang === "en")).toBe(true);
   expect(QUERIES.some(q => q.q.startsWith("site:reuters.com"))).toBe(true);
 });
+
+it("Google 新聞的 description 只是標題加來源時不當成摘要", () => {
+  const g = (title: string, desc: string) => parseRss(`<item><title>${title} - AP News</title>` +
+    `<description>${desc}</description><source url="https://apnews.com">AP News</source></item>`)[0];
+  const h = g("Fed holds rates", `&lt;a href="u"&gt;Fed holds rates&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;AP News&lt;/font&gt;`);
+  expect(h.content).toBe("");
+  expect(h.contentLevel).toBe("title");
+  // 標題後面還有真正的內容時保留
+  const k = g("Fed holds rates", `Fed holds rates as inflation cools, officials say more data needed`);
+  expect(k.contentLevel).toBe("摘要");
+});
