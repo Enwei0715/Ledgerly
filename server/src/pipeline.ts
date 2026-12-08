@@ -48,7 +48,7 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     for (const q of QUERIES.slice(cursor, cursor + QUERIES_PER_TICK)) {
       try {
         const r = await deps.fetch(googleNewsUrl(q));
-        if (!r.ok) continue;
+        if (!r.ok) { console.warn("collect status", r.status, q.q); continue; }
         for (const i of await toItems(parseRss(await r.text()), q.q, q.lang)) {
           const o = got.get(i.id);
           got.set(i.id, o ? mergeCollected(o, i) : i);
