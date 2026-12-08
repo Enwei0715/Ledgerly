@@ -433,7 +433,7 @@ private fun AiSuggestionSection(lk: Lookups) {
     }
 }
 
-/** 待確認頁的「可能重複的交易」：同金額、時間相近的兩筆，AI 判斷是不是同一筆並整理名稱與分類，使用者確認後合併。 */
+/** 待確認頁的「可能重複的交易」：依「每個來源各數一次」規則列出，使用者確認後合併。 */
 @Composable
 private fun DuplicateSection(lk: Lookups) {
     val settings by repo.settings.flow.collectAsStateWithLifecycle()

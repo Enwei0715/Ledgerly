@@ -65,6 +65,32 @@ object AutoAccuracy {
     fun touched(ym: YearMonth): Int =
         Field.entries.flatMap { prefs().getStringSet(key(ym, it), emptySet())!! }.toSet().size
 
+    /** 記帳時判為「可能重複」（和一筆手動記帳同日同額）：每筆手動記帳只算一次 */
+    fun onPossibleDuplicate(txnId: Long, atMs: Long) {
+        runCatching { markKey("${month(atMs)}|POSSIBLE_DUP", txnId) }
+    }
+
+    /** 看起來像交易、但規則與 AI 都看不懂的通知 */
+    @Synchronized
+    fun onUnrecognized(atMs: Long) {
+        runCatching {
+            val k = "${month(atMs)}|UNRECOGNIZED"
+            val p = prefs()
+            p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
+        }
+    }
+
+    fun possibleDuplicates(ym: YearMonth): Int = prefs().getStringSet("$ym|POSSIBLE_DUP", emptySet())!!.size
+    fun unrecognized(ym: YearMonth): Int = prefs().getInt("$ym|UNRECOGNIZED", 0)
+
+    @Synchronized
+    private fun markKey(k: String, txnId: Long) {
+        val p = prefs()
+        val set = p.getStringSet(k, emptySet())!!
+        if (txnId.toString() in set) return
+        p.edit().putStringSet(k, set + txnId.toString()).apply()
+    }
+
     /** 清除統計（不影響交易） */
     fun clear() = prefs().edit().clear().apply()
 }

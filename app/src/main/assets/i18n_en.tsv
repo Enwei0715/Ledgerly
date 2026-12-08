@@ -3841,3 +3841,7 @@ Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度。超�
 設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀規則無法辨識的通知、收支分析與每日投資報告。	Set an AI key or self-hosted server and test the connection; AI reads notifications the rules cannot recognize, analyzes spending and writes daily investment reports.
 通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰	Notification recognition and merchant categories are updated regularly by the Ledgerly server; no AI key needed
 Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度	Google and Mapbox requests have daily and monthly limits that stay within the free quota
+重複記帳判斷	Duplicate detection
+重複記帳改依「每個來源各數一次」判斷，不再使用 AI。同一筆消費由多個 App 通知時只記一筆；與手動記帳同日同額時列入待確認。	Duplicates are now detected by the rule "each source counts once", without AI. A purchase notified by several apps is recorded once; a notification matching a manual entry on the same day and amount goes to Pending.
+前往待確認	Go to Pending
+可能重複	Possible duplicates

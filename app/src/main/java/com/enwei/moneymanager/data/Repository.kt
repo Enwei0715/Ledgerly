@@ -1381,11 +1381,15 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         if (fill == null && parsed == null) {
             // 看起來像促銷（規則判斷，AI 也沒當成交易）：記為「促銷」，可在通知紀錄點開教它這其實是交易
             val promoLike = NotificationParser.isPromo(listOfNotNull(title, text).joinToString("\n"))
-            if (enabled) log.insert(logAs(when {
-                !online && com.enwei.moneymanager.net.GroqAi.enabled && !isRedacted(text) && !promoLike -> "OFFLINE"
-                promoLike -> "PROMO"
-                else -> "UNPARSED"
-            }))
+            if (enabled) {
+                val result = when {
+                    !online && com.enwei.moneymanager.net.GroqAi.enabled && !isRedacted(text) && !promoLike -> "OFFLINE"
+                    promoLike -> "PROMO"
+                    else -> "UNPARSED"
+                }
+                log.insert(logAs(result))
+                if (result == "UNPARSED") AutoAccuracy.onUnrecognized(postedAt)
+            }
             return null
         }
         if (!enabled) {
@@ -1677,8 +1681,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 addAll(DupRule.adjacentDayCandidates(incoming.day, clock, seenOn(incoming.day.minusDays(1)), seenOn(incoming.day.plusDays(1))))
         }
         val verdict = DupRule.match(incoming, seenList)
-        // Task 4: AutoAccuracy.onPossibleDuplicate
-        @Suppress("UNUSED_VARIABLE") val possibleDup = verdict as? DupRule.Verdict.Possible
+        (verdict as? DupRule.Verdict.Possible)?.let { AutoAccuracy.onPossibleDuplicate(it.txnId, postedAt) }
         val sameOther = (verdict as? DupRule.Verdict.Same)?.let { db.txns().get(it.txnId) }
             // 錢包畫面的合併只限一般消費（和以前一樣）；單邊轉帳等不併進畫面讀到的消費
             ?.takeIf { p.kind == ParsedKind.NORMAL || it.source == TxnSource.NOTIFICATION }

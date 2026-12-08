@@ -1445,6 +1445,8 @@ private fun AutoAccuracyCard(txns: List<com.enwei.moneymanager.data.TxnEntity>) 
             java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.date).atZone(zone)) == ym }
     }
     val deleted = fixes[com.enwei.moneymanager.data.AutoAccuracy.Field.DELETED] ?: 0
+    val dups = remember(txns) { com.enwei.moneymanager.data.AutoAccuracy.possibleDuplicates(ym) }
+    val unread = remember(txns) { com.enwei.moneymanager.data.AutoAccuracy.unrecognized(ym) }
     val total = auto + deleted
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (total == 0) {
@@ -1455,5 +1457,6 @@ private fun AutoAccuracyCard(txns: List<com.enwei.moneymanager.data.TxnEntity>) 
         Text("本月自動記帳 $total 筆，$ok 筆不用修改（${ok * 100 / total}%）", fontSize = AppText.secondary)
         val parts = com.enwei.moneymanager.data.AutoAccuracy.Field.entries.mapNotNull { f -> fixes[f]?.takeIf { it > 0 }?.let { "${f.label} $it" } }
         if (parts.isNotEmpty()) Text("修改過：" + parts.joinToString("・"), fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (dups > 0 || unread > 0) Text("可能重複 $dups 筆｜無法辨識 $unread 則", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
