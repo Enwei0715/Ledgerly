@@ -43,6 +43,10 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("notify-rules-1", "通知辨識與商家分類", "通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰。",
+            "notif", "前往通知", need = { it.featureNotif }),
+        Item("api-limits-1", "查詢上限", "Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度。超過上限時改用 OpenStreetMap，用量可在店家位置查看。",
+            "merchants", "前往店家位置", need = { com.enwei.moneymanager.net.GooglePlaces.enabled || com.enwei.moneymanager.net.Mapbox.enabled }),
         Item("news-server-1", "新聞伺服器", "新聞改由帳理伺服器統一整理，無須設定 AI 金鑰。新聞標示官方公告、官方證實與單一來源，並新增國際財經新聞。",
             "advisor:2", "前往新聞", need = { it.featureStocks }),
         Item("avatar", "帳號頭像", "帳號入口移至「工具」頁右上角，登入後顯示 Google 頭像。加好友的結果直接顯示在輸入框下方。",

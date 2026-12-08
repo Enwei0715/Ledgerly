@@ -3832,3 +3832,12 @@ Mapbox 底圖	Mapbox base map
 已達今日查詢上限	Today's lookup limit reached
 已達本月查詢上限	This month's lookup limit reached
 （建議）將 Text Search 與 Nearby Search 的每日用量上限各設為 100（App 已限制每支手機每日 60 次、每月 1,000 次）	(Recommended) set the daily quota to 100 each for Text Search and Nearby Search (the app already limits each phone to 60 per day and 1,000 per month)
+通知辨識與商家分類	Notification recognition and merchants
+通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰。	Notification recognition and merchant categories are updated regularly by the Ledgerly server; no AI key needed.
+前往通知	Go to notifications
+查詢上限	Request limits
+Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度。超過上限時改用 OpenStreetMap，用量可在店家位置查看。	Google and Mapbox requests have daily and monthly limits that stay within the free quota. Past a limit the app uses OpenStreetMap; usage is shown under Merchant places.
+前往店家位置	Go to merchant places
+設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀規則無法辨識的通知、收支分析與每日投資報告。	Set an AI key or self-hosted server and test the connection; AI reads notifications the rules cannot recognize, analyzes spending and writes daily investment reports.
+通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰	Notification recognition and merchant categories are updated regularly by the Ledgerly server; no AI key needed
+Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度	Google and Mapbox requests have daily and monthly limits that stay within the free quota

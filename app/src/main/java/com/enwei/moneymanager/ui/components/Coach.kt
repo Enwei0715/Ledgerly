@@ -81,7 +81,7 @@ object Coach {
         S(null, Step("tool.budget", "預算", "設定每月總預算與各分類預算；接近或超過上限時提醒，交易頁的本月總覽也會顯示使用比例。", tab = "more")),
         S(null, Step("tool.recurring", "週期交易", "房租、訂閱、薪資等固定收支，設定週期後於到期日自動記錄，或放入待確認。", tab = "more")),
         S("notif", Step("tool.notif", "通知記帳設定", "選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可依頁面中的步驟以 Shizuku 開啟讀取。", tab = "more")),
-        S("ai", Step("tool.ai-hub", "AI 中心", "設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀通知、收支分析與每日投資報告。", tab = "more")),
+        S("ai", Step("tool.ai-hub", "AI 中心", "設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀規則無法辨識的通知、收支分析與每日投資報告。", tab = "more")),
         S(null, Step("tool.review", "收支分析", "依期間整理支出總覽、與前期的變化及消費習慣" + (if (ai) "；AI 建議分頁會指出可調整之處。" else "。"), tab = "more")),
         S("map", Step("tool.merchants", "店家位置", "管理已記錄的店家位置；設定 Google Places 或 Mapbox 金鑰可提高店家搜尋的準確度，未設定時使用 OpenStreetMap。", tab = "more")),
         S(null, Step("tool.backup", "備份", "資料保存在這支手機；登入帳號後可開啟 Google 雲端每日自動備份，換手機時登入同一帳號即可還原。", tab = "more")),

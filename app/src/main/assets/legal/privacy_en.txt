@@ -18,6 +18,7 @@ Only when you enable the related feature does the App send the minimum data that
 - Map and place search services (optional): OpenStreetMap, Mapbox, Google Places and similar. Data sent is location coordinates or merchant names.
 - Stock price and news sources: Taiwan Stock Exchange, Taipei Exchange, Yahoo Finance, FinMind and public news sources. Data sent is limited to stock codes or search keywords.
 - Ledgerly news server (data.enwei.org): downloads public news data compiled by the Developer. No financial records or personally identifiable information are sent when downloading; the hosting provider, Cloudflare, processes technical connection data such as IP addresses under its own privacy policy.
+- Ledgerly notification-format library and merchant dictionary (data.enwei.org): downloads the public notification-format library and merchant dictionary compiled by the Developer, used on your phone to recognize notifications and categorize merchants. No financial records, notification content or personally identifiable information are sent when downloading; the hosting provider, Cloudflare, processes technical connection data such as IP addresses under its own privacy policy.
 - App updates (GitHub release): version information is checked on GitHub.
 - Backup (optional): the storage location you choose (such as a device folder or cloud drive). You may enable AES-256 backup encryption; the password stays on your device.
 Except as described above, the App does not send your data to any third party.
