@@ -72,4 +72,11 @@ class MerchantDictTest {
         assertEquals(null, e?.name)
         assertEquals("convenience", e?.type)
     }
+
+    @org.junit.Test fun spacedNameBeatsShorterKey() {
+        // card notices write "UBER EATS"; the food-delivery entry must win over plain "uber" (taxi)
+        val d = listOf(MerchantEntry(listOf("ubereats"), "Uber Eats", "meal"), MerchantEntry(listOf("uber"), null, "taxi"))
+        org.junit.Assert.assertEquals("meal", MerchantDict.lookup(d, "UBER EATS")?.type)
+        org.junit.Assert.assertEquals("taxi", MerchantDict.lookup(d, "UBER TRIP")?.type)
+    }
 }

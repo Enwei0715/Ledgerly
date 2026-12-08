@@ -90,8 +90,9 @@ object CategorySuggester {
     internal fun keywordHit(kw: String, key: String, raw: String): Boolean {
         val k = canonical(kw).takeIf { it.isNotEmpty() } ?: return false
         if (kw.all { it.code < 128 } && kw.any { it.isLetter() }) {
-            // 英文：前後不能接英文字母
-            return Regex("(?<![a-z])" + Regex.escape(kw.lowercase()) + "(?![a-z])").containsMatchIn(raw)
+            // 英文：前後不能接英文字母；也比對去掉空白的寫法（通知寫「UBER EATS」，關鍵字是 ubereats）
+            val re = Regex("(?<![a-z])" + Regex.escape(kw.lowercase()) + "(?![a-z])")
+            return re.containsMatchIn(raw) || re.containsMatchIn(raw.filterNot { it.isWhitespace() })
         }
         if (k.length == 1 && notFood.any { key.contains(it) }) return false
         return key.contains(k)
