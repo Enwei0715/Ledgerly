@@ -3862,3 +3862,32 @@ Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度	Google 
 商店地圖（© OpenStreetMap 貢獻者）	Store map (© OpenStreetMap contributors)
 Google 內建查詢	Built-in Google lookup
 作廢／取消授權／沖正：先前那筆消費不成立，記為退款（與原消費相抵，淨支出為 0）	Voided charge: recorded as a refund that offsets the purchase
+問 AI	Ask AI
+沒有金鑰也能問 AI：送出前確認內容，只送出股票代號與問題。	Ask AI without a key: you confirm the content first, and only stock codes and your question are sent.
+前往問 AI	Go to Ask AI
+回報通知格式	Report notification format
+教會通知後，可選擇回報去識別化的格式，協助改善辨識。	After teaching a notification, you can report its de-identified format to help improve recognition.
+前往通知	Go to Notifications
+送出問題	Send question
+將送出股票代號與問題至帳理伺服器，不含持股數量與帳務資料。	Your question and stock codes will be sent to the Ledgerly server, without share counts or bookkeeping data.
+問題：	Question: 
+股票代號：	Stock codes: 
+持股代號：	Holding codes: 
+無	None
+送出	Send
+需要登入 Google 帳號	Google sign-in required
+未設定 AI 金鑰時，問題經帳理伺服器回答，需先登入以計算每日次數。	Without an AI key, questions are answered by the Ledgerly server; sign in so daily uses can be counted.
+登入	Sign in
+協助改善辨識：送出去除金額、卡號、商家與人名後的通知格式，由開發者審核後加入格式庫。	Help improve recognition: send this notification's format with amounts, card numbers, merchants and names removed. The developer reviews it before adding it to the format library.
+標題：	Title: 
+內容：	Content: 
+（無）	(none)
+不用了	No thanks
+已送出，謝謝	Sent, thank you
+暫時無法送出	Couldn't send right now
+送出問題至帳理伺服器…	Sending question to the Ledgerly server…
+帳理伺服器（新聞）	Ledgerly server (news)
+無法連線至帳理伺服器	Can't reach the Ledgerly server
+今日的提問次數已用完，明天再試。	You've used today's questions. Try again tomorrow.
+AI 暫時無法使用，請稍後再試。	AI is unavailable right now. Please try again later.
+「新聞」依題材整理財經新聞，「問 AI」經帳理伺服器回答（需登入），「紀律」依你設定的門檻提示停損與停利；完成 AI 設定後，另有每日報告。	News groups financial news by theme, Ask AI is answered by the Ledgerly server (sign-in required), and Discipline alerts stop-loss and take-profit at your thresholds. With AI set up you also get a daily report.

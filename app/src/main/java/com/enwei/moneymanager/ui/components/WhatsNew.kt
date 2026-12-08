@@ -43,6 +43,10 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("ask-server-1", "問 AI", "沒有金鑰也能問 AI：送出前確認內容，只送出股票代號與問題。",
+            "advisor:1", "前往問 AI", need = { it.featureStocks }),
+        Item("format-report-1", "回報通知格式", "教會通知後，可選擇回報去識別化的格式，協助改善辨識。",
+            "notif", "前往通知", need = { it.featureNotif }),
         Item("store-map-1", "商店地圖", "不用金鑰也能依位置推測店家：內建商店地圖（OpenStreetMap）。地圖於 Wi-Fi 下自動下載，在手機上查詢，位置不會上傳。",
             "merchants", "前往店家位置"),
         Item("local-sort-1", "整理不明花費", "不用 AI 也能整理不明花費：依商家規則、過去紀錄與商家字典推測分類，確認後才套用。",
