@@ -25,7 +25,7 @@ class StoreMap private constructor(
     val size: Int get() = lat.size
 
     fun nearest(lat: Double, lon: Double, radiusM: Int, limit: Int = 10, exclude: Set<String> = emptySet()): List<Store> =
-        within(lat, lon, radiusM).filter { kind[it.first] !in exclude }.sortedBy { it.second }.take(limit).map { (i, m) -> store(i, m) }
+        within(lat, lon, radiusM).filter { kind[it.first] !in exclude }.sortedBy { it.second }.let(::once).take(limit).map { (i, m) -> store(i, m) }
 
     /** Stores of a kind in [kinds]: brand-name matches first, then the nearest. */
     fun typed(lat: Double, lon: Double, radiusM: Int, kinds: Set<String>, brands: List<String>): Store? {
@@ -41,7 +41,18 @@ class StoreMap private constructor(
         return within(lat, lon, radiusM).filter { (i, _) ->
             val n = norm(name[i])
             n.length >= 2 && (n.contains(q) || q.contains(n) || (n + norm(branch[i].orEmpty())).contains(q))
-        }.sortedBy { it.second }.take(limit).map { (i, m) -> store(i, m) }
+        }.sortedBy { it.second }.let(::once).take(limit).map { (i, m) -> store(i, m) }
+    }
+
+    /** The same shop mapped twice (a point and a building outline) within [SAME_SPOT_M]: keep the nearer one. */
+    private fun once(hits: List<Pair<Int, Float>>): List<Pair<Int, Float>> {
+        val kept = ArrayList<Pair<Int, Float>>()
+        for (h in hits) {
+            val i = h.first
+            if (kept.none { (j, _) -> name[j] == name[i] && branch[j] == branch[i] &&
+                    meters(lat[i] / 1e6, lon[i] / 1e6, lat[j] / 1e6, lon[j] / 1e6) < SAME_SPOT_M }) kept += h
+        }
+        return kept
     }
 
     private fun store(i: Int, m: Float) = Store(name[i], branch[i], kind[i], lat[i] / 1e6, lon[i] / 1e6, m)
@@ -62,6 +73,7 @@ class StoreMap private constructor(
 
     companion object {
         private const val M_PER_DEG = 111_320.0
+        private const val SAME_SPOT_M = 50f
         private fun cell(deg: Double) = floor(deg * 100).toInt()
         private fun key(cy: Int, cx: Int) = (cy.toLong() shl 32) or (cx.toLong() and 0xffffffffL)
 

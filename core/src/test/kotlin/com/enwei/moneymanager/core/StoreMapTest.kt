@@ -56,6 +56,16 @@ class StoreMapTest {
         assertEquals(listOf("咖啡"), map.nearest(lat0, lon0, radiusM = 100, exclude = setOf("parking")).map { it.name })
     }
 
+    @Test fun duplicateStoresAreListedOnce() {
+        // OpenStreetMap often has the same shop as a point and as a building outline at the same spot
+        val map = StoreMap.parse(sequenceOf(
+            line(40.0, "fast_food", "麥當勞", "台北台大門市"), line(40.0, "fast_food", "麥當勞", "台北台大門市"),
+            line(41.0, "fast_food", "麥當勞", "台北台大門市"), line(300.0, "fast_food", "麥當勞", "公館店"),
+        ))
+        assertEquals(listOf("台北台大門市", "公館店"), map.search("麥當勞", lat0, lon0, 500).map { it.branch })
+        assertEquals(listOf("台北台大門市"), map.nearest(lat0, lon0, radiusM = 100).map { it.branch })
+    }
+
     @Test fun gridEdgeIsCovered() {
         // query point just below a 0.01° cell edge, store 40 m north in the next cell
         val qLat = 25.04 - 10 * degPerM

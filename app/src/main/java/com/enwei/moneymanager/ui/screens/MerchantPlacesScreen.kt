@@ -635,7 +635,7 @@ private fun BranchDialog(
                     if (results?.isEmpty() == true && q.trim().length >= 2) Text(if (keyed) "找不到結果，可改用其他關鍵字。" else "OpenStreetMap 找不到；可改用其他關鍵字，或設定 Google Places 金鑰。", fontSize = AppText.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
-                items(results.orEmpty(), key = { "r${it.name}${it.lat}" }) { r ->
+                items(results.orEmpty().distinctBy { "${it.name}|${it.lat}|${it.lon}" }, key = { "r${it.name}|${it.lat}|${it.lon}" }) { r ->
                     Column(Modifier.fillMaxWidth().clickable(enabled = picked.isNotEmpty()) {
                         onPick(picked.toList(), cleanPlaceName(r.name), r.lat to r.lon)
                         picked = emptySet()
