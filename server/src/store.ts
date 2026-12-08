@@ -26,6 +26,21 @@ export interface Store extends UsageStore {
   dropInbox(ids: number[]): Promise<void>;
 }
 
+/**
+ * 收進的新聞中真正要寫入的：新的，或合併後有變動的（重複收到、內容沒變的不寫，
+ * 免費方案每天最多寫入 100,000 列；每小時重複收到的新聞佔大多數）。
+ */
+export function toWrite(old: Map<string, NewsItem>, items: NewsItem[]): NewsItem[] {
+  const out: NewsItem[] = [];
+  for (const i of items) {
+    const o = old.get(i.id);
+    if (!o) { out.push(i); continue; }
+    const m = mergeCollected(o, i);
+    if (m.duplicateCount !== o.duplicateCount || m.epochSec !== o.epochSec || m.content !== o.content || m.contentLevel !== o.contentLevel) out.push(m);
+  }
+  return out;
+}
+
 /** 合併規則：保留既有標註，篇數取大，內容取長。 */
 export function mergeCollected(old: NewsItem, add: NewsItem): NewsItem {
   const longer = add.content.length > old.content.length;

@@ -1,7 +1,7 @@
 import type { NewsItem } from "./types";
 import type { Usage } from "./ai";
 import type { Digest, PublicReport } from "./digest";
-import { mergeCollected, type Store } from "./store";
+import { toWrite, type Store } from "./store";
 
 const COLS = "id,title,content,content_level,source,domain,url,lang,tier,epoch_sec,query,duplicate_count,tagged,local,tries,symbols,theme,dims,sentiment,importance,note,official,single_source";
 
@@ -39,7 +39,7 @@ export class D1Store implements Store {
   async addItems(items: NewsItem[]) {
     if (!items.length) return;
     const old = await this.byIds(items.map(i => i.id));
-    await this.putItems(items.map(i => { const o = old.get(i.id); return o ? mergeCollected(o, i) : i; }));
+    await this.putItems(toWrite(old, items));
   }
   async putItems(items: NewsItem[]) {
     const parts: string[] = [];

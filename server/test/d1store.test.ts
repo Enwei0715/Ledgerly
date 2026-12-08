@@ -28,3 +28,15 @@ it("覆寫大量新聞只用固定幾個查詢", async () => {
   await new D1Store(db).putItems(Array.from({ length: 2000 }, (_, k) => item({ id: "id" + k })));
   expect(sqls.length).toBeLessThanOrEqual(6);
 });
+
+it("收進的新聞只寫入新的或有變動的", async () => {
+  const { toWrite } = await import("../src/store");
+  const same = item({ id: "same", content: "內容" });
+  const longer = item({ id: "longer", content: "短" });
+  const old = new Map([[same.id, { ...same, tagged: true, theme: "總經" }], [longer.id, { ...longer, tagged: true }]]);
+  const out = toWrite(old, [same, { ...longer, content: "比較長的內容" }, item({ id: "new" })]);
+  expect(out.map(i => i.id)).toEqual(["longer", "new"]);
+  // 有變動的保留原本的標註
+  expect(out[0].tagged).toBe(true);
+  expect(out[0].content).toBe("比較長的內容");
+});
