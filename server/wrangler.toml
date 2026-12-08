@@ -2,6 +2,8 @@ name = "ledgerly-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = false
+# 問 AI、格式回報與管理 API（手機下載的公開檔案走 data.enwei.org，不經 Worker）
+routes = [{ pattern = "api.enwei.org", custom_domain = true }]
 
 [triggers]
 crons = ["*/5 * * * *"]

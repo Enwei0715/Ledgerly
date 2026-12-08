@@ -1,22 +1,41 @@
 import { tick } from "./pipeline";
+import { googleKeys } from "./auth";
 
-/** 帳理共用伺服器：Cron 每 5 分鐘推進一步新聞整理；HTTP 目前只有健康檢查。 */
+/** 帳理共用伺服器：Cron 每 5 分鐘推進一步新聞整理；HTTP 處理健康檢查、問 AI、格式回報與管理 API（api.enwei.org）。 */
 export interface Env {
   DB: D1Database;
   PUBLIC: R2Bucket;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  /** Firebase 專案 ID：驗證 App 的 Google 登入 */
+  FIREBASE_PROJECT_ID?: string;
+  /** 管理 API 的權杖（wrangler secret） */
+  ADMIN_TOKEN?: string;
+  /** 問 AI 每人每日上限，預設 20 */
+  ASK_DAILY_LIMIT?: string;
 }
 
+/** HTTP 依賴：測試時換成假的 */
+export interface HttpDeps { fetch: typeof fetch; now: number; keys: () => Promise<JsonWebKey[]> }
 
-export function handleFetch(req: Request): Response {
+let liveKeys: (() => Promise<JsonWebKey[]>) | null = null;
+function liveDeps(): HttpDeps {
+  liveKeys ??= googleKeys((input, init) => fetch(input, init));
+  return { fetch: (input, init) => fetch(input, init), now: Date.now(), keys: liveKeys };
+}
+
+export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Promise<Response> {
   const path = new URL(req.url).pathname;
   if (path === "/health") return new Response("ok");
+  if (!env) return new Response("not found", { status: 404 });
+  const d = deps ?? liveDeps();
+  if (path === "/v1/chat" || path === "/v1/report") return new Response("not implemented", { status: 501 });
+  void d;
   return new Response("not found", { status: 404 });
 }
 
 export default {
-  fetch(req: Request, _env: Env): Response { return handleFetch(req); },
+  fetch(req: Request, env: Env): Promise<Response> { return handleFetch(req, env); },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(tick(env, Date.now()));
   },
