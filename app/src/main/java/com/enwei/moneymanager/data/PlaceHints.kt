@@ -569,14 +569,19 @@ object PlaceHints {
      * 店家、餐廳（較慢，最多等 15 秒）。查不到回傳 null。
      */
     suspend fun nearbyPlace(loc: Location): Place? = withContext(Dispatchers.IO) {
-        // 自己的金鑰 → 商店地圖 → 內建 Google；都沒有結果且還沒下載地圖時才查線上的 OpenStreetMap
-        com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude).firstOrNull()
+        // 自己的金鑰 → 商店地圖（帶店家類型，推測分類用）→ 內建 Google；都沒有結果且還沒下載地圖時才查線上的 OpenStreetMap
+        val near = 60f + loc.accuracy.coerceAtMost(60f)
+        val map = com.enwei.moneymanager.net.StoreMapClient.map
+        if (!com.enwei.moneymanager.net.PlaceSearch.userKey && map != null)
+            map.nearest(loc.latitude, loc.longitude, near.toInt(), 1, exclude = notSpend).firstOrNull()
+                ?.let { return@withContext Place(com.enwei.moneymanager.net.PlaceSearch.place(it).name, it.kind) }
+        com.enwei.moneymanager.net.PlaceSearch.nearby(loc.latitude, loc.longitude, allowBuiltIn = true).firstOrNull()
             ?.takeIf { (it.meters ?: 999f) <= 60f + loc.accuracy.coerceAtMost(60f) }?.let { return@withContext Place(it.name, null) }
         if (com.enwei.moneymanager.net.PlaceSearch.userKey || com.enwei.moneymanager.net.StoreMapClient.map != null) null else overpass(loc)
     }
 
     private val spendKeys = setOf("shop", "amenity", "tourism", "leisure", "craft")
-    private val notSpend = setOf("parking", "parking_space", "atm", "toilets", "bench", "bicycle_parking", "waste_basket", "post_box",
+    internal val notSpend = setOf("parking", "parking_space", "atm", "toilets", "bench", "bicycle_parking", "waste_basket", "post_box",
         "bank", "school", "university", "place_of_worship", "police", "townhall", "shelter", "drinking_water", "vending_machine", "motorcycle_parking")
 
     private suspend fun reverse(loc: Location): Place? = runCatching {

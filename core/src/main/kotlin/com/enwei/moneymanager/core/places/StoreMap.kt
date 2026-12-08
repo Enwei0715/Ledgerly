@@ -24,8 +24,8 @@ class StoreMap private constructor(
 
     val size: Int get() = lat.size
 
-    fun nearest(lat: Double, lon: Double, radiusM: Int, limit: Int = 10): List<Store> =
-        within(lat, lon, radiusM).sortedBy { it.second }.take(limit).map { (i, m) -> store(i, m) }
+    fun nearest(lat: Double, lon: Double, radiusM: Int, limit: Int = 10, exclude: Set<String> = emptySet()): List<Store> =
+        within(lat, lon, radiusM).filter { kind[it.first] !in exclude }.sortedBy { it.second }.take(limit).map { (i, m) -> store(i, m) }
 
     /** Stores of a kind in [kinds]: brand-name matches first, then the nearest. */
     fun typed(lat: Double, lon: Double, radiusM: Int, kinds: Set<String>, brands: List<String>): Store? {
@@ -82,24 +82,38 @@ class StoreMap private constructor(
 
         /** Parse store lines; malformed lines are skipped. */
         fun parse(lines: Sequence<String>): StoreMap {
-            val lat = ArrayList<Int>(); val lon = ArrayList<Int>()
+            // primitive arrays grown by doubling and indexOf instead of split: low peak memory for ~300k stores
+            var lat = IntArray(1 shl 12); var lon = IntArray(1 shl 12); var n = 0
             val kind = ArrayList<String>(); val name = ArrayList<String>(); val branch = ArrayList<String?>()
             val kinds = HashMap<String, String>()   // share repeated kind strings
             for (l in lines) {
-                val c = l.split('\t')
-                if (c.size < 4) continue
-                val la = c[0].trim().toIntOrNull() ?: continue
-                val lo = c[1].trim().toIntOrNull() ?: continue
-                val n = c[3].trim()
-                if (n.isEmpty()) continue
-                lat += la; lon += lo; name += n
-                kind += kinds.getOrPut(c[2].trim()) { c[2].trim() }
-                branch += c.getOrNull(4)?.trim()?.ifEmpty { null }
+                val t1 = l.indexOf('\t'); if (t1 < 0) continue
+                val t2 = l.indexOf('\t', t1 + 1); if (t2 < 0) continue
+                val t3 = l.indexOf('\t', t2 + 1); if (t3 < 0) continue
+                val t4 = l.indexOf('\t', t3 + 1)
+                val la = l.substring(0, t1).trim().toIntOrNull() ?: continue
+                val lo = l.substring(t1 + 1, t2).trim().toIntOrNull() ?: continue
+                val nm = (if (t4 < 0) l.substring(t3 + 1) else l.substring(t3 + 1, t4)).trim()
+                if (nm.isEmpty()) continue
+                if (n == lat.size) { lat = lat.copyOf(n * 2); lon = lon.copyOf(n * 2) }
+                lat[n] = la; lon[n] = lo; n++
+                name += nm
+                val k = l.substring(t2 + 1, t3).trim()
+                kind += kinds.getOrPut(k) { k }
+                branch += if (t4 < 0) null else l.substring(t4 + 1).substringBefore('\t').trim().ifEmpty { null }
             }
-            val grid = HashMap<Long, MutableList<Int>>()
-            for (i in lat.indices) grid.getOrPut(key(cell(lat[i] / 1e6), cell(lon[i] / 1e6))) { ArrayList(4) } += i
-            return StoreMap(lat.toIntArray(), lon.toIntArray(), kind.toTypedArray(), name.toTypedArray(), branch.toTypedArray(),
-                grid.mapValues { it.value.toIntArray() })
+            val keys = LongArray(n) { key(cell(lat[it] / 1e6), cell(lon[it] / 1e6)) }
+            val counts = HashMap<Long, Int>()
+            for (k in keys) counts[k] = (counts[k] ?: 0) + 1
+            val grid = HashMap<Long, IntArray>(counts.size * 2)
+            val fill = HashMap<Long, Int>(counts.size * 2)
+            for (i in 0 until n) {
+                val k = keys[i]
+                val arr = grid.getOrPut(k) { IntArray(counts.getValue(k)) }
+                val at = fill[k] ?: 0
+                arr[at] = i; fill[k] = at + 1
+            }
+            return StoreMap(lat.copyOf(n), lon.copyOf(n), kind.toTypedArray(), name.toTypedArray(), branch.toTypedArray(), grid)
         }
     }
 }

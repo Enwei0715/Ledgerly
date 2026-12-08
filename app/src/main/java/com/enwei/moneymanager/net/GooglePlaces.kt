@@ -165,21 +165,26 @@ object PlaceSearch {
     fun place(s: com.enwei.moneymanager.core.places.StoreMap.Store) =
         Mapbox.Place(s.name + (s.branch?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "", s.lat, s.lon, s.meters)
 
-    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8): List<Mapbox.Place> {
+    /** [allowBuiltIn]：只有自動辨識（記帳當下推測店家）才用內建 Google，打字搜尋與批次找位置不用，保留每日額度 */
+    suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8, allowBuiltIn: Boolean = false): List<Mapbox.Place> =
+        withContext(Dispatchers.IO) { searchImpl(q, near, limit, allowBuiltIn) }
+
+    private suspend fun searchImpl(q: String, near: Pair<Double, Double>?, limit: Int, allowBuiltIn: Boolean): List<Mapbox.Place> {
         if (GooglePlaces.enabled) return GooglePlaces.search(q, near, limit)
         if (Mapbox.enabled) return Mapbox.search(q, near, limit)
         val map = StoreMapClient.map
         if (map != null && near != null) map.search(q, near.first, near.second, 5000, limit).map(::place).ifEmpty { null }?.let { return it }
-        GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
+        if (allowBuiltIn) GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
         // 還沒有商店地圖：用 OpenStreetMap（Overpass）在附近 3 公里內依名稱找，免費但資料較少、回應較慢
         return if (map == null && near != null && q.trim().length >= 2)
             com.enwei.moneymanager.data.PlaceHints.overpassSearch(q.trim(), near.first, near.second, 3000).take(limit) else emptyList()
     }
 
-    suspend fun nearby(lat: Double, lon: Double): List<Mapbox.Place> {
-        if (GooglePlaces.enabled) return GooglePlaces.nearby(lat, lon)
-        if (Mapbox.enabled) return Mapbox.nearby(lat, lon)
-        StoreMapClient.map?.nearest(lat, lon, 120, 10)?.map(::place)?.ifEmpty { null }?.let { return it }
-        return GooglePlaces.nearby(lat, lon, builtIn = true)
+    suspend fun nearby(lat: Double, lon: Double, allowBuiltIn: Boolean = false): List<Mapbox.Place> = withContext(Dispatchers.IO) {
+        if (GooglePlaces.enabled) return@withContext GooglePlaces.nearby(lat, lon)
+        if (Mapbox.enabled) return@withContext Mapbox.nearby(lat, lon)
+        StoreMapClient.map?.nearest(lat, lon, 120, 10, exclude = com.enwei.moneymanager.data.PlaceHints.notSpend)
+            ?.map(::place)?.ifEmpty { null }?.let { return@withContext it }
+        if (allowBuiltIn) GooglePlaces.nearby(lat, lon, builtIn = true) else emptyList()
     }
 }

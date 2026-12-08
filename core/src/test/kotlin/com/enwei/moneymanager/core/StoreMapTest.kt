@@ -51,6 +51,11 @@ class StoreMapTest {
         assertEquals(listOf("全家便利商店"), map.search("全家便利商店 信義店", lat0, lon0, 500).map { it.name })
     }
 
+    @Test fun nearestSkipsExcludedKinds() {
+        val map = StoreMap.parse(sequenceOf(line(5.0, "parking", "停車場"), line(30.0, "cafe", "咖啡")))
+        assertEquals(listOf("咖啡"), map.nearest(lat0, lon0, radiusM = 100, exclude = setOf("parking")).map { it.name })
+    }
+
     @Test fun gridEdgeIsCovered() {
         // query point just below a 0.01° cell edge, store 40 m north in the next cell
         val qLat = 25.04 - 10 * degPerM

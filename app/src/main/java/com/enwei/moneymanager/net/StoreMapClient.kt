@@ -41,9 +41,12 @@ object StoreMapClient {
                 cached?.let { return it }
                 val f = file(ctx, MAP_FILE)
                 if (!f.exists()) return null
-                return runCatching {
+                val parsed = runCatching {
                     GZIPInputStream(f.inputStream().buffered()).bufferedReader(Charsets.UTF_8).useLines { StoreMap.parse(it) }
-                }.getOrNull()?.takeIf { it.size > 0 }?.also { cached = it }
+                }.getOrNull()?.takeIf { it.size > 0 }
+                // 讀不出來的地圖刪掉（連同 index），下次同步重新下載，不會每次查詢都重讀一遍
+                if (parsed == null) { f.delete(); file(ctx, INDEX_FILE).delete() }
+                return parsed?.also { cached = it }
             }
         }
 

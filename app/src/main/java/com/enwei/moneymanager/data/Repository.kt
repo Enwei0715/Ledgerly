@@ -495,8 +495,6 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
 
     // ---------- 整理「不明」 ----------
 
-    private val LOCAL_SKIP = "無法判斷"
-
     /** 沒有分類或分類為「不明」的已確認收支。 */
     private fun isUnknown(t: TxnEntity, cats: Map<Long, CategoryEntity>): Boolean =
         t.type != TxnType.TRANSFER && t.status == TxnStatus.CONFIRMED && (t.categoryId == null || cats[t.categoryId]?.name == "不明")
@@ -507,7 +505,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
 
     private suspend fun unknownCountImpl(): Int {
         val cats = db.categories().all().associateBy { it.id }
-        val asked = settings.value.aiSuggestions.map { it.txnId }.toSet()
+        val aiOn = com.enwei.moneymanager.net.GroqAi.enabled
+        val asked = settings.value.aiSuggestions.filter { com.enwei.moneymanager.core.LocalSort.countsAsAsked(it.reason, aiOn) }.map { it.txnId }.toSet()
         return db.txns().all().count { isUnknown(it, cats) && it.id !in asked }
     }
 
@@ -529,7 +528,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 val sg = suggestCategory(t.merchant ?: t.note, t.type, t.date, t.amount, t.accountId)
                     ?.takeIf { it.categoryId != t.categoryId && cats[it.categoryId]?.name != "不明" }
                 if (sg != null) add += AiSuggestion(t.id, sg.categoryId, sg.reason)
-                else skipped += AiSuggestion(t.id, -1, LOCAL_SKIP, rejected = true)
+                else skipped += AiSuggestion(t.id, -1, com.enwei.moneymanager.core.LocalSort.SKIP, rejected = true)
                 if ((i + 1) % 20 == 0) onProgress(i + 1, targets.size)
             }
             settings.update { st -> st.copy(aiSuggestions = st.aiSuggestions + add + skipped) }
@@ -550,7 +549,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         val accounts = db.accounts().all().associateBy { it.id }
         val all = db.txns().all()
         // 手機上推測不出來的，開了 AI 之後仍交給 AI 看
-        val asked = settings.value.aiSuggestions.filter { it.reason != LOCAL_SKIP }.map { it.txnId }.toSet()
+        val asked = settings.value.aiSuggestions.filter { com.enwei.moneymanager.core.LocalSort.countsAsAsked(it.reason, aiOn = true) }.map { it.txnId }.toSet()
         val targets = all.filter { isUnknown(it, cats) && it.id !in asked }
         val known = all.filter { it.status == TxnStatus.CONFIRMED && it.type != TxnType.TRANSFER && it.categoryId != null && !isUnknown(it, cats) }
         val zone = ZoneId.systemDefault()
@@ -582,7 +581,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 // 判斷不出來的也記下（標為略過），避免下次重複詢問
                 val skipped = chunk.filter { it.id !in res }.map { AiSuggestion(it.id, -1, "AI 判斷不出來", rejected = true) }
                 if (res.isNotEmpty() || com.enwei.moneymanager.net.GroqAi.lastError == null) {
-                    settings.update { st -> st.copy(aiSuggestions = st.aiSuggestions + add + skipped) }
+                    // 手機上推測不出來的舊紀錄由 AI 的結果取代，同一筆不會出現兩次
+                    val ids = chunk.map { it.id }.toSet()
+                    settings.update { st -> st.copy(aiSuggestions = st.aiSuggestions.filterNot { it.txnId in ids && it.reason == com.enwei.moneymanager.core.LocalSort.SKIP } + add + skipped) }
                 }
                 created += add.size
                 done += chunk.size
