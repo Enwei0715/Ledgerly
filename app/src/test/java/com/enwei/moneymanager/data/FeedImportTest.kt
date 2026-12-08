@@ -66,4 +66,25 @@ class FeedImportTest {
         val r = FeedReport(day = "2026-12-07", summary = "大局", overview = listOf("一", ""), createdAt = 9)
         assertEquals(listOf("大局", "一"), FeedImport.overviewOf(r))
     }
+
+    private fun result(error: String?) = com.enwei.moneymanager.net.FeedClient.SyncResult(
+        com.enwei.moneymanager.core.feed.FeedNews(1, "t", listOf(server("a"))), emptyList(), null, error)
+
+    @Test fun cachedResultDoesNotCountAsFreshCollect() {
+        val st = NewsStore(lastCollect = 5)
+        assertEquals(5L, FeedImport.applyTo(st, result("目前不是 Wi-Fi，沿用上次下載的新聞"), now, 99).lastCollect)
+        assertEquals(99L, FeedImport.applyTo(st, result(null), now, 99).lastCollect)
+    }
+
+    @Test fun phoneMergeKeepsServerFields() {
+        val server = FeedImport.toNewsItem(server("a"))
+        val merged = server.copy(content = "較長的內容", origin = "local", tier = 2, official = false, dims = emptyList())
+        val kept = FeedImport.keepServerFields(server, merged)
+        assertEquals("server", kept.origin); assertTrue(kept.official); assertEquals(listOf("科技"), kept.dims)
+        assertEquals("較長的內容", kept.content)
+    }
+
+    @Test fun feedUrlCarriesVersionToBypassStaleCache() {
+        assertTrue(com.enwei.moneymanager.net.FeedClient.urlOf("news/latest.json", "abc").endsWith("news/latest.json?v=abc"))
+    }
 }

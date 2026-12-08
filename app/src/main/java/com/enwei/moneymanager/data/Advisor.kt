@@ -560,9 +560,18 @@ suspend fun Repository.refreshNews(
     val watch = ds.load().report?.picks.orEmpty().map { "${it.symbol} ${it.name}" }
     // 持股、觀察清單、報告推薦的個股另外在手機上查（伺服器不知道你的持股）
     val extra = (holdings.map { "${it.symbol} ${it.name.orEmpty()}".trim() } + settings.value.watchlist + watch).distinct().take(25)
-    onStep(if (fallback) tr("無法連線至新聞伺服器，已改用手機整理") else tr("整理持股新聞…"))
-    val added = if (extra.isEmpty() && !fallback) 0 else ds.collect(extra, general = fallback)
-    com.enwei.moneymanager.net.InvestData.lastHeadlineError?.let(onStep)
+    // 伺服器格式較新時請使用者更新 App；其他原因一律說明改用手機整理
+    val why = r.error?.takeIf { fallback && it.contains("更新") }
+    onStep(if (fallback) tr(why ?: "無法連線至新聞伺服器，已改用手機整理") else tr("整理持股新聞…"))
+    val added = when {
+        extra.isEmpty() && !fallback -> 0
+        // 伺服器新聞已匯入：持股新聞查詢失敗只提示，不讓整次更新失敗
+        !fallback -> runCatching { ds.collect(extra, general = false) }.getOrElse { e ->
+            onStep(com.enwei.moneymanager.ui.friendlyError(e)); 0
+        }
+        // 沒有伺服器資料：手機查詢失敗就是整次失敗（背景工作稍後重試）
+        else -> ds.collect(extra, general = true).also { com.enwei.moneymanager.net.InvestData.lastHeadlineError?.let(onStep) }
+    }
     ds.tagLocal()
     ds.digestLocal()
     if (fallback) ds.overviewLocal()

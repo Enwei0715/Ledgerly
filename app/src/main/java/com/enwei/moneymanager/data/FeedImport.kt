@@ -50,6 +50,30 @@ object FeedImport {
         return out
     }
 
+    /**
+     * 伺服器資料寫入資料集：新聞依 id 合併、題材重點對應到手機上的新聞、市場報告寫入大局。
+     * 讀的是快取（[com.enwei.moneymanager.net.FeedClient.SyncResult.error] 不是 null）時不更新蒐集時間，
+     * 每日報告才會知道資料不是最新的。
+     */
+    fun applyTo(st: NewsStore, r: com.enwei.moneymanager.net.FeedClient.SyncResult, nowSec: Long, nowMs: Long): NewsStore {
+        val news = r.news ?: return st
+        val items = mergeItems(st.items, news.items.map(::toNewsItem), nowSec)
+        val keep = java.time.Instant.ofEpochSecond(nowSec).atZone(java.time.ZoneId.of("Asia/Taipei")).toLocalDate()
+            .minusDays(NewsDataset.KEEP_DAYS.toLong()).toString()
+        val digests = mergeDigests(st.digests, r.digests.flatMap { it.digests }, items).filterValues { it.day > keep }
+        val report = r.report?.report
+        return st.copy(
+            items = items, digests = digests, lastCollect = if (r.error == null) nowMs else st.lastCollect,
+            overview = report?.let(::overviewOf)?.takeIf { it.isNotEmpty() } ?: st.overview,
+            overviewAt = if (report != null) report.createdAt else st.overviewAt,
+        )
+    }
+
+    /** 手機蒐集到同一則新聞時：內容可更新，伺服器的來源與標記保留。 */
+    fun keepServerFields(current: NewsItem, merged: NewsItem): NewsItem =
+        if (current.origin != "server") merged
+        else merged.copy(origin = current.origin, tier = current.tier, official = current.official, singleSource = current.singleSource, dims = current.dims)
+
     /** 公共市場報告 → 市場大局條列（摘要在第一行）。 */
     fun overviewOf(r: FeedReport): List<String> = (listOf(r.summary) + r.overview).map(String::trim).filter(String::isNotEmpty)
 }

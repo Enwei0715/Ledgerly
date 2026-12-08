@@ -596,7 +596,7 @@ class NewsDataset(context: Context) {
                         incoming.epochSec > current.epochSec && incoming.content.length == current.content.length
                     ) incoming else current
                     val annotation = if (contentImproved || metadataChanged) null else listOf(current, incoming).firstOrNull { it.tagged }
-                    existing[index] = best.copy(
+                    existing[index] = FeedImport.keepServerFields(current, best.copy(
                         id = current.id,
                         tagged = annotation != null,
                         symbols = annotation?.symbols ?: best.symbols,
@@ -606,7 +606,7 @@ class NewsDataset(context: Context) {
                         note = annotation?.note?.takeIf(String::isNotBlank) ?: best.note,
                         tries = if (contentImproved || metadataChanged) 0 else minOf(current.tries, incoming.tries),
                         duplicateCount = maxOf(current.duplicateCount, incoming.duplicateCount).coerceAtLeast(1),
-                    )
+                    ))
                 }
             }
             // 3. 每天上限（只算手機蒐集的）：超過的部分，從還沒標註、分數最低的開始捨棄
@@ -919,17 +919,6 @@ object NewsFilter {
  * 不覆蓋個人化的每日報告（[NewsStore.report]）。沒有任何伺服器資料時不做事。
  */
 suspend fun NewsDataset.importFeed(r: com.enwei.moneymanager.net.FeedClient.SyncResult) {
-    val news = r.news ?: return
-    val nowSec = System.currentTimeMillis() / 1000
-    update { st ->
-        val items = FeedImport.mergeItems(st.items, news.items.map(FeedImport::toNewsItem), nowSec)
-        val keep = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Taipei")).minusDays(NewsDataset.KEEP_DAYS.toLong()).toString()
-        val digests = FeedImport.mergeDigests(st.digests, r.digests.flatMap { it.digests }, items).filterValues { it.day > keep }
-        val report = r.report?.report
-        st.copy(
-            items = items, digests = digests, lastCollect = System.currentTimeMillis(),
-            overview = report?.let(FeedImport::overviewOf)?.takeIf { it.isNotEmpty() } ?: st.overview,
-            overviewAt = if (report != null) report.createdAt else st.overviewAt,
-        )
-    }
+    if (r.news == null) return
+    update { st -> FeedImport.applyTo(st, r, System.currentTimeMillis() / 1000, System.currentTimeMillis()) }
 }

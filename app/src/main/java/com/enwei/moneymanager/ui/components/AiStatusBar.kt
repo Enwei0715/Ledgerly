@@ -82,15 +82,14 @@ fun AiStatusBar(
     val lines = buildList {
         report?.let { r ->
             if (r.running) {
-                // 第一行：階段（蒐集 → thread → 合併 → block → grid → 報告）；第二行：這個階段的進度、剩餘時間、整理完成度
-                val stages = if (r.refreshOnly) 5 else 6
+                // 第一行：階段（下載 → 持股 → 報告）；第二行：這個階段的進度、剩餘時間、整理完成度
+                val stages = if (r.refreshOnly) 2 else 3
                 val stage = NewsStages.of(r.step).coerceAtMost(stages - 1)
                 val eta = r.etaAt?.takeIf { it > now }?.let { "約剩 ${ReportJob.formatDuration(it - now)}" }
                 val detail = listOfNotNull(
                     r.step.removeSuffix("…").takeIf { it.isNotBlank() },
                     eta,
-                    // grid 階段的步驟文字已寫了幾組，不重複
-                    if (grid.blocks > 0 && !r.step.startsWith("grid")) "已整理 ${grid.complete}/${grid.blocks} 組" + (if (grid.unread > 0) "・待標註 ${grid.unread}" else "") else null,
+                    if (grid.blocks > 0) "已整理 ${grid.complete}/${grid.blocks} 組" + (if (grid.unread > 0) "・待標註 ${grid.unread}" else "") else null,
                 ).joinToString("・")
                 add(AiLine("${if (r.refreshOnly) "新聞更新" else "每日報告"} ${stage + 1}/$stages・${NewsStages.full[stage]}",
                     if (r.refreshOnly) "advisor:2" else "advisor:0", true,

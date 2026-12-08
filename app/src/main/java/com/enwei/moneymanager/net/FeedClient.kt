@@ -55,7 +55,7 @@ object FeedClient {
         for (f in FeedSync.changed(local, remote)) {
             // 只接受預期的路徑，避免寫到快取資料夾以外
             if (!Regex("""news/(latest|digest/\d{4}-\d{2}-\d{2}|report/\d{4}-\d{2}-\d{2})\.json""").matches(f.path)) continue
-            runCatching { writeAtomic(cacheFile(ctx, f.path), get(f.path)) }.onFailure { failed += f.path }
+            runCatching { writeAtomic(cacheFile(ctx, f.path), get(f.path, f.sha256)) }.onFailure { failed += f.path }
         }
         // 下載失敗的檔案沿用舊的 manifest 項目，下次再重試
         val old = local?.files.orEmpty().associateBy { it.path }
@@ -88,8 +88,11 @@ object FeedClient {
         return if (f.exists()) runCatching { FeedSync.json.decodeFromString(ser, f.readText()) }.getOrNull() else null
     }
 
-    private fun get(path: String): String {
-        val req = Request.Builder().url(BuildConfig.FEED_BASE + path).header("User-Agent", "Ledgerly/" + BuildConfig.VERSION_NAME).build()
+    /** 檔案網址加上 sha（內容版本）：避開 CDN 還沒更新的舊檔案。 */
+    fun urlOf(path: String, sha: String): String = BuildConfig.FEED_BASE + path + "?v=" + sha
+
+    private fun get(path: String, sha: String = (System.currentTimeMillis() / 60_000).toString()): String {
+        val req = Request.Builder().url(urlOf(path, sha)).header("User-Agent", "Ledgerly/" + BuildConfig.VERSION_NAME).build()
         return Http.client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             resp.body!!.string()
