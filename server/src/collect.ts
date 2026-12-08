@@ -3,6 +3,7 @@ import { googleNewsUrl, parseRss } from "./rss";
 import { toItems } from "./dedupe";
 import { mergeCollected } from "./store";
 import type { Query } from "./config/queries";
+import { OFFICIAL_URLS, officialItems, type Market } from "./official";
 
 /** Google 新聞查詢要帶 User-Agent，否則常回 503。 */
 export const COLLECT_HEADERS = { "User-Agent": "LedgerlyNews/1.0 (+https://enwei.org)", Accept: "application/rss+xml, application/xml" };
@@ -26,6 +27,30 @@ export async function collectAll(fetchFn: typeof fetch, queries: Query[]): Promi
     } catch (e) { failed.push(`${q.q} (${String(e)})`); }
   }
   return { items: [...got.values()], ok, failed };
+}
+
+/** 證交所與櫃買中心重大訊息（櫃買中心對 Cloudflare 一直轉址，改由 Actions 抓）。 */
+export async function collectOfficial(fetchFn: typeof fetch): Promise<Collected> {
+  const items: NewsItem[] = [], failed: string[] = [];
+  let ok = 0;
+  for (const [market, url] of Object.entries(OFFICIAL_URLS) as [Market, string][]) {
+    try {
+      const r = await fetchFn(url, { headers: { "User-Agent": COLLECT_HEADERS["User-Agent"], Accept: "application/json" } });
+      if (!r.ok) { failed.push(`${market} (${r.status})`); continue; }
+      items.push(...await officialItems(await r.json(), market));
+      ok++;
+    } catch (e) { failed.push(`${market} (${String(e)})`); }
+  }
+  return { items, ok, failed };
+}
+
+/** 一次蒐集：Google 新聞＋官方重大訊息。 */
+export async function collectNews(fetchFn: typeof fetch, queries: Query[]): Promise<Collected & { official: number }> {
+  const news = await collectAll(fetchFn, queries);
+  const off = await collectOfficial(fetchFn);
+  const got = new Map(news.items.map(i => [i.id, i]));
+  for (const i of off.items) { const o = got.get(i.id); got.set(i.id, o ? mergeCollected(o, i) : i); }
+  return { items: [...got.values()], ok: news.ok + off.ok, failed: [...news.failed, ...off.failed], official: off.items.length };
 }
 
 /** 切成多段 JSON 陣列，每段不超過 maxBytes（D1 單一 SQL 敘述上限 100KB；中文一字 3 位元組）。 */

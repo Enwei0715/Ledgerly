@@ -40,3 +40,18 @@ it("收件匣格式不對時回空陣列", () => {
   expect(parseInbox("{}")).toEqual([]);
   expect(parseInbox('[{"x":1}]')).toEqual([]);
 });
+
+it("一次蒐集同時包含官方重大訊息，官方網站失敗不影響新聞", async () => {
+  const { collectNews } = await import("../src/collect");
+  const fetchFn = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("news.google.com")) return rss("央行理監事會決議利率不變", 1);
+    if (url.includes("t187ap04_L")) return Response.json([{ "發言日期": "1151207", "發言時間": "73000", "公司代號": "2330", "公司名稱": "台積電", "主旨 ": "重大訊息", "說明": "" }]);
+    return new Response("", { status: 302 });
+  }) as typeof fetch;
+  const r = await collectNews(fetchFn, [{ q: "甲", lang: "zh" }]);
+  expect(r.official).toBe(1);
+  expect(r.items.some(i => i.tier === 1 && i.symbols.includes("2330"))).toBe(true);
+  expect(r.items.some(i => i.tier === 2)).toBe(true);
+  expect(r.failed).toEqual(["tpex (302)"]);
+});

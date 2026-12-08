@@ -2,7 +2,7 @@ import { tick, type Step } from "../src/pipeline";
 import { MemoryStore } from "../src/store";
 import { MemoryBucket } from "../src/publish";
 import { env, fakeDeps, resJson } from "./fakes";
-import { collectAll } from "../src/collect";
+import { collectNews } from "../src/collect";
 import { QUERIES } from "../src/config/queries";
 
 // 2026-12-07（週一）台北 08:00 = UTC 00:00
@@ -34,9 +34,9 @@ function world(now: number, aiDown = false) {
   return deps;
 }
 
-/** 模擬 GitHub Actions：把各查詢的新聞寫進收件匣。 */
+/** 模擬 GitHub Actions：把各查詢的新聞與官方重大訊息寫進收件匣。 */
 async function seeded(now: number, store = new MemoryStore()): Promise<MemoryStore> {
-  store.addInbox((await collectAll(world(now).fetch, QUERIES)).items);
+  store.addInbox((await collectNews(world(now).fetch, QUERIES)).items);
   return store;
 }
 
@@ -61,10 +61,10 @@ it("收件匣有新聞時，第一步收進並清空收件匣，不連外", asyn
   expect(store.items.size).toBeGreaterThan(0);
 });
 
-it("收件匣是空的時不蒐集，也不連 Google 新聞", async () => {
+it("收件匣是空的時不蒐集，也不連 Google 新聞或官方網站", async () => {
   const deps = world(MON_0800);
-  expect(await tick(env, MON_0800, new MemoryStore(), { ...deps, bucket: new MemoryBucket() })).toBe("official");
-  expect(deps.fetched.some(u => u.includes("news.google.com"))).toBe(false);
+  expect(await tick(env, MON_0800, new MemoryStore(), { ...deps, bucket: new MemoryBucket() })).not.toBe("collect");
+  expect(deps.fetched.filter(u => /news.google|twse|tpex/.test(u))).toEqual([]);
 });
 
 it("收件匣格式不對的段落照樣刪除，不會卡住", async () => {
@@ -81,12 +81,11 @@ it("一次執行的連外請求不超過 40", async () => {
   expect(Math.max(...perTick)).toBeLessThanOrEqual(40);
 });
 
-it("依序蒐集、官方、標註、整理、報告、發布，之後進入 idle", async () => {
+it("依序收進、標註、整理、報告、發布，之後進入 idle", async () => {
   const { steps, bucket, store } = await run(MON_0800, 40);
   const first = (s: Step) => steps.indexOf(s);
   expect(first("collect")).toBe(0);
-  expect(first("official")).toBeGreaterThan(first("collect"));
-  expect(first("tag")).toBeGreaterThan(first("official"));
+  expect(first("tag")).toBeGreaterThan(first("collect"));
   expect(first("digest")).toBeGreaterThan(first("tag"));
   expect(first("report")).toBeGreaterThan(first("digest"));
   const afterReport = steps.slice(first("report"));
@@ -138,7 +137,8 @@ it("預設的 fetch 以全域方式呼叫（Workers 不允許改變 this）", as
   const orig = console.error;
   console.error = (...a: unknown[]) => { errors.push(a); };
   try {
-    await tick(env, MON_0800, new MemoryStore(), { bucket: new MemoryBucket() });
+    // 有待標註的新聞，會呼叫 AI（連外）
+    await tick(env, MON_0800, busyStore(1, MON_0800 / 1000), { bucket: new MemoryBucket() });
   } finally {
     globalThis.fetch = real;
     console.error = orig;
@@ -149,8 +149,7 @@ it("預設的 fetch 以全域方式呼叫（Workers 不允許改變 this）", as
 function busyStore(n: number, nowSec: number): MemoryStore {
   const s = new MemoryStore();
   for (let k = 0; k < n; k++) s.items.set("u" + k, baseItem("u" + k, nowSec - k * 30));
-  // 蒐集與官方都剛做過
-  s.kv.set("collect.doneAt", String(nowSec * 1000)); s.kv.set("official.at", String(nowSec * 1000)); s.kv.set("prune.day", "2026-12-07");
+  s.kv.set("prune.day", "2026-12-07");
   s.kv.set("dirty", "1"); s.kv.set("publish.at", String(nowSec * 1000));
   return s;
 }
@@ -224,7 +223,7 @@ it("沒事可做時不讀取整批新聞", async () => {
 
 it("發布失敗時下次重試", async () => {
   const store = new MemoryStore();
-  store.kv.set("collect.doneAt", String(MON_0800)); store.kv.set("official.at", String(MON_0800)); store.kv.set("prune.day", "2026-12-07");
+  store.kv.set("prune.day", "2026-12-07");
   store.kv.set("dirty", "1"); store.kv.set("digest.dirty", "0");
   const broken = { get: async () => null, put: async () => { throw new Error("R2 down"); } } as unknown as MemoryBucket;
   await expect(tick(env, MON_0800, store, { ...world(MON_0800), bucket: broken })).rejects.toThrow();

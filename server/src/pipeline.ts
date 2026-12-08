@@ -6,15 +6,15 @@ import { MODELS, pickTagBatch, usageDay, type AiDeps } from "./ai";
 import { localTag } from "./localTag";
 import { markSingleSource } from "./dedupe";
 import { parseInbox } from "./collect";
-import { OFFICIAL_URLS, officialItems, markOfficial } from "./official";
+import { markOfficial } from "./official";
 import { blocksNeedingDigest, digestBlock, buildReport } from "./digest";
 import { isTradingDay, taipeiDay } from "./holidays";
 import { publish, r2Bucket, type Bucket } from "./publish";
 
-export type Step = "collect" | "official" | "tag" | "digest" | "report" | "publish" | "idle";
+export type Step = "collect" | "tag" | "digest" | "report" | "publish" | "idle";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY_SEC = 86400;
-const OFFICIAL_EVERY = HOUR, RETAG_EVERY = 30 * MIN, REPORT_RETRY = 30 * MIN;
+const RETAG_EVERY = 30 * MIN, REPORT_RETRY = 30 * MIN;
 /** 每次最多收幾段收件匣（每段約 80KB） */
 const INBOX_PER_TICK = 12, TAG_BATCHES = 2, KEEP_DAYS = 14, LOCAL_TAG_MAX = 400, PUBLISH_EVERY = 15 * MIN;
 
@@ -22,7 +22,7 @@ export interface TickDeps extends Partial<AiDeps> { bucket?: Bucket }
 
 /**
  * 每次 Cron 只推進一步（免費方案：每次連外 ≤ 50、CPU 10ms）。
- * 順序：收進收件匣 → 官方 → 標註 → 整理重點 → 重新標註本機標過的 → 報告 → 發布。
+ * 順序：收進收件匣（新聞與官方重大訊息）→ 標註 → 整理重點 → 重新標註本機標過的 → 報告 → 發布。
  */
 export async function tick(env: Env, now: number, store: Store = new D1Store(env.DB), d: TickDeps = {}): Promise<Step> {
   // Workers 的 fetch 必須以全域方式呼叫，不能當成物件方法（否則 Illegal invocation）
@@ -40,7 +40,7 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     await store.set("prune.day", today);
   }
 
-  // 1. 收進 GitHub Actions 蒐集的新聞（Cloudflare 連 Google 新聞常被拒，改由 Actions 抓取後寫入收件匣）
+  // 1. 收進 GitHub Actions 蒐集的新聞與官方重大訊息（Cloudflare 連 Google 新聞常被拒，改由 Actions 抓取後寫入收件匣）
   const inbox = await store.takeInbox(INBOX_PER_TICK);
   if (inbox.length) {
     // 先在記憶體合併，再一次寫入（D1 免費方案每次執行最多 50 個查詢）
@@ -56,23 +56,6 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     await touch();
     await dirty();
     return "collect";
-  }
-
-  // 2. 官方重大訊息
-  if (now - (await num("official.at")) >= OFFICIAL_EVERY) {
-    const got: NewsItem[] = [];
-    for (const [market, url] of Object.entries(OFFICIAL_URLS) as [keyof typeof OFFICIAL_URLS, string][]) {
-      try {
-        const r = await deps.fetch(url);
-        if (r.ok) got.push(...await officialItems(await r.json(), market));
-      } catch (e) { console.error("official failed", market, String(e)); /* 稍後重試 */ }
-    }
-    await store.addItems(got);
-    await relabel(store, nowSec);
-    await store.set("official.at", String(now));
-    await touch();
-    await dirty();
-    return "official";
   }
 
   // 有新資料時每 15 分鐘至少發布一次：App 先拿到關鍵字標註的版本，不必等 AI 全部標完
