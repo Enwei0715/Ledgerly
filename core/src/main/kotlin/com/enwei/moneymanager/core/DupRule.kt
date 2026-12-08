@@ -1,0 +1,75 @@
+package com.enwei.moneymanager.core
+
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** Duplicate rule: each source counts a purchase once; manual entries are only ever "possible" duplicates. */
+object DupRule {
+    const val SCREEN = "SCREEN"
+    const val MANUAL = "MANUAL"
+    private const val AT_TOLERANCE_SECONDS = 120L
+
+    /** A recorded transaction and every source that has reported it. */
+    data class Seen(val txnId: Long, val sources: Set<String>, val income: Boolean, val amountMinor: Long,
+                    val day: LocalDate, val at: LocalDateTime?, val last4: String?)
+
+    /** A new report from one source. */
+    data class Incoming(val source: String, val income: Boolean, val amountMinor: Long,
+                        val day: LocalDate, val at: LocalDateTime?, val last4: String?)
+
+    sealed interface Verdict {
+        data class Same(val txnId: Long) : Verdict
+        data class Possible(val txnId: Long) : Verdict
+        data object New : Verdict
+    }
+
+    private fun last4Agree(a: String?, b: String?) = a == null || b == null || a == b
+
+    private fun atAgree(a: LocalDateTime?, b: LocalDateTime?) =
+        a == null || b == null || Math.abs(Duration.between(a, b).seconds) <= AT_TOLERANCE_SECONDS
+
+    /** Earliest `at` first, null last, ties by lower id. */
+    private val timeOrder = compareBy<Seen, LocalDateTime?>(nullsLast()) { it.at }.thenBy { it.txnId }
+
+    fun match(incoming: Incoming, existing: List<Seen>, exclude: Set<Long> = emptySet()): Verdict {
+        val same = existing.filter {
+            it.txnId !in exclude && it.income == incoming.income &&
+                it.amountMinor == incoming.amountMinor && it.day == incoming.day
+        }.sortedWith(timeOrder)
+        same.firstOrNull {
+            MANUAL !in it.sources && incoming.source !in it.sources &&
+                last4Agree(it.last4, incoming.last4) && atAgree(it.at, incoming.at)
+        }?.let { return Verdict.Same(it.txnId) }
+        val possible = if (incoming.source == MANUAL) same.firstOrNull()
+        else same.firstOrNull { MANUAL in it.sources }
+        return possible?.let { Verdict.Possible(it.txnId) } ?: Verdict.New
+    }
+
+    private fun qualifies(a: Seen, b: Seen): Boolean {
+        if (MANUAL in a.sources || MANUAL in b.sources) return true
+        return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4) && atAgree(a.at, b.at)
+    }
+
+    /** Possible-duplicate pairs (lower id first) in history, excluding dismissed keys "a-b". */
+    fun candidates(seen: List<Seen>, dismissed: Set<String>): List<Pair<Long, Long>> {
+        val out = ArrayList<Pair<Long, Long>>()
+        seen.groupBy { Triple(it.income, it.amountMinor, it.day) }.values.forEach { group ->
+            val sorted = group.sortedWith(timeOrder)
+            val used = HashSet<Long>()
+            for (i in sorted.indices) {
+                val a = sorted[i]
+                if (a.txnId in used) continue
+                for (j in i + 1 until sorted.size) {
+                    val b = sorted[j]
+                    if (b.txnId in used || !qualifies(a, b)) continue
+                    used += a.txnId; used += b.txnId
+                    val lo = minOf(a.txnId, b.txnId); val hi = maxOf(a.txnId, b.txnId)
+                    if ("$lo-$hi" !in dismissed) out += lo to hi
+                    break
+                }
+            }
+        }
+        return out.sortedWith(compareBy({ it.first }, { it.second }))
+    }
+}
