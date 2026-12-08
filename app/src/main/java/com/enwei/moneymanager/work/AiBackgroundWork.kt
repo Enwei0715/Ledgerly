@@ -94,19 +94,19 @@ object AiBackgroundWork {
         val flow = unknownProgress
         flow.value = AiTaskProgress(running = true, step = "整理不明交易…")
         try {
-            if (!GroqAi.enabled) throw IllegalStateException("AI 已停用或尚未設定可用金鑰。")
             val repo = MoneyApp.repo
+            val ai = GroqAi.enabled
             val total = repo.unknownCount()
             if (total == 0) {
                 flow.value = AiTaskProgress(running = false, step = "沒有需要整理的未分類交易")
                 return
             }
             flow.value = AiTaskProgress(running = true, step = "整理不明交易…", done = 0, total = total)
-            val count = repo.aiSortUnknown { done, all ->
-                flow.value = AiTaskProgress(running = true, step = "AI 分類交易 $done / $all…", done = done, total = all)
+            val count = repo.sortUnknown { done, all ->
+                flow.value = AiTaskProgress(running = true, step = (if (ai) "AI 分類交易" else "分類交易") + " $done / $all…", done = done, total = all)
             }
-            if (count == 0 && GroqAi.lastError != null) throw IllegalStateException(GroqAi.lastError!!)
-            flow.value = AiTaskProgress(running = false, step = "已新增 $count 筆 AI 分類建議")
+            if (ai && count == 0 && GroqAi.lastError != null) throw IllegalStateException(GroqAi.lastError!!)
+            flow.value = AiTaskProgress(running = false, step = "已新增 $count 筆" + (if (ai) " AI " else "") + "分類建議")
         } catch (e: CancellationException) {
             flow.value = AiTaskProgress(running = false)
             throw e

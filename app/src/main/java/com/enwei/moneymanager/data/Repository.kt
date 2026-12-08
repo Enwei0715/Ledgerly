@@ -493,7 +493,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         return CategorySuggester.suggest(merchant, at.toLocalDateTime(), cats, rules, history, amountMinor, accountId, dict = ServerRules.merchants)
     }
 
-    // ---------- AI 整理「不明」 ----------
+    // ---------- 整理「不明」 ----------
+
+    private val LOCAL_SKIP = "無法判斷"
 
     /** 沒有分類或分類為「不明」的已確認收支。 */
     private fun isUnknown(t: TxnEntity, cats: Map<Long, CategoryEntity>): Boolean =
@@ -510,6 +512,33 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     }
 
     /**
+     * 整理「不明」交易：有開 AI 且有金鑰時請 AI 判斷；否則在手機上依商家規則、過去紀錄與商家字典推測。
+     * 結果都放進待確認的建議分類（不會直接修改交易）；推測不出來的記為略過，下次不再重複看。
+     */
+    suspend fun sortUnknown(onProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> }): Int {
+        val s = settings.value
+        if (com.enwei.moneymanager.core.LocalSort.useAi(s.aiEnabled, s.hasAiKey)) return aiSortUnknown(onProgress)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val cats = db.categories().all().associateBy { it.id }
+            val asked = settings.value.aiSuggestions.map { it.txnId }.toSet()
+            val targets = db.txns().all().filter { isUnknown(it, cats) && it.id !in asked }
+            onProgress(0, targets.size)
+            val add = ArrayList<AiSuggestion>()
+            val skipped = ArrayList<AiSuggestion>()
+            targets.forEachIndexed { i, t ->
+                val sg = suggestCategory(t.merchant ?: t.note, t.type, t.date, t.amount, t.accountId)
+                    ?.takeIf { it.categoryId != t.categoryId && cats[it.categoryId]?.name != "不明" }
+                if (sg != null) add += AiSuggestion(t.id, sg.categoryId, sg.reason)
+                else skipped += AiSuggestion(t.id, -1, LOCAL_SKIP, rejected = true)
+                if ((i + 1) % 20 == 0) onProgress(i + 1, targets.size)
+            }
+            settings.update { st -> st.copy(aiSuggestions = st.aiSuggestions + add + skipped) }
+            onProgress(targets.size, targets.size)
+            add.size
+        }
+    }
+
+    /**
      * 請 AI 幫「不明」交易挑分類，結果放進待確認的「AI 建議分類」（不會直接修改交易）。
      * 每次送約 8 筆，附上這個人在類似情境（同帳戶、金額相近、時段相近）過去常用的分類當參考。
      */
@@ -520,7 +549,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         fun path(id: Long) = cats[id]?.let { c -> c.parentId?.let { cats[it]?.name + " / " } .orEmpty() + c.name } ?: "?"
         val accounts = db.accounts().all().associateBy { it.id }
         val all = db.txns().all()
-        val asked = settings.value.aiSuggestions.map { it.txnId }.toSet()
+        // 手機上推測不出來的，開了 AI 之後仍交給 AI 看
+        val asked = settings.value.aiSuggestions.filter { it.reason != LOCAL_SKIP }.map { it.txnId }.toSet()
         val targets = all.filter { isUnknown(it, cats) && it.id !in asked }
         val known = all.filter { it.status == TxnStatus.CONFIRMED && it.type != TxnType.TRANSFER && it.categoryId != null && !isUnknown(it, cats) }
         val zone = ZoneId.systemDefault()

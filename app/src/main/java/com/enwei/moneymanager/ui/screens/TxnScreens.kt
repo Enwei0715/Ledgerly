@@ -402,18 +402,17 @@ private fun AiSuggestionSection(lk: Lookups) {
     val open = settings.aiSuggestions.filter { !it.rejected }
     val byId = all.associateBy { it.id }
     val aiOn = settings.aiEnabled && settings.hasAiKey
-    if (!aiOn && open.isEmpty()) return
     // 沒有建議也沒有不明花費時不顯示整塊（避免只剩一行「自動整理完成」）
     if (open.isEmpty() && unknown == 0 && !unknownProgress.running && unknownProgress.error == null) return
     PendingSection(
-        "AI 建議分類" + if (open.isNotEmpty()) "（${open.size}）" else "",
+        (if (aiOn) "AI 建議分類" else "建議分類") + if (open.isNotEmpty()) "（${open.size}）" else "",
         action = if (open.size > 1) ({ TextButton(onClick = { scope.launch { open.forEach { repo.acceptAiSuggestion(it) } } }) { Text("全部接受") } }) else null,
     ) {
-        if (aiOn && unknown > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (unknown > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("有 $unknown 筆不明或未分類的收支", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             OutlinedButton(enabled = !unknownProgress.running, onClick = {
                 scope.launch { com.enwei.moneymanager.work.AiBackgroundWork.runUnknownSort() }
-            }) { Text(if (unknownProgress.running) "整理中…" else "AI 整理") }
+            }) { Text(if (unknownProgress.running) "整理中…" else if (aiOn) "AI 整理" else "整理") }
         }
         if (unknownProgress.running || unknownProgress.error != null) com.enwei.moneymanager.ui.components.AiWorkProgress(unknownProgress, Modifier.fillMaxWidth())
         open.forEachIndexed { i, sg ->
