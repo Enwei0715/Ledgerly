@@ -472,6 +472,12 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         return stale.size
     }
 
+    /** 解析通知：使用者教過的格式 → 伺服器格式庫 → 內建規則（沒有快取時等同只用內建規則）。 */
+    private fun parseNotice(learned: LearnedSource?, pkg: String, title: String?, text: String?): com.enwei.moneymanager.core.ParsedTransaction? =
+        learned?.parse(title, text)
+            ?: com.enwei.moneymanager.core.NotifyRules.parse(ServerRules.rules, pkg, title, text)
+            ?: NotificationParser.parse(title, text)
+
     /** 自動分類（含子分類）：商家規則 → 過去紀錄 → 內建關鍵字 → 同金額固定支出，詳見 [CategorySuggester]。 */
     suspend fun suggestCategory(merchant: String?, type: TxnType, at: Long, amountMinor: Long = 0, accountId: Long? = null): CategorySuggester.Suggestion? {
         if (type == TxnType.TRANSFER) return null
@@ -483,7 +489,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         val history = db.txns().between(at - 730L * 86_400_000, at + 86_400_000)
             .filter { it.type == type && it.categoryId != null && it.status == TxnStatus.CONFIRMED }
             .map { CategorySuggester.Past(it.merchant ?: it.note, it.categoryId!!, it.date.toLocalDateTime(), it.amount, it.accountId) }
-        return CategorySuggester.suggest(merchant, at.toLocalDateTime(), cats, rules, history, amountMinor, accountId)
+        return CategorySuggester.suggest(merchant, at.toLocalDateTime(), cats, rules, history, amountMinor, accountId, dict = ServerRules.merchants)
     }
 
     // ---------- AI 整理「不明」 ----------
@@ -1053,8 +1059,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             return (enabled && broker != null) to lines.joinToString("\n")
         }
         var aiParsed = aiOverride != null
-        val p = aiOverride ?: learned?.parse(title, text)
-            ?: NotificationParser.parse(title, text)
+        val p = aiOverride ?: parseNotice(learned, pkg, title, text)
             ?: (if (!aiHandled && enabled && com.enwei.moneymanager.net.GroqAi.enabled) com.enwei.moneymanager.net.GroqAi.parseNotification(title, text)?.also { aiParsed = true } else null)
             ?: return false to "看不出是交易（找不到金額，或沒有「消費／付款／入帳」等字樣）。若這是交易通知，按「設定辨識方式」。"
         val accounts = db.accounts().all().filter { !it.archived }
@@ -1141,8 +1146,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         val sides = list.mapIndexedNotNull { i, n ->
             if (n.pkg == GMAIL_PACKAGE || isRedacted(n.text)) return@mapIndexedNotNull null
             val learned = s.learnedFor(n.pkg, n.title, n.text)
-            val p = learned?.parse(n.title, n.text)
-                ?: NotificationParser.parse(n.title, n.text) ?: return@mapIndexedNotNull null
+            val p = parseNotice(learned, n.pkg, n.title, n.text) ?: return@mapIndexedNotNull null
             if (p.kind != ParsedKind.TRANSFER_OUT && p.kind != ParsedKind.TRANSFER_IN) return@mapIndexedNotNull null
             val bank = sourceBank(n.pkg, n.title)
             val at = p.occurredAt?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli() ?: n.postedAt
@@ -1340,7 +1344,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             if (NotificationParser.shouldIgnore(NotificationParser.clean(listOfNotNull(notice.title, notice.text).joinToString(" ")))) return@mapIndexedNotNull null
             val learned = s.learnedFor(notice.pkg, notice.title, notice.text)
             if (s.promoSigs.any { it.matches(notice.pkg, listOfNotNull(notice.title, notice.text).joinToString("\n")) }) return@mapIndexedNotNull null
-            if (learned?.parse(notice.title, notice.text) != null || NotificationParser.parse(notice.title, notice.text) != null) {
+            if (parseNotice(learned, notice.pkg, notice.title, notice.text) != null) {
                 return@mapIndexedNotNull null
             }
             val bank = sourceBank(notice.pkg, notice.title)
@@ -1443,7 +1447,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             val missing = listOfNotNull("股數".takeIf { pf.shares == null }, "價格".takeIf { pf.price == null }, "證券帳戶".takeIf { broker == null })
             return IngestResult("PENDING", null, "${if (pf.side == StockSide.SELL) "賣出" else "買進"} ${pf.symbol} ${pf.name.orEmpty()}：缺${missing.joinToString("、")}，到待確認補上", pending = true)
         }
-        var parsed = if (fill != null) null else aiOverride ?: learned?.parse(title, text) ?: NotificationParser.parse(title, text)
+        var parsed = if (fill != null) null else aiOverride ?: parseNotice(learned, pkg, title, text)
         // 規則看不懂、但來自已啟用的銀行／支付 App：請 AI 判讀（結果一律放「待確認」）
         var aiParsed = aiOverride != null
         if (fill == null && parsed == null && !aiHandled && enabled && !isRedacted(text) && com.enwei.moneymanager.net.GroqAi.enabled) {
@@ -1805,7 +1809,12 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // 店名對照：使用者曾把銀行通知裡的這個店名改成別的名字（例如公司登記名稱 → 店家招牌名稱），直接用改過的名字
         // 通知只寫消費類型（「超市/量販」）時不套用對照：不同家超市都會寫成同一個類型
         val aliased = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }?.let { s.merchantAlias[it] }
-        var merchant = aliased ?: p.merchant ?: when (p.kind) {
+        // 沒有使用者對照、也不是類型標籤時，用伺服器字典的標準店名（優先序：使用者確認 → 過去紀錄 → 字典 → 內建）
+        val dictName = if (aliased == null && p.kind == ParsedKind.NORMAL)
+            p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }
+                ?.let { com.enwei.moneymanager.core.MerchantDict.lookup(ServerRules.merchants, it)?.name?.trim()?.takeIf { n -> n.isNotEmpty() } }
+        else null
+        var merchant = aliased ?: dictName ?: p.merchant ?: when (p.kind) {
             ParsedKind.TRANSFER_OUT -> "轉出"
             ParsedKind.TRANSFER_IN -> "轉入"
             else -> null
@@ -1817,9 +1826,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // AI 替代碼店名取了名字或挑了分類：沒有對照依據，放待確認
         var aiGuessed = false
         val pm = p.merchant
-        if (p.kind == ParsedKind.NORMAL && pm != null && (categoryId == null || (aliased == null && looksRaw(pm)))) {
+        if (p.kind == ParsedKind.NORMAL && pm != null && (categoryId == null || (aliased == null && dictName == null && looksRaw(pm)))) {
             aiNameAndCategory(pm, type, occurred)?.let { (name, cat) ->
-                if (name != null && looksRaw(pm)) { merchant = name; aiGuessed = true }
+                if (name != null && dictName == null && looksRaw(pm)) { merchant = name; aiGuessed = true }
                 if (categoryId == null && cat != null) { categoryId = cat; aiNote += "（分類由 AI 推測）"; aiGuessed = true }
             }
         }
