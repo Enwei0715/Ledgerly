@@ -21,6 +21,8 @@ it("通知規則：id 不重複、pattern 可編譯且有 amount 群組、沒有
     expect(["EXPENSE", "INCOME"], r.id).toContain(r.type);
     expect(KINDS, r.id).toContain(r.kind);
     expect(r.samples.length, r.id).toBeGreaterThan(0);
+    expect(r.pkgs.length, r.id).toBeGreaterThan(0);
+    for (const p of r.pkgs) expect(p, r.id).not.toBe("");
   }
 });
 

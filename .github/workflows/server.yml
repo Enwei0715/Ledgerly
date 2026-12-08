@@ -30,6 +30,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # 通知規則的樣本要在 Java 正規表示式引擎（手機實際使用）通過，才能部署
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Java 引擎樣本檢查
+        working-directory: .
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :core:test --tests "*ServerRulesDataTest*"
       # 只有預設分支且已設定 Cloudflare 權杖時才部署
       - name: Deploy
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && env.HAS_CF_TOKEN == 'true'

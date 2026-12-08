@@ -30,6 +30,16 @@ class ServerRulesDataTest {
         }
     }
 
+    @Test fun noRuleMatchesAnotherRulesSamples() {
+        val rules = FeedSync.json.decodeFromString<FeedNotifyFile>(read("notify.json")).rules
+        for (rule in rules) for (s in rule.samples) for (other in rules) {
+            if (other.id == rule.id) continue
+            val pkg = rule.pkgs.first()
+            if (pkg !in other.pkgs) continue
+            assertTrue("${other.id} also matches sample of ${rule.id}", NotifyRules.parse(listOf(other), pkg, s.title, s.text) == null)
+        }
+    }
+
     @Test fun merchantTypesExistInKotlinCodeList() {
         val list = FeedSync.json.decodeFromString<FeedMerchantsFile>(read("merchants.json")).merchants
         assertTrue(list.isNotEmpty())
