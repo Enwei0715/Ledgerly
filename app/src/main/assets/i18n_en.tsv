@@ -3845,3 +3845,4 @@ Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度	Google 
 重複記帳改依「每個來源各數一次」判斷，不再使用 AI。同一筆消費由多個 App 通知時只記一筆；與手動記帳同日同額時列入待確認。	Duplicates are now detected by the rule "each source counts once", without AI. A purchase notified by several apps is recorded once; a notification matching a manual entry on the same day and amount goes to Pending.
 前往待確認	Go to Pending
 可能重複	Possible duplicates
+確認 AI 判讀的通知後自動學會格式	After you confirm a notification read by AI, learn its format automatically

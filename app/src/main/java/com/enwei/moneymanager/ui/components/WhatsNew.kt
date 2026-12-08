@@ -44,7 +44,7 @@ object WhatsNew {
     /** 新的在前 */
     val items = listOf(
         Item("dup-rule-1", "重複記帳判斷", "重複記帳改依「每個來源各數一次」判斷，不再使用 AI。同一筆消費由多個 App 通知時只記一筆；與手動記帳同日同額時列入待確認。",
-            "pending", "前往待確認"),
+            "pending", "前往待確認", need = { it.featureNotif }),
         Item("notify-rules-1", "通知辨識與商家分類", "通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰。",
             "notif", "前往通知", need = { it.featureNotif }),
         Item("api-limits-1", "查詢上限", "Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度。超過上限時改用 OpenStreetMap，用量可在店家位置查看。",

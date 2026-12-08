@@ -128,4 +128,18 @@ class DupRuleTest {
         assertEquals(emptyList<Seen>(), DupRule.adjacentDayCandidates(next, LocalDateTime.of(next, java.time.LocalTime.of(0, 1)),
             listOf(seen(4, setOf("x"), LocalDateTime.of(d, java.time.LocalTime.of(23, 50)))), emptyList()))
     }
+
+    @Test fun twoManualEntriesNeverPair() {
+        val seen = listOf(seen(1, setOf(DupRule.MANUAL), t(8, 0)), seen(2, setOf(DupRule.MANUAL), t(18, 0)))
+        assertEquals(emptyList<Pair<Long, Long>>(), DupRule.candidates(seen, emptySet()))
+    }
+
+    @Test fun receivedTimeIsNotNotificationTime() {
+        // wallet notice without a time in its text, recorded at 12:03; bank notice says 12:00
+        val walletAt = DupRule.seenAt(setOf("com.wallet"), t(12, 3), hasNotificationTime = false)
+        assertEquals(null, walletAt)
+        assertEquals(t(12, 0), DupRule.seenAt(setOf("com.bank"), t(12, 0), hasNotificationTime = true))
+        val ex = listOf(seen(1, setOf("com.wallet"), walletAt))
+        assertEquals(Verdict.Same(1), DupRule.match(inc("com.bank", t(12, 0)), ex))
+    }
 }

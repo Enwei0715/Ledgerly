@@ -28,7 +28,9 @@ object DupRule {
     fun dayOf(occurredAt: LocalDateTime?, receivedAt: LocalDateTime): LocalDate = (occurredAt ?: receivedAt).toLocalDate()
 
     /** A wallet-screen read pairs by day only: any transaction the screen has counted carries no time. */
-    fun seenAt(sources: Set<String>, local: LocalDateTime): LocalDateTime? = if (SCREEN in sources) null else local
+    /** A recorded txn's time counts only when it came from the notification text; wallet screens pair by day. */
+    fun seenAt(sources: Set<String>, local: LocalDateTime, hasNotificationTime: Boolean = true): LocalDateTime? =
+        if (SCREEN in sources || !hasNotificationTime) null else local
 
     private const val EDGE_MINUTES = 2L
 
@@ -69,7 +71,9 @@ object DupRule {
     }
 
     private fun qualifies(a: Seen, b: Seen): Boolean {
-        if (MANUAL in a.sources || MANUAL in b.sources) return true
+        // manual vs an automatic record: listed for the user; two manual entries are two purchases
+        val aManual = MANUAL in a.sources; val bManual = MANUAL in b.sources
+        if (aManual || bManual) return (aManual && b.sources.any { it != MANUAL }) || (bManual && a.sources.any { it != MANUAL })
         return a.sources.none { it in b.sources } && last4Agree(a.last4, b.last4) && atAgree(a.at, b.at)
     }
 
