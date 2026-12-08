@@ -110,6 +110,9 @@ object Cloud {
         _user.value = _user.value?.copy(name = name)
     }
 
+    /** 帳理伺服器用的登入憑證：沒登入或換不到時回 null */
+    suspend fun idTokenOrNull(): String? = if (_user.value == null) null else runCatching { token() }.getOrNull()
+
     /** 有效的 Firebase ID token（過期就用 refresh token 換新的） */
     private suspend fun token(): String = lock.withLock {
         idToken?.takeIf { System.currentTimeMillis() < expiresAt }?.let { return it }

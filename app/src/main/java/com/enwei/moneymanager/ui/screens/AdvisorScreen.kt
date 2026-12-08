@@ -150,8 +150,8 @@ fun AdvisorContent(nav: NavController) {
     val store = live ?: NewsStore()
     // 設定裡關掉 AI：今日報告與問 AI 需要 AI；新聞改在手機上依關鍵字整理（不花額度），紀律照常
     val aiOn = repo.settings.flow.collectAsStateWithLifecycle().value.aiEnabled
-    // 分頁（名稱 → 內容編號）：沒有 AI 時只留新聞與紀律
-    val tabs = if (aiOn) listOf("今日" to 0, "問 AI" to 1, "新聞" to 2, "紀律" to 3) else listOf("新聞" to 2, "紀律" to 3)
+    // 分頁（名稱 → 內容編號）：沒有 AI 時「今日」不顯示；「問 AI」可經帳理伺服器詢問（送出前確認內容）
+    val tabs = if (aiOn) listOf("今日" to 0, "問 AI" to 1, "新聞" to 2, "紀律" to 3) else listOf("新聞" to 2, "問 AI" to 1, "紀律" to 3)
     val shownTab = if (tabs.any { it.second == tab }) tab else tabs.first().second
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
@@ -754,11 +754,47 @@ private fun ChatTab(nav: NavController, store: NewsStore, reload: () -> Unit) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { store.items.associateBy { it.id } }
         com.enwei.moneymanager.work.ChatJob.newsCache = value
     }
+    // 沒有自備金鑰：送到帳理伺服器前，先顯示實際要送出的內容
+    var serverAsk by remember { mutableStateOf<com.enwei.moneymanager.core.AskPayload?>(null) }
+    var needLogin by remember { mutableStateOf(false) }
+    val holdingCodes by MoneyApp.repo.holdings.collectAsStateWithLifecycle(emptyList())
     fun send(q: String) {
         if (q.isBlank() || busy) return
-        input = ""
-        com.enwei.moneymanager.work.ChatJob.ask(ctx, q)
+        if (GroqAi.enabled) {
+            input = ""
+            com.enwei.moneymanager.work.ChatJob.ask(ctx, q)
+            return
+        }
+        if (com.enwei.moneymanager.net.Cloud.user.value == null) { needLogin = true; return }
+        serverAsk = com.enwei.moneymanager.core.AskPayload.build(q,
+            com.enwei.moneymanager.net.TwData.cached().map { it.code to it.name }, holdingCodes.map { it.symbol })
     }
+    serverAsk?.let { p ->
+        AlertDialog(
+            onDismissRequest = { serverAsk = null },
+            title = { Text("送出問題") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("將送出股票代號與問題至帳理伺服器，不含持股數量與帳務資料。", fontSize = AppText.secondary)
+                    Text("問題：${p.question}", fontSize = AppText.secondary)
+                    Text("股票代號：" + p.symbols.ifEmpty { listOf("無") }.joinToString("、"), fontSize = AppText.secondary)
+                    if (p.holdings.isNotEmpty()) Text("持股代號：" + p.holdings.joinToString("、"), fontSize = AppText.secondary)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                serverAsk = null; input = ""
+                com.enwei.moneymanager.work.ChatJob.askServer(ctx, p)
+            }) { Text("送出") } },
+            dismissButton = { TextButton(onClick = { serverAsk = null }) { Text("取消") } },
+        )
+    }
+    if (needLogin) AlertDialog(
+        onDismissRequest = { needLogin = false },
+        title = { Text("需要登入 Google 帳號") },
+        text = { Text("未設定 AI 金鑰時，問題經帳理伺服器回答，需先登入以計算每日次數。", fontSize = AppText.secondary) },
+        confirmButton = { TextButton(onClick = { needLogin = false; nav.navigate("account") }) { Text("登入") } },
+        dismissButton = { TextButton(onClick = { needLogin = false }) { Text("取消") } },
+    )
     LaunchedEffect(autoQ) { autoQ?.let { q -> autoQ = null; send(q) } }
     // 只有出現新訊息才捲動，而且捲到那則訊息的開頭（長回覆從頭讀）；這次開 App 第一次進來直接跳到最後一則
     // （對話最多留 40 則，則數可能不變，所以用最後一則的時間判斷有沒有新訊息）

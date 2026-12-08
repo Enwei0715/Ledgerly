@@ -753,6 +753,19 @@ suspend fun Repository.buildDailyReport(ds: NewsDataset, onStep: (String) -> Uni
  * 投資助理對話：先用搜尋（BM25）從新聞資料集找出和問題相關的新聞；相關新聞不多時，
  * 再抓這幾篇的網頁全文，讓 AI 根據具體內容回答，結論用股票卡片、圖表與新聞編號呈現。
  */
+/**
+ * 沒有自備金鑰時：經帳理伺服器問 AI。只送出使用者確認過的 [p]（問題與股票代號）。失敗時丟出原因（顯示在對話頁）。
+ */
+suspend fun Repository.askServer(ds: NewsDataset, p: com.enwei.moneymanager.core.AskPayload, onStep: (String) -> Unit = {}): ChatMsg? {
+    ds.load()
+    ds.update { st -> if (st.chat.lastOrNull()?.let { it.fromUser && it.text == p.question } == true) st else st.copy(chat = (st.chat + ChatMsg(true, p.question)).takeLast(40)) }
+    onStep("送出問題至帳理伺服器…")
+    val a = com.enwei.moneymanager.net.LedgerlyApi.chat(p).getOrElse { throw IllegalStateException(it.message ?: "帳理伺服器錯誤") }
+    val msg = ChatMsg(false, a.text, points = a.points, newsIds = a.newsIds, basis = "帳理伺服器（新聞）")
+    ds.update { st -> st.copy(chat = (st.chat + msg).takeLast(40)) }
+    return msg
+}
+
 suspend fun Repository.askAdvisor(ds: NewsDataset, question: String, onStep: (String) -> Unit = {}): ChatMsg? {
     val st = ds.load()
     // 重試同一個問題時不重複加進對話

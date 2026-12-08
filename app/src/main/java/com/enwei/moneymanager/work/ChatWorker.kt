@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.enwei.moneymanager.MoneyApp
 import com.enwei.moneymanager.data.askAdvisor
+import com.enwei.moneymanager.data.askServer
 import com.enwei.moneymanager.net.GroqAi
 import com.enwei.moneymanager.ui.tr
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,14 @@ object ChatJob {
         current = MoneyApp.instance.appScope.launch(InChat) { run(app, question) }
     }
 
+    /** 沒有自備金鑰：經帳理伺服器問（內容已由使用者確認） */
+    fun askServer(context: Context, payload: com.enwei.moneymanager.core.AskPayload) {
+        if (state.value?.running == true || payload.question.isBlank()) return
+        val app = context.applicationContext
+        state.value = State(payload.question, System.currentTimeMillis())
+        current = MoneyApp.instance.appScope.launch(InChat) { run(app, payload.question, payload) }
+    }
+
     /** 停止目前的回覆：取消執行中的工作，回覆就算之後回來也不會加進對話。 */
     fun stop(context: Context, question: String? = null) {
         current?.cancel()
@@ -60,15 +69,18 @@ object ChatJob {
             ?: question?.let { State(it, System.currentTimeMillis(), running = false, error = "已停止這次回覆") }
     }
 
-    suspend fun run(context: Context, question: String) {
+    suspend fun run(context: Context, question: String, payload: com.enwei.moneymanager.core.AskPayload? = null) {
         val start = state.value?.startedAt ?: System.currentTimeMillis()
         state.value = State(question, start)
         val r = try {
-            MoneyApp.repo.askAdvisor(MoneyApp.news, question) { s -> state.value = state.value?.takeIf { it.running }?.copy(step = s) ?: state.value }
+            val step: (String) -> Unit = { s -> state.value = state.value?.takeIf { it.running }?.copy(step = s) ?: state.value }
+            if (payload != null) MoneyApp.repo.askServer(MoneyApp.news, payload, step)
+            else MoneyApp.repo.askAdvisor(MoneyApp.news, question, step)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            state.value = State(question, start, running = false, error = "AI 執行失敗：${e.message ?: e.javaClass.simpleName}")
+            state.value = State(question, start, running = false, error = if (payload != null) e.message ?: "帳理伺服器錯誤"
+                else "AI 執行失敗：${e.message ?: e.javaClass.simpleName}")
             null
         }
         if (r == null) {
