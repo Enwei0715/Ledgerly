@@ -368,11 +368,10 @@ private object TileCache {
     /** 最近一次畫面需要的圖磚：排隊輪到時已經不在畫面上（縮放、拖走了）就不下載，避免塞車 */
     @Volatile var visible: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Mapbox 圖磚失敗後本次執行不再重試（直接用 OpenStreetMap），連續失敗 5 次就整個停用，避免重試耗掉每日額度 */
-    private val mbFailedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val mbConsecutiveFails = java.util.concurrent.atomic.AtomicInteger(0)
-    fun mbAllowed(key: String) = mbConsecutiveFails.get() < 5 && key !in mbFailedKeys
-    fun mbOk() { mbConsecutiveFails.set(0) }
-    fun mbFail(key: String) { mbFailedKeys.add(key); mbConsecutiveFails.incrementAndGet() }
+    private val mbGuard = com.enwei.moneymanager.core.places.TileFailureGuard()
+    fun mbAllowed(key: String) = mbGuard.allowed(key)
+    fun mbOk() = mbGuard.ok()
+    fun mbFail(key: String) = mbGuard.fail(key)
     val gate = kotlinx.coroutines.sync.Semaphore(6)
     /** 預先載入另外排隊，不跟畫面上的圖磚搶 */
     val preGate = kotlinx.coroutines.sync.Semaphore(2)
@@ -495,6 +494,7 @@ private fun SpendMap(
                                 if (r.isSuccessful && bytes != null) android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
                             }
                         }.getOrNull()
+                        if (url.startsWith("https://api.mapbox.com")) { if (bmp != null) TileCache.mbOk() else TileCache.mbFail(key) }
                         if (bmp != null) break
                     }
                     if (bmp != null) { TileCache.mem.put(key, bmp.asImageBitmap()); TileCache.failedAt.remove(key) }
