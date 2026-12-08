@@ -1,5 +1,7 @@
 import { tick } from "./pipeline";
-import { googleKeys } from "./auth";
+import { googleKeys, verifyIdToken } from "./auth";
+import { D1Counter, handleChat } from "./ask";
+import { D1Store } from "./d1store";
 
 /** 帳理共用伺服器：Cron 每 5 分鐘推進一步新聞整理；HTTP 處理健康檢查、問 AI、格式回報與管理 API（api.enwei.org）。 */
 export interface Env {
@@ -29,8 +31,13 @@ export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Pro
   if (path === "/health") return new Response("ok");
   if (!env) return new Response("not found", { status: 404 });
   const d = deps ?? liveDeps();
-  if (path === "/v1/chat" || path === "/v1/report") return new Response("not implemented", { status: 501 });
-  void d;
+  const verify = (t: string) => verifyIdToken(t, env.FIREBASE_PROJECT_ID ?? "", d.now, d.keys);
+  if (path === "/v1/chat") {
+    const store = new D1Store(env.DB);
+    return handleChat(req, env, { ai: { fetch: d.fetch, now: d.now, usage: store }, counter: new D1Counter(env.DB),
+      now: d.now, verify, news: s => store.recent(s) });
+  }
+  if (path === "/v1/report") return new Response("not implemented", { status: 501 });
   return new Response("not found", { status: 404 });
 }
 
