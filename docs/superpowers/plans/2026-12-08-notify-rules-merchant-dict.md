@@ -239,3 +239,15 @@
 - [ ] **Step 4: i18n_en.tsv:** append every new string (WhatsNew text, any new status text from Task 5).
 - [ ] **Step 5: Build** `./gradlew :app:assembleGithubDebug` — expected BUILD SUCCESSFUL.
 - [ ] **Step 6: Commit** `通知格式庫與商家字典：更新說明、隱私權政策與英文翻譯`.
+
+---
+
+## Follow-ups left after the final review (can wait)
+
+- News sync shows 「無法連線」 when only a rules file failed; pass the failing file to the message and surface the schema error text.
+- `ServerRules.load` runs on the main thread at start-up (two ~20 KB files); move it to the background scope.
+- Tiles served from the OkHttp disk cache still count against `MAPBOX_TILES`.
+- Dictionary: add key `"uber eats"`; `previewNotification` does not show the dictionary name; `learnMerchantAlias` gates block aliases for dictionary names such as 全家; `branchNear` now receives the dictionary name.
+- Rules: merchant groups stop at a space; nested-quantifier check is a heuristic; `ServerRulesDataTest` compares kind/type with the rule's own values (add expected kind/type to `NotifySample`).
+- Sinopac (永豐) server rules were removed for lack of a package name; add them back with the real package.
+- `server.yml` does not re-run the Java sample check on `core/**` changes.
