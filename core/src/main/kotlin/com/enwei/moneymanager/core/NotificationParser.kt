@@ -56,6 +56,8 @@ object NotificationParser {
     /** 取消交易：同時寫了退款、刷退時是退錢給你（收入），其他取消通知略過 */
     private val cancelled = Regex("取消交易|交易已取消|已取消")
     private val refundWords = listOf("退款", "刷退", "退回原卡", "退貨")
+    /** 作廢／取消授權／沖正：先前那筆消費不成立，記為退款（與原消費相抵，淨支出為 0） */
+    private val voidWords = Regex("取消授權|授權取消|消費取消|沖正|撤銷|退刷")
     /** 行銷字眼：只有在通知不像實際交易（沒有卡號末碼、刷卡或消費金額）時才當成廣告略過，「享優惠回饋」的消費照記 */
     /**
      * 信用卡帳單通知（「本期帳單已產生，應繳總金額 12,438」）：是帳單金額，不是一筆消費；
@@ -166,7 +168,7 @@ object NotificationParser {
     fun shouldIgnore(text: String): Boolean =
         ignoreKeywords.any { text.contains(it, ignoreCase = true) } || otpWord.containsMatchIn(text) || isStatement(text) ||
             passwordNotice.containsMatchIn(text) ||
-            (cancelled.containsMatchIn(text) && refundWords.none { text.contains(it) }) ||
+            (cancelled.containsMatchIn(text) && refundWords.none { text.contains(it) } && !voidWords.containsMatchIn(text)) ||
             (softIgnore.any { text.contains(it) } && !txnEvidence.containsMatchIn(text)) ||
             englishIgnore.any { text.contains(it, ignoreCase = true) }
 
@@ -233,7 +235,8 @@ object NotificationParser {
         val has = { list: List<String> -> list.any { full.contains(it, ignoreCase = true) } }
         val (type, kind) = when {
             // 退款、退貨即使含「消費」字樣仍屬收入
-            full.contains("退款") || full.contains("退貨") || full.contains("刷退") || full.contains("refund", ignoreCase = true) -> ParsedType.INCOME to ParsedKind.NORMAL
+            full.contains("退款") || full.contains("退貨") || full.contains("刷退") || voidWords.containsMatchIn(full) ||
+                full.contains("refund", ignoreCase = true) -> ParsedType.INCOME to ParsedKind.NORMAL
             // 薪資、獎金、利息、股利是真正的收入，不是自己帳戶間的轉入
             listOf("薪資", "薪轉", "獎金", "利息", "股利", "股息").any { full.contains(it) } && !full.contains("轉出") -> ParsedType.INCOME to ParsedKind.NORMAL
             // 信用卡款自動扣繳／繳款（銀行帳戶扣款，不是刷卡消費）

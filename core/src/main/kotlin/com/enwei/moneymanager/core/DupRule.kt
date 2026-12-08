@@ -13,11 +13,14 @@ object DupRule {
     /** A recorded transaction and every source that has reported it. */
     data class Seen(val txnId: Long, val sources: Set<String>, val income: Boolean, val amountMinor: Long,
                     val day: LocalDate, val at: LocalDateTime?, val last4: String?,
-                    val merchant: String? = null, val accountId: Long? = null)
+                    val merchant: String? = null, val accountId: Long? = null,
+                    /** When the notice reached the phone (used only when no time is written in it); null for wallet screens. */
+                    val arrived: LocalDateTime? = null)
 
     /** A new report from one source. */
     data class Incoming(val source: String, val income: Boolean, val amountMinor: Long,
-                        val day: LocalDate, val at: LocalDateTime?, val last4: String?)
+                        val day: LocalDate, val at: LocalDateTime?, val last4: String?,
+                        val arrived: LocalDateTime? = null)
 
     sealed interface Verdict {
         data class Same(val txnId: Long) : Verdict
@@ -71,6 +74,21 @@ object DupRule {
 
     private fun last4Agree(a: String?, b: String?) = a == null || b == null || a == b
 
+    /** Payment apps and their company names, as banks write them (spaces removed). */
+    private val channels = listOf("連加", "LINEPay", "街口", "JKO", "全支付", "悠遊付", "ApplePay", "GooglePay", "台灣Pay",
+        "SamsungPay", "拍錢包", "iPASS", "一卡通", "歐付寶", "橘子支付", "全盈", "PayPal")
+
+    /** A notice with no time written in it is compared by when it arrived, within this window. */
+    private const val ARRIVAL_TOLERANCE_SECONDS = 600L
+
+    private fun timesAgree(s: Seen, inc: Incoming): Boolean {
+        if (s.at != null && inc.at != null) return atAgree(s.at, inc.at)
+        val x = s.at ?: s.arrived
+        val y = inc.at ?: inc.arrived
+        // wallet screens carry no time: paired by day
+        return x == null || y == null || Math.abs(Duration.between(x, y).seconds) <= ARRIVAL_TOLERANCE_SECONDS
+    }
+
     private fun atAgree(a: LocalDateTime?, b: LocalDateTime?) =
         a == null || b == null || Math.abs(Duration.between(a, b).seconds) <= AT_TOLERANCE_SECONDS
 
@@ -84,7 +102,7 @@ object DupRule {
         }.sortedWith(timeOrder)
         same.firstOrNull {
             MANUAL !in it.sources && incoming.source !in it.sources &&
-                last4Agree(it.last4, incoming.last4) && atAgree(it.at, incoming.at)
+                last4Agree(it.last4, incoming.last4) && timesAgree(it, incoming)
         }?.let { return Verdict.Same(it.txnId) }
         val possible = if (incoming.source == MANUAL) same.firstOrNull()
         else same.firstOrNull { MANUAL in it.sources }
@@ -103,6 +121,8 @@ object DupRule {
     /** Both name a store, the names do not overlap, and they were booked to different accounts: two purchases. */
     private fun differentPlace(a: Seen, b: Seen): Boolean {
         if (a.accountId == null || b.accountId == null || a.accountId == b.accountId) return false
+        // a payment app's name (LINE Pay、連加、街口…) says nothing about where the purchase was made
+        if (listOf(a.merchant, b.merchant).any { m -> m != null && channels.any { m.replace(" ", "").contains(it, ignoreCase = true) } }) return false
         fun key(m: String?) = m?.takeIf { !CategoryGuesser.isGenericMerchant(it) }?.let(CategorySuggester::canonical)?.takeIf { it.isNotEmpty() }
         val x = key(a.merchant) ?: return false
         val y = key(b.merchant) ?: return false

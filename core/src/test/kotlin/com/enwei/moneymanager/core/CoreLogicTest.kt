@@ -775,4 +775,13 @@ class AutopayAfterDueTest {
         org.junit.Assert.assertEquals("全家", NotificationParser.balanceBrackets("【全家】"))
         org.junit.Assert.assertEquals("咖啡店", NotificationParser.balanceBrackets("咖啡店)"))
     }
+
+    @org.junit.Test fun voidedChargeIsARefund() {
+        for (text in listOf("您的信用卡末四碼1234 消費 NT$750 已取消授權，商店：台灣高鐵",
+                            "國泰世華信用卡末四碼1234 消費取消 NT$750 台灣高鐵",
+                            "末四碼1234 交易沖正 NT$750",
+                            "信用卡末四碼1234 退刷 NT$750 台灣高鐵")) {
+            org.junit.Assert.assertEquals(text, ParsedType.INCOME, NotificationParser.parse("國泰世華", text)?.type)
+        }
+    }
 }

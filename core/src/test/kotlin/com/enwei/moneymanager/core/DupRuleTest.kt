@@ -191,4 +191,22 @@ class DupRuleTest {
         // same account (e.g. the bank and its e-mail): still listed
         assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(a, b.copy(accountId = 1)), emptySet()))
     }
+
+    @Test fun paymentAppNameIsNotAStore() {
+        val bank = seen(1, setOf("com.cathay"), t(18, 21)).copy(merchant = "連加網路商業", accountId = 1)
+        val pay = seen(2, setOf("jp.naver.line"), t(18, 40)).copy(merchant = "全家", accountId = 2)
+        assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(bank, pay), emptySet()))
+        assertEquals(listOf(1L to 2L), DupRule.candidates(listOf(bank.copy(merchant = "Pi 拍錢包"), pay), emptySet()))
+    }
+
+    @Test fun noticeWithoutTimeMergesOnlyNearArrival() {
+        val bank = seen(1, setOf("com.bank"), null).copy(arrived = t(12, 5))
+        assertEquals(Verdict.Same(1), DupRule.match(inc("mail", null).copy(arrived = t(12, 12)), listOf(bank)))
+        assertEquals(Verdict.New, DupRule.match(inc("mail", null).copy(arrived = t(15, 0)), listOf(bank)))
+        // one side states a time, the other only arrived: compared the same way
+        assertEquals(Verdict.Same(1), DupRule.match(inc("mail", t(12, 8)), listOf(bank)))
+        assertEquals(Verdict.New, DupRule.match(inc("mail", t(18, 0)), listOf(bank)))
+        // wallet screens carry no time at all: still paired by day
+        assertEquals(Verdict.Same(1), DupRule.match(inc(DupRule.SCREEN, null), listOf(bank)))
+    }
 }

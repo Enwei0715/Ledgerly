@@ -1710,7 +1710,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // 重複判斷：每個來源各數一次。別的來源（銀行、支付 App、錢包畫面）已記過同一筆 → 合併；
         // 同一個來源再來一則同金額的通知 → 是另一筆消費；手動記的同金額同一天 → 只是「可能重複」，照樣記下。
         val receivedAt = postedAt.toLocalDateTime()
-        val incoming = DupRule.Incoming(pkg, type == TxnType.INCOME, p.amountMinor, DupRule.dayOf(p.occurredAt, receivedAt), p.occurredAt, p.cardLast4)
+        val incoming = DupRule.Incoming(pkg, type == TxnType.INCOME, p.amountMinor, DupRule.dayOf(p.occurredAt, receivedAt), p.occurredAt, p.cardLast4, arrived = receivedAt)
         val seenList = if (recordAnyway) emptyList() else buildList {
             addAll(seenOn(incoming.day))
             // 剛過午夜或午夜前兩分鐘內：相鄰那一天的同一筆也要比對（算成同一天來比）
@@ -1983,7 +1983,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             val local = t.date.toLocalDateTime()
             val last4 = t.externalKey?.takeIf { it.startsWith("N:") }?.substringBefore('#')?.substringAfterLast(':')?.takeIf { it.length == 4 && it.all(Char::isDigit) }
             DupRule.Seen(t.id, sources, t.type == TxnType.INCOME, t.amount, local.toLocalDate(), DupRule.seenAt(sources, local, hasNotificationTime = t.externalKey?.startsWith("N:") == true), last4,
-                merchant = t.merchant, accountId = t.accountId)
+                merchant = t.merchant, accountId = t.accountId,
+                // 通知裡沒寫時間的交易，日期就是通知到達的時間
+                arrived = if (DupRule.SCREEN in sources || DupRule.MANUAL in sources) null else local)
         }
     }
 
