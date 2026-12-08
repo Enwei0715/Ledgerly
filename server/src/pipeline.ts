@@ -47,7 +47,7 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     const got = new Map<string, NewsItem>();
     for (const q of QUERIES.slice(cursor, cursor + QUERIES_PER_TICK)) {
       try {
-        const r = await deps.fetch(googleNewsUrl(q));
+        const r = await deps.fetch(googleNewsUrl(q), { headers: { "User-Agent": "LedgerlyNews/1.0 (+https://enwei.org)", "Accept": "application/rss+xml, application/xml" } });
         if (!r.ok) { console.warn("collect status", r.status, q.q); continue; }
         for (const i of await toItems(parseRss(await r.text()), q.q, q.lang)) {
           const o = got.get(i.id);
