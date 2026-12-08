@@ -3846,3 +3846,18 @@ Google 與 Mapbox 查詢設每日、每月上限，不超過免費額度	Google 
 前往待確認	Go to Pending
 可能重複	Possible duplicates
 確認 AI 判讀的通知後自動學會格式	After you confirm a notification read by AI, learn its format automatically
+
+商店地圖	Store map
+不用金鑰也能依位置推測店家：內建商店地圖（OpenStreetMap）。地圖於 Wi-Fi 下自動下載，在手機上查詢，位置不會上傳。	Guess the store from your location without any key: a built-in store map (OpenStreetMap). It downloads automatically on Wi-Fi and is searched on the phone; your location is not uploaded.
+整理不明花費	Sort unknown spending
+不用 AI 也能整理不明花費：依商家規則、過去紀錄與商家字典推測分類，確認後才套用。	Sort unknown spending without AI: categories are suggested from your merchant rules, past records and the merchant dictionary, and applied only after you confirm.
+前往待確認	Go to Pending
+建議分類	Suggested categories
+整理	Sort
+分類交易	Sorting transactions
+分類建議	category suggestions
+無法判斷	Can't tell
+管理已記錄的店家位置；未設定金鑰時使用內建商店地圖（OpenStreetMap），設定 Google Places 或 Mapbox 金鑰可提高準確度。	Manage saved store locations. Without a key the built-in store map (OpenStreetMap) is used; a Google Places or Mapbox key improves accuracy.
+未設定金鑰時使用內建商店地圖（© OpenStreetMap 貢獻者）；設定 Google Places 金鑰可提升準確度，點選即可查看申請步驟。	Without a key the built-in store map (© OpenStreetMap contributors) is used; a Google Places key improves accuracy. Tap to see how to get one.
+商店地圖（© OpenStreetMap 貢獻者）	Store map (© OpenStreetMap contributors)
+Google 內建查詢	Built-in Google lookup

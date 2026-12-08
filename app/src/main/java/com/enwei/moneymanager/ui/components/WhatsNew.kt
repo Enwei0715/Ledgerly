@@ -43,6 +43,10 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("store-map-1", "商店地圖", "不用金鑰也能依位置推測店家：內建商店地圖（OpenStreetMap）。地圖於 Wi-Fi 下自動下載，在手機上查詢，位置不會上傳。",
+            "merchants", "前往店家位置"),
+        Item("local-sort-1", "整理不明花費", "不用 AI 也能整理不明花費：依商家規則、過去紀錄與商家字典推測分類，確認後才套用。",
+            "pending", "前往待確認"),
         Item("dup-rule-1", "重複記帳判斷", "重複記帳改依「每個來源各數一次」判斷，不再使用 AI。同一筆消費由多個 App 通知時只記一筆；與手動記帳同日同額時列入待確認。",
             "pending", "前往待確認", need = { it.featureNotif }),
         Item("notify-rules-1", "通知辨識與商家分類", "通知辨識與商家分類由帳理伺服器定期更新，無須設定 AI 金鑰。",

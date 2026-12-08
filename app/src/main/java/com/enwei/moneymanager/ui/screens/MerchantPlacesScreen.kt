@@ -178,8 +178,8 @@ fun MerchantPlacesScreen(nav: NavController) {
     }
 
     Scaffold(topBar = { BackTopBar("店家位置", { nav.popBackStack() }) }) { pad ->
-        com.enwei.moneymanager.ui.components.PageTour("merchants", listOfNotNull(
-            com.enwei.moneymanager.ui.components.Coach.Step("mp.google", "店家搜尋", "設定 Google Places 金鑰可提升店家搜尋的準確度，點選即可查看申請步驟。"),
+        com.enwei.moneymanager.ui.components.PageTour("merchants2", listOfNotNull(
+            com.enwei.moneymanager.ui.components.Coach.Step("mp.google", "店家搜尋", "未設定金鑰時使用內建商店地圖（© OpenStreetMap 貢獻者）；設定 Google Places 金鑰可提升準確度，點選即可查看申請步驟。"),
             if (missing.isNotEmpty()) com.enwei.moneymanager.ui.components.Coach.Step("mp.auto", "自動找", "為尚無位置的店家一併搜尋；有多個結果者會標示「選擇」，由您挑選。") else null,
             com.enwei.moneymanager.ui.components.Coach.Step(null, "每一家店", "點選店家可搜尋正確店家、更改名稱，或於地圖上指定位置。"),
         ))
