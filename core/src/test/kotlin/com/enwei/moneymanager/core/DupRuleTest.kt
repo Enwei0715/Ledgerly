@@ -95,4 +95,10 @@ class DupRuleTest {
         )
         assertEquals(emptyList<Pair<Long, Long>>(), DupRule.candidates(s, setOf("1-2")))
     }
+
+    @Test fun dayOfPrefersNotificationTime() {
+        val received = LocalDateTime.of(2026, 12, 9, 0, 1)
+        assertEquals(d, DupRule.dayOf(t(23, 59), received))
+        assertEquals(LocalDate.of(2026, 12, 9), DupRule.dayOf(null, received))
+    }
 }

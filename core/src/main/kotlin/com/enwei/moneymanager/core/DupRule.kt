@@ -24,6 +24,9 @@ object DupRule {
         data object New : Verdict
     }
 
+    /** The day an incoming report belongs to: the in-notification time's date if present, else when it was received. */
+    fun dayOf(occurredAt: LocalDateTime?, receivedAt: LocalDateTime): LocalDate = (occurredAt ?: receivedAt).toLocalDate()
+
     private fun last4Agree(a: String?, b: String?) = a == null || b == null || a == b
 
     private fun atAgree(a: LocalDateTime?, b: LocalDateTime?) =

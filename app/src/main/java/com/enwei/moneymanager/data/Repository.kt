@@ -3,6 +3,7 @@ package com.enwei.moneymanager.data
 import androidx.room.withTransaction
 import com.enwei.moneymanager.MoneyApp
 import com.enwei.moneymanager.core.CardCycle
+import com.enwei.moneymanager.core.DupRule
 import com.enwei.moneymanager.core.CategoryGuesser
 import com.enwei.moneymanager.core.CategorySuggester
 import com.enwei.moneymanager.core.BankDirectory
@@ -1742,36 +1743,36 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                     "手續費退佣 $amountText → ${account.name}（校正估算金額）")
             }
         }
-        // 錢包畫面先讀到、或自己先手動記了同一筆：合併成一筆（帳戶以通知為準，商家名稱保留較完整的）
-        if (p.kind == ParsedKind.NORMAL) db.txns().between(occurred - 86_400_000L, occurred + 86_400_000L).firstOrNull {
-            it.type == type && it.amount == p.amountMinor &&
-                (kotlin.math.abs(it.date - occurred) <= 15L * 60 * 1000 ||
-                    // 錢包畫面只有日期（記在當天 0:00）
-                    (it.source == TxnSource.SCREEN && it.date.toLocalDate() == occurred.toLocalDate() &&
-                        java.time.Instant.ofEpochMilli(it.date).atZone(ZoneId.systemDefault()).toLocalTime() == LocalTime.MIDNIGHT)) &&
-                (it.source == TxnSource.SCREEN || (it.source == TxnSource.MANUAL && (it.accountId == null || it.accountId == account?.id)))
-        }?.let { other ->
-            val name = if (weakMerchant(other.merchant) && !weakMerchant(p.merchant)) p.merchant else other.merchant
-            val updated = other.copy(
-                accountId = account?.id ?: other.accountId, merchant = name,
-                categoryId = other.categoryId ?: suggestCategory(name, type, occurred, p.amountMinor, account?.id)?.categoryId,
-            )
-            return merged(other, updated, "${type.label} $amountText ${name.orEmpty()}（和${if (other.source == TxnSource.SCREEN) "錢包畫面" else "手動記帳"}的同一筆合併）")
+        // 重複判斷：每個來源各數一次。別的來源（銀行、支付 App、錢包畫面）已記過同一筆 → 合併；
+        // 同一個來源再來一則同金額的通知 → 是另一筆消費；手動記的同金額同一天 → 只是「可能重複」，照樣記下。
+        val receivedAt = postedAt.toLocalDateTime()
+        val incoming = DupRule.Incoming(pkg, type == TxnType.INCOME, p.amountMinor, DupRule.dayOf(p.occurredAt, receivedAt), p.occurredAt, p.cardLast4)
+        val seenList = if (recordAnyway) emptyList() else buildList {
+            addAll(seenOn(incoming.day))
+            // 剛過午夜兩分鐘內：前一天 23:5x 的同一筆也要比對（算成同一天來比）
+            val clock = p.occurredAt ?: receivedAt
+            if (clock.toLocalTime() < LocalTime.of(0, 2)) seenOn(incoming.day.minusDays(1)).forEach { sn ->
+                if (sn.at != null && kotlin.math.abs(java.time.Duration.between(sn.at, clock).seconds) <= 120) add(sn.copy(day = incoming.day))
+            }
         }
-        // 多個 App 同時通知同一筆消費（例如信用卡 + 支付 App）：不重複記帳，
-        // 但先記的那筆只有支付工具名稱（LINE Pay）、這則有真正的店名（銀行通知的「實際商店名稱」）時，補上店名與分類
-        // 同一個 App 三分鐘內又來一則同金額、內容不同的通知：多半是連續兩筆同額消費（例如買兩杯飲料分開刷），
-        // 不是另一個 App 對同一筆的通知 → 照樣記下，但放待確認讓使用者確認不是重複
-        var secondSame = false
-        // 兩則通知都寫了精確到秒的交易時間、而且時間不同：是兩筆交易（例如同時買兩張票分開刷），不是同一筆的重複通知
-        val exactTime = p.occurredAt?.let { it.second != 0 || it.nano != 0 || Regex("""\d{1,2}:\d{2}:\d{2}""").containsMatchIn(raw0) } == true
-        // 兩邊都要有秒數才算不同筆（錢包通知只到分鐘、銀行到秒時，是同一筆）
-        fun distinct(o: TxnEntity) = exactTime && o.externalKey?.startsWith("N:") == true &&
-            // 秒數後面必定接「:卡號或來源」：只到分鐘的「T12:30:1234」不能把卡號末四碼當成秒數
-            Regex("""T\d{2}:\d{2}:\d{2}:""").containsMatchIn(o.externalKey.orEmpty()) && kotlin.math.abs(o.date - occurred) >= 1000
-        nearby.firstOrNull { it.type == type && kotlin.math.abs(it.date - occurred) <= 3 * 60_000 && !distinct(it) }
-            ?.takeIf { other -> (log.countForTxnFromPkg(other.id, pkg) == 0).also { if (!it) secondSame = true } }
-            ?.let { other ->
+        val verdict = DupRule.match(incoming, seenList)
+        // Task 4: AutoAccuracy.onPossibleDuplicate
+        @Suppress("UNUSED_VARIABLE") val possibleDup = verdict as? DupRule.Verdict.Possible
+        val sameOther = (verdict as? DupRule.Verdict.Same)?.let { db.txns().get(it.txnId) }
+            // 錢包畫面的合併只限一般消費（和以前一樣）；單邊轉帳等不併進畫面讀到的消費
+            ?.takeIf { p.kind == ParsedKind.NORMAL || it.source == TxnSource.NOTIFICATION }
+        sameOther?.let { other ->
+            if (other.source == TxnSource.SCREEN) {
+                // 錢包畫面先讀到：合併成一筆（帳戶以通知為準，商家名稱保留較完整的）
+                val name = if (weakMerchant(other.merchant) && !weakMerchant(p.merchant)) p.merchant else other.merchant
+                val updated = other.copy(
+                    accountId = account?.id ?: other.accountId, merchant = name,
+                    categoryId = other.categoryId ?: suggestCategory(name, type, occurred, p.amountMinor, account?.id)?.categoryId,
+                )
+                return merged(other, updated, "${type.label} $amountText ${name.orEmpty()}（和錢包畫面的同一筆合併）")
+            }
+            // 多個 App 通知同一筆消費（例如信用卡 + 支付 App）：不重複記帳，
+            // 但先記的那筆只有支付工具名稱（LINE Pay）、這則有真正的店名（銀行通知的「實際商店名稱」）時，補上店名與分類
             // 實際扣款的帳戶：支付 App 的通知先到時先記在電子錢包，接著銀行／信用卡也通知同一筆
             // （錢包綁卡付款，錢其實是從卡片扣的）→ 帳戶改成那張卡或那個銀行帳戶。
             // 不論哪一家錢包、哪一家銀行都適用；反過來（銀行先到、錢包後到）則保留銀行帳戶。
@@ -1905,7 +1906,6 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             guessedNearby -> "（店家依位置推測，不確定）"
             catFromPlace -> "（分類依同地點其他店家推測）"
             aiGuessed -> "（店名或分類由 AI 推測）"
-            secondSame -> "（同一來源三分鐘內第二筆同金額，請確認不是重複）"
             sameText -> "（和稍早另一則通知內容相同，請確認不是重複）"
             aiParsed && !aiAmountOk -> "（AI 判讀的金額不在通知原文中）"
             account != null && accountByEvidence == null -> "（帳戶為預設帳戶，請確認）"
@@ -1996,16 +1996,32 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         m in setOf("轉出", "轉入", "儲值", "電支儲值", "提款")
 
     /**
-     * 找已經記過的同一筆：同收支、同金額，時間在 15 分鐘內（畫面只有日期時同一天），
-     * 而且記在這個錢包、或是從通知來的（例如錢包綁信用卡，刷卡通知先到）。
+     * 當天（本機時區）的收支交易與各自的回報來源，供重複判斷（DupRule）。
+     * 只含手動、通知、錢包畫面三種來源的紀錄（和以前的重複檢查範圍相同）；轉帳不算。
      */
-    private fun findSameTxn(all: List<TxnEntity>, type: TxnType, amount: Long, millis: Long, dateOnly: Boolean, walletId: Long?, claimed: Set<Long>): TxnEntity? {
-        val day = millis.toLocalDate()
-        return all.firstOrNull { t ->
-            t.id !in claimed && t.type == type && t.amount == amount && t.externalKey?.startsWith("AX:") != true &&
-                (if (dateOnly) t.date.toLocalDate() == day else kotlin.math.abs(t.date - millis) <= 15L * 60 * 1000) &&
-                (t.accountId == walletId || t.source == TxnSource.NOTIFICATION)
+    private suspend fun seenOn(day: LocalDate): List<DupRule.Seen> {
+        val zone = ZoneId.systemDefault()
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        return db.txns().between(from, to).mapNotNull { t ->
+            if (t.type != TxnType.EXPENSE && t.type != TxnType.INCOME) return@mapNotNull null
+            if (t.source != TxnSource.NOTIFICATION && t.source != TxnSource.SCREEN && t.source != TxnSource.MANUAL) return@mapNotNull null
+            val sources = HashSet(db.notificationLog().packagesForTxn(t.id))
+            if (t.source == TxnSource.SCREEN) sources += DupRule.SCREEN
+            if (t.source == TxnSource.MANUAL) sources += DupRule.MANUAL
+            val local = t.date.toLocalDateTime()
+            // 錢包畫面只有日期時記在當天 0:00：沒有時間可比
+            val dateOnly = t.source == TxnSource.SCREEN && local.toLocalTime() == LocalTime.MIDNIGHT
+            val last4 = t.externalKey?.takeIf { it.startsWith("N:") }?.substringAfterLast(':')?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            DupRule.Seen(t.id, sources, t.type == TxnType.INCOME, t.amount, local.toLocalDate(), if (dateOnly) null else local, last4)
         }
+    }
+
+    /** 找已經記過的同一筆（只有其他來源記過的才算「同一筆」；手動記的只是可能重複，不合併）。 */
+    private suspend fun findSameTxn(type: TxnType, amount: Long, millis: Long, claimed: Set<Long>): TxnEntity? {
+        val incoming = DupRule.Incoming(DupRule.SCREEN, type == TxnType.INCOME, amount, millis.toLocalDate(), null, null)
+        val v = DupRule.match(incoming, seenOn(incoming.day), exclude = claimed) as? DupRule.Verdict.Same ?: return null
+        return db.txns().get(v.txnId)
     }
 
     suspend fun ingestScreenRecords(pkg: String, records: List<ScreenRecord>, dryRun: Boolean = false): ScreenIngestResult {
@@ -2053,7 +2069,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             }
             val type = if (r.isIncome) TxnType.INCOME else TxnType.EXPENSE
             // 已經記過（刷卡通知、錢包通知或手動記的）：不重複記，把畫面上的商家名稱、分類補到那一筆
-            findSameTxn(all, type, r.amountMinor, millis, r.dateOnly, wallet.id, claimed)?.let { t ->
+            findSameTxn(type, r.amountMinor, millis, claimed)?.let { t ->
                 merged++; claimed += t.id
                 val better = !r.merchant.isNullOrBlank() && weakMerchant(t.merchant)
                 details += "$label：和已記的「${t.merchant ?: "未命名"}」是同一筆" + if (better) "，${if (dryRun) "會" else "已"}補上商家名稱" else "，不重複記帳"

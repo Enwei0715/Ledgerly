@@ -263,6 +263,10 @@ interface NotificationLogDao {
     @Query("SELECT COUNT(*) FROM notification_log WHERE txnId = :txnId AND packageName = :pkg")
     suspend fun countForTxnFromPkg(txnId: Long, pkg: String): Int
 
+    /** 回報過這筆交易的來源 App（含已標為重複的通知） */
+    @Query("SELECT DISTINCT packageName FROM notification_log WHERE txnId = :txnId")
+    suspend fun packagesForTxn(txnId: Long): List<String>
+
     @Query("SELECT * FROM notification_log WHERE txnId = :txnId ORDER BY postedAt DESC LIMIT 1")
     suspend fun byTxn(txnId: Long): NotificationLogEntity?
 
