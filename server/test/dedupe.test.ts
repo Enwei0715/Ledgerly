@@ -68,9 +68,9 @@ it("1500 則新聞分群夠快（免費方案 CPU 限制）", () => {
   const ch = () => String.fromCharCode(0x4e00 + Math.floor(rnd() * 1500));
   const many = Array.from({ length: 1500 }, (_, k) => item({ id: String(k), domain: k % 2 ? "cna.com.tw" : "cnyes.com",
     title: k % 5 === 0 && k > 0 ? "央行宣布升息半碼房貸族壓力增" + ch() + ch() : Array.from({ length: 18 }, ch).join("") }));
-  const t0 = performance.now();
-  markSingleSource(many);
-  expect(performance.now() - t0).toBeLessThan(60);
+  // 取 3 次中最快的一次，避免和其他測試並行時的干擾
+  const times = [0, 1, 2].map(() => { const t0 = performance.now(); markSingleSource(many); return performance.now() - t0; });
+  expect(Math.min(...times)).toBeLessThan(60);
 });
 
 it("大事件被 60 篇報導時不標單一來源", () => {

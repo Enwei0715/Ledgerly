@@ -8,7 +8,7 @@ export interface Store extends UsageStore {
   addItems(items: NewsItem[]): Promise<void>;
   /** 整筆覆寫（標註、標記更新後）。 */
   putItems(items: NewsItem[]): Promise<void>;
-  /** 待標註（tagged = false），舊的先。 */
+  /** 待標註（tagged = false），最新的先。 */
   untagged(limit: number): Promise<NewsItem[]>;
   /** 本機關鍵字標註過、等 AI 重新標註的。 */
   localTagged(limit: number): Promise<NewsItem[]>;
@@ -39,7 +39,7 @@ export class MemoryStore implements Store {
 
   async addItems(items: NewsItem[]) { for (const i of items) { const o = this.items.get(i.id); this.items.set(i.id, o ? mergeCollected(o, i) : i); } }
   async putItems(items: NewsItem[]) { for (const i of items) this.items.set(i.id, i); }
-  async untagged(limit: number) { return [...this.items.values()].filter(i => !i.tagged).sort((a, b) => a.epochSec - b.epochSec).slice(0, limit); }
+  async untagged(limit: number) { return [...this.items.values()].filter(i => !i.tagged).sort((a, b) => b.epochSec - a.epochSec).slice(0, limit); }
   async localTagged(limit: number) { return [...this.items.values()].filter(i => i.tagged && i.local).sort((a, b) => b.epochSec - a.epochSec).slice(0, limit); }
   async recent(sinceSec: number) { return [...this.items.values()].filter(i => i.epochSec >= sinceSec); }
   async digests() { return new Map(this.digestMap); }

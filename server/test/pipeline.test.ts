@@ -1,0 +1,155 @@
+import { tick, type Step } from "../src/pipeline";
+import { MemoryStore } from "../src/store";
+import { MemoryBucket } from "../src/publish";
+import { env, fakeDeps, resJson } from "./fakes";
+
+// 2026-12-07（週一）台北 08:00 = UTC 00:00
+const MON_0800 = Date.UTC(2026, 11, 7, 0);
+const SAT_0800 = Date.UTC(2026, 11, 5, 0);
+
+/** 每個查詢回兩則白名單新聞（標題依查詢不同）；官方 API 回一筆重大訊息。 */
+function world(now: number, aiDown = false) {
+  const rss = (url: string) => {
+    const q = decodeURIComponent(/q=([^&]*)/.exec(url)![1]);
+    const pub = new Date(now - 3600_000).toUTCString();
+    const one = (n: number) => `<item><title>${q} 第${n}則消息 - 中央社</title><link>https://x/${n}</link><pubDate>${pub}</pubDate>` +
+      `<description>${q} 內容${n}</description><source url="https://www.cna.com.tw">中央社</source></item>`;
+    return new Response(`<rss>${one(1)}${one(2)}</rss>`);
+  };
+  const other = (url: string) => {
+    if (url.includes("news.google.com")) return rss(url);
+    if (url.includes("t187ap04_L")) return Response.json([{ "發言日期": "1151207", "發言時間": "73000", "公司代號": "2330", "公司名稱": "台積電", "主旨 ": "重大訊息", "說明": "" }]);
+    if (url.includes("t187ap04_O")) return Response.json([]);
+    return new Response("", { status: 404 });
+  };
+  const ai = (url: string, user: string, system: string) => {
+    if (system.includes("市場評論")) return resJson({ summary: "大局", outlook: "盤整", themes: ["總經"], key: [], overview: ["一"] })(url);
+    const n = (user.match(/^\d+\. /gm) ?? []).length;
+    if (system.includes("標註員")) return resJson({ r: Array.from({ length: n }, (_, i) => ({ i, s: i === 0 ? ["2330"] : [], t: "總經", m: 0, p: 3, n: "", d: ["總體經濟"] })) })(url);
+    return resJson({ p: [{ t: "整理後重點", s: [], m: 0, o: [], i: Array.from({ length: n }, (_, i) => i) }] })(url);
+  };
+  const deps = fakeDeps({ now, other, ai: aiDown ? undefined : ai, exhausted: aiDown });
+  return deps;
+}
+
+async function run(start: number, ticks: number, store = new MemoryStore(), bucket = new MemoryBucket(), aiDown = false) {
+  const steps: Step[] = [];
+  const perTick: number[] = [];
+  for (let k = 0; k < ticks; k++) {
+    const now = start + k * 300_000;
+    const deps = world(now, aiDown);
+    steps.push(await tick(env, now, store, { ...deps, bucket }));
+    perTick.push(deps.fetched.length);
+  }
+  return { steps, perTick, store, bucket };
+}
+
+it("第一次執行是蒐集，每次最多 25 個查詢", async () => {
+  const { steps, perTick } = await run(MON_0800, 1);
+  expect(steps).toEqual(["collect"]);
+  expect(perTick[0]).toBe(25);
+});
+
+it("一次執行的連外請求不超過 40", async () => {
+  const { perTick } = await run(MON_0800, 40);
+  expect(Math.max(...perTick)).toBeLessThanOrEqual(40);
+});
+
+it("依序蒐集、官方、標註、整理、報告、發布，之後進入 idle", async () => {
+  const { steps, bucket, store } = await run(MON_0800, 40);
+  const first = (s: Step) => steps.indexOf(s);
+  expect(first("collect")).toBe(0);
+  expect(first("official")).toBeGreaterThan(first("collect"));
+  expect(first("tag")).toBeGreaterThan(first("official"));
+  expect(first("digest")).toBeGreaterThan(first("tag"));
+  expect(first("report")).toBeGreaterThan(first("digest"));
+  const afterReport = steps.slice(first("report"));
+  expect(afterReport).toContain("publish");
+  expect(afterReport.indexOf("idle")).toBeGreaterThan(afterReport.indexOf("publish"));
+  expect(await bucket.get("manifest.json")).not.toBeNull();
+  expect(await store.report("2026-12-07")).not.toBeNull();
+  expect([...store.items.values()].every(i => i.tagged)).toBe(true);
+});
+
+it("官方訊息保留公司代號，標註後同代號的新聞立即標官方證實", async () => {
+  const { store, steps } = await run(MON_0800, 6);
+  const all = [...store.items.values()];
+  expect(all.some(i => i.tier === 1 && i.symbols.includes("2330"))).toBe(true);
+  const firstTag = steps.indexOf("tag");
+  expect(firstTag).toBeGreaterThan(-1);
+  expect(all.some(i => i.tier === 2 && i.symbols.includes("2330") && i.official)).toBe(true);
+});
+
+it("週末不產生報告", async () => {
+  const { steps } = await run(SAT_0800, 40);
+  expect(steps).not.toContain("report");
+});
+
+it("AI 完全不能用時仍全部標註（關鍵字）並發布", async () => {
+  const { steps, store } = await run(MON_0800, 40, new MemoryStore(), new MemoryBucket(), true);
+  expect([...store.items.values()].every(i => i.tagged && i.local)).toBe(true);
+  expect(steps.indexOf("idle")).toBeGreaterThan(steps.indexOf("publish"));
+});
+
+it("3 小時後重新蒐集", async () => {
+  const store = new MemoryStore();
+  const first = await run(MON_0800, 30, store);
+  expect(first.steps).toContain("idle");
+  const later = await run(MON_0800 + 3 * 3600_000 + 10 * 60_000, 1, store, first.bucket);
+  expect(later.steps).toEqual(["collect"]);
+});
+
+it("預設的 fetch 以全域方式呼叫（Workers 不允許改變 this）", async () => {
+  const real = globalThis.fetch;
+  const strict = function (this: unknown, _input: RequestInfo | URL) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return Promise.resolve(new Response("<rss></rss>"));
+  };
+  globalThis.fetch = strict as typeof fetch;
+  const errors: unknown[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a); };
+  try {
+    await tick(env, MON_0800, new MemoryStore(), { bucket: new MemoryBucket() });
+  } finally {
+    globalThis.fetch = real;
+    console.error = orig;
+  }
+  expect(errors).toEqual([]);
+});
+
+function busyStore(n: number, nowSec: number): MemoryStore {
+  const s = new MemoryStore();
+  for (let k = 0; k < n; k++) s.items.set("u" + k, baseItem("u" + k, nowSec - k * 30));
+  // 蒐集與官方都剛做過
+  s.kv.set("collect.doneAt", String(nowSec * 1000)); s.kv.set("official.at", String(nowSec * 1000)); s.kv.set("prune.day", "2026-12-07");
+  s.kv.set("dirty", "1"); s.kv.set("publish.at", String(nowSec * 1000));
+  return s;
+}
+function baseItem(id: string, epochSec: number) {
+  return { id, title: "央行理監事會決議利率不變" + id, content: "", contentLevel: "title" as const, source: "中央社", domain: "cna.com.tw", url: "",
+    lang: "zh" as const, tier: 2 as const, epochSec, query: "q", duplicateCount: 1, tagged: false, local: false, tries: 0, symbols: [], theme: "",
+    dims: [], sentiment: 0, importance: 1, note: "", official: false, singleSource: false };
+}
+
+it("AI 不能用時一次用關鍵字標完全部待標註", async () => {
+  const store = busyStore(300, MON_0800 / 1000);
+  const deps = world(MON_0800, true);
+  expect(await tick(env, MON_0800, store, { ...deps, bucket: new MemoryBucket() })).toBe("tag");
+  expect([...store.items.values()].every(i => i.tagged && i.local)).toBe(true);
+  expect(deps.fetched).toEqual([]);
+});
+
+it("待標註很多時，每 15 分鐘仍會發布一次", async () => {
+  const store = busyStore(1000, MON_0800 / 1000);
+  const { steps } = await run(MON_0800, 6, store);
+  expect(steps.slice(0, 4)).toContain("publish");
+  expect([...store.items.values()].some(i => !i.tagged)).toBe(true);
+});
+
+it("AI 先標最新的新聞", async () => {
+  const store = busyStore(100, MON_0800 / 1000);
+  await tick(env, MON_0800, store, { ...world(MON_0800), bucket: new MemoryBucket() });
+  expect(store.items.get("u0")!.tagged).toBe(true);
+  expect(store.items.get("u99")!.tagged).toBe(false);
+});

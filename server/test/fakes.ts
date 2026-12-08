@@ -20,7 +20,7 @@ export interface FakeDeps extends AiDeps {
 }
 
 /** responses：每次呼叫 AI 依序取一個（Response 或依網址產生）；exhausted：所有模型今日額度已滿。 */
-export function fakeDeps(o: { responses?: (Response | ((url: string) => Response))[]; exhausted?: boolean; now?: number; other?: (url: string) => Response } = {}): FakeDeps {
+export function fakeDeps(o: { responses?: (Response | ((url: string) => Response))[]; exhausted?: boolean; now?: number; other?: (url: string) => Response; ai?: (url: string, user: string, system: string) => Response } = {}): FakeDeps {
   const now = o.now ?? Date.UTC(2026, 11, 7, 2);
   const queue = [...(o.responses ?? [])];
   const calls: FakeDeps["calls"] = [], cooled: FakeDeps["cooled"] = [], fetched: string[] = [];
@@ -36,8 +36,9 @@ export function fakeDeps(o: { responses?: (Response | ((url: string) => Response
       const body = JSON.parse(String(init?.body ?? "{}"));
       const model = url.includes("groq") ? body.model : /models\/([^:]+):/.exec(url)![1];
       const user = url.includes("groq") ? body.messages[1].content : body.contents[0].parts[0].text;
+      const system = url.includes("groq") ? body.messages[0].content : body.systemInstruction.parts[0].text;
       calls.push({ model, user });
-      const r = queue.shift();
+      const r = queue.shift() ?? (o.ai ? (u: string) => o.ai!(u, user, system) : undefined);
       if (!r) return new Response("no more", { status: 500 });
       return typeof r === "function" ? r(url) : r;
     }

@@ -131,7 +131,8 @@ export async function pickTagBatch(env: Env, deps: AiDeps, pending: NewsItem[], 
   if (!tags) return batch.map(localTag);
   return batch.map(i => {
     const t = tags.get(i.id);
-    if (t) return { ...i, ...t, tagged: true, local: false };
+    // 原有代號（例如官方訊息的公司代號）保留，再加上 AI 標的
+    if (t) return { ...i, ...t, symbols: [...new Set([...i.symbols, ...(t.symbols ?? [])])].slice(0, 6), tagged: true, local: false };
     const tries = i.tries + 1;
     return tries >= 3 ? localTag({ ...i, tries }) : { ...i, tries };
   });

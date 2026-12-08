@@ -68,3 +68,9 @@ it("每批最多 20 則", async () => {
   const out = await pickTagBatch(env, deps, many, []);
   expect(out).toHaveLength(20);
 });
+
+it("AI 標註保留原有代號（官方訊息的公司代號）", async () => {
+  const deps = fakeDeps({ responses: [resJson({ r: [{ i: 0, s: ["2317"], t: "x", m: 0, p: 2, n: "", d: [] }] })] });
+  const [x] = await pickTagBatch(env, deps, [item({ symbols: ["2330"], tier: 1 })], []);
+  expect(x.symbols).toEqual(["2330", "2317"]);
+});
