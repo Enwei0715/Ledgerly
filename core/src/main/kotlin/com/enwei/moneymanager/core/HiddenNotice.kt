@@ -1,0 +1,18 @@
+package com.enwei.moneymanager.core
+
+import java.math.BigDecimal
+
+/** Android 15 起被系統隱藏內容的付款通知：補記用的去重鍵與金額解析。 */
+object HiddenNotice {
+    /** 同一則通知（同 App、同發出時間）只記一次 */
+    fun key(pkg: String, postedAt: Long): String = "hidden:$pkg:$postedAt"
+
+    /** 使用者在通知上輸入的金額：接受「1,250」「NT$99」「99 元」「12.5」；0、空白或無法解析時回傳 null */
+    fun parseAmount(input: String, @Suppress("UNUSED_PARAMETER") currency: String = "TWD"): Long? {
+        val digits = input.filter { it.isDigit() || it == '.' }
+        if (digits.isEmpty() || digits.count { it == '.' } > 1 || digits == ".") return null
+        val v = digits.toBigDecimalOrNull() ?: return null
+        if (v.signum() <= 0) return null
+        return Money.toMinorOrNull(v)
+    }
+}
