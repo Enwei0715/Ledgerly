@@ -5,6 +5,7 @@
     android:configure="com.enwei.moneymanager.widget.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:previewImage="@drawable/widget_preview_summary"
+    android:previewLayout="@layout/widget_summary_preview"
     android:minWidth="250dp"
     android:minHeight="140dp"
     android:minResizeWidth="180dp"

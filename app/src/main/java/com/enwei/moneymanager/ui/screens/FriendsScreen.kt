@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,11 @@ fun FriendsScreen(nav: NavController) {
     LaunchedEffect(user?.uid) {
         if (user != null) act { Friends.ensureProfile(); Friends.refresh(); Friends.markSeen() }
         com.enwei.moneymanager.notify.AppNotices.clearFor(ctx, "friends")
+        // 停在這頁時每 10 秒更新：對方接受邀請、加你為好友或傳來共用帳，畫面會自己更新
+        while (user != null) {
+            kotlinx.coroutines.delay(10_000)
+            runCatching { Friends.refresh() }
+        }
     }
     Scaffold(
         topBar = {
@@ -125,7 +131,7 @@ fun FriendsScreen(nav: NavController) {
                     })
                     AddFriendCard(addMsg) { c -> addMsg = null; act { addMsg = runCatching { Friends.addByCode(c) }.getOrElse { e -> e.message ?: "發生錯誤" } } }
                     if (inbox.isNotEmpty()) InboxCard(inbox, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, act = ::act)
-                    FriendsCard(friends, act = ::act)
+                    FriendsCard(friends, nav, act = ::act)
                 }
             }
         }
@@ -259,26 +265,36 @@ private fun InboxCard(inbox: List<Friends.Share>, onDone: (String) -> Unit, act:
 }
 
 @Composable
-private fun FriendsCard(friends: List<Friends.Friend>, act: (suspend () -> Unit) -> Unit) {
+private fun FriendsCard(friends: List<Friends.Friend>, nav: NavController, act: (suspend () -> Unit) -> Unit) {
     val lk = rememberLookups()
+    val balances by com.enwei.moneymanager.MoneyApp.repo.balances.collectAsStateWithLifecycle(emptyList())
     var version by remember { mutableStateOf(0) }
     AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("好友（${friends.count { it.accepted }}）", fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
             if (friends.isEmpty()) Text("還沒有好友", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
             friends.forEach { f ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                val person = remember(version, f.uid, friends) { Friends.personOf(f.uid) }
+                val bal = balances.firstOrNull { it.account.id == person }?.balance ?: 0L
+                // 點好友：打開對應的往來對象（和他之間的分帳、收付款與應收應付都在那裡）
+                Row(Modifier.fillMaxWidth().clickable(enabled = f.accepted && person != null) { nav.navigate("acct/$person") }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(f.name, fontSize = AppText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val person = remember(version, f.uid) { Friends.personOf(f.uid) }
                         Text(
                             when {
                                 !f.accepted && f.incoming -> "想加你為好友"
                                 !f.accepted -> "等待對方接受"
-                                else -> "往來對象：" + (lk.account(person)?.name ?: "未綁定")
+                                else -> "往來對象：" + (lk.account(person)?.name ?: "建立中…")
                             },
                             fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         )
+                    }
+                    if (f.accepted && person != null) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
+                        Text(when { bal > 0 -> "應收"; bal < 0 -> "應付"; else -> "已結清" }, fontSize = AppText.label,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (bal != 0L) Text(Money.full(kotlin.math.abs(bal)), fontSize = AppText.body,
+                            color = if (bal > 0) com.enwei.moneymanager.ui.IncomeColor else com.enwei.moneymanager.ui.ExpenseColor)
                     }
                     when {
                         !f.accepted && f.incoming -> {
@@ -289,15 +305,12 @@ private fun FriendsCard(friends: List<Friends.Friend>, act: (suspend () -> Unit)
                         else -> {
                             var menu by remember { mutableStateOf(false) }
                             androidx.compose.foundation.layout.Box {
-                                OutlinedButton(onClick = { menu = true }) { Text("綁定") }
+                                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "更多") }
                                 DropdownMenu(menu, { menu = false }) {
-                                    val people = lk.accounts.filter { it.type == AccountType.LOAN && !it.archived }
-                                    people.forEach { p ->
-                                        DropdownMenuItem(text = { Text(p.name) }, onClick = { menu = false; Friends.link(p.id, f.uid); version++ })
+                                    // 改對應到另一位往來對象（例如原本就用暱稱記帳的人）
+                                    lk.accounts.filter { it.type == AccountType.LOAN && !it.archived && it.id != person }.forEach { p ->
+                                        DropdownMenuItem(text = { Text("改為「${p.name}」") }, onClick = { menu = false; Friends.link(p.id, f.uid); version++ })
                                     }
-                                    DropdownMenuItem(text = { Text("＋ 新增「${f.name}」") }, onClick = {
-                                        menu = false; act { Friends.personFor(f.uid, f.name); version++ }
-                                    })
                                     DropdownMenuItem(text = { Text("刪除好友", color = MaterialTheme.colorScheme.error) }, onClick = {
                                         menu = false; act { Friends.remove(f) }
                                     })

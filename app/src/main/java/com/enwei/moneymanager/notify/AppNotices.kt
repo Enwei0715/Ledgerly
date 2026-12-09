@@ -108,7 +108,7 @@ object AppNotices {
         val body = lines.filter { it.isNotBlank() }
         return NotificationCompat.Builder(context, kind.channel)
             .setSmallIcon(R.drawable.ic_stat_ledger)
-            .setColor(0xFFF0605A.toInt())
+            .setColor(0xFFE5B13A.toInt())
             .setSubText(tr(kind.label))
             .setContentTitle(title)
             .setContentText(text)

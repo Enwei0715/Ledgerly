@@ -51,10 +51,10 @@ object WidgetConfig {
     /** 快捷按鈕：顯示文字、要打開的畫面（{cash} 換成現金帳戶 id）、文字顏色 */
     data class Btn(val label: String, val route: String, val color: Int)
     val BUTTONS = listOf(
-        Btn("－ 現金支出", "txn/0?type=EXPENSE&account={cash}", 0xFFF0605A.toInt()),
-        Btn("＋ 收入", "txn/0?type=INCOME", 0xFF3C82E6.toInt()),
+        Btn("－ 現金支出", "txn/0?type=EXPENSE&account={cash}", 0xFFF26D6D.toInt()),
+        Btn("＋ 收入", "txn/0?type=INCOME", 0xFFE5B13A.toInt()),
         Btn("⇄ 轉帳", "txn/0?type=TRANSFER", 0xFF8C8C8C.toInt()),
-        Btn("－ 記支出", "txn/0?type=EXPENSE", 0xFFF0605A.toInt()),
+        Btn("－ 記支出", "txn/0?type=EXPENSE", 0xFFF26D6D.toInt()),
         Btn("待確認", "pending", 0xFFC9913F.toInt()),
         Btn("統計", "stats", 0xFF8C8C8C.toInt()),
     )

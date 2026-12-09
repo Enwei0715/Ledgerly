@@ -44,7 +44,7 @@ class SummaryWidget : AppWidgetProvider() {
 
     companion object {
         private val palette = intArrayOf(
-            0xFFF0605A.toInt(), 0xFFF59E42.toInt(), 0xFFF5C842.toInt(), 0xFF8BC34A.toInt(), 0xFF26A69A.toInt(), 0xFF90A4AE.toInt(),
+            0xFFF26D6D.toInt(), 0xFFE8975A.toInt(), 0xFFE5B13A.toInt(), 0xFF5FB37A.toInt(), 0xFF4FB3A5.toInt(), 0xFF8FA8C8.toInt(),
         )
 
         /** 資料變動後呼叫，更新所有已放到桌面的小工具。 */
@@ -113,7 +113,7 @@ class SummaryWidget : AppWidgetProvider() {
                     val left = budget!! - expenseTotal
                     setTextViewText(R.id.widget_title, com.enwei.moneymanager.ui.tr("${month.monthValue} 月預算剩餘"))
                     setTextViewText(R.id.widget_expense, Money.withSymbol(left, s.baseCurrency))
-                    setTextColor(R.id.widget_expense, if (left >= 0) 0xFF3C82E6.toInt() else 0xFFF0605A.toInt())
+                    setTextColor(R.id.widget_expense, if (left >= 0) Widgets.primary(context) else Widgets.expense(context))
                     setTextViewText(R.id.widget_income, com.enwei.moneymanager.ui.tr("已花") + " ${Money.withSymbol(expenseTotal, s.baseCurrency)}／${Money.withSymbol(budget, s.baseCurrency)}（${expenseTotal * 100 / budget}%）")
                 } else {
                     setTextViewText(R.id.widget_title, com.enwei.moneymanager.ui.tr("${periodLabel}支出"))
@@ -136,10 +136,10 @@ class SummaryWidget : AppWidgetProvider() {
                 if (cfg.buttons.size < 3) setViewVisibility(R.id.widget_div_2, android.view.View.GONE)
                 if (cfg.buttons.size < 2) setViewVisibility(R.id.widget_div_1, android.view.View.GONE)
                 val dark = Widgets.dark(context)
-                setInt(R.id.widget_bg, "setColorFilter", if (dark) 0xFF26272B.toInt() else 0xFFFFFFFF.toInt())
+                setInt(R.id.widget_bg, "setColorFilter", Widgets.bg(context))
                 setInt(R.id.widget_bg, "setImageAlpha", cfg.alpha * 255 / 100)
-                setTextColor(R.id.widget_legend, if (dark) 0xFFDDDDDD.toInt() else 0xFF444444.toInt())
-                setTextColor(R.id.widget_title, if (dark) 0xFFAAAAAA.toInt() else 0xFF8A8A8A.toInt())
+                setTextColor(R.id.widget_legend, Widgets.primary(context))
+                setTextColor(R.id.widget_title, Widgets.secondary(context))
                 val line = if (dark) 0x33FFFFFF else 0x22000000
                 listOf(R.id.widget_div_top, R.id.widget_div_1, R.id.widget_div_2).forEach { setInt(it, "setBackgroundColor", line) }
             }
@@ -184,7 +184,7 @@ class SummaryWidget : AppWidgetProvider() {
             val rect = RectF(6f, 6f, size - 6f, size - 6f)
             val total = values.sum()
             if (total <= 0) {
-                paint.color = 0xFFEEEEEE.toInt()
+                paint.color = 0x33888888
                 c.drawOval(rect, paint)
             } else {
                 var start = -90f

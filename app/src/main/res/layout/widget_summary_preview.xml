@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_preview">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_summary_label" android:textColor="#FF9AA0A8" android:textSize="12sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="$ 12,480" android:textColor="#FFF26D6D" android:textSize="24sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_sample_food" android:textColor="#FFF2F2F2" android:textSize="12sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_sample_traffic" android:textColor="#FFF2F2F2" android:textSize="12sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_sample_other" android:textColor="#FFF2F2F2" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp" android:gravity="center" android:background="@drawable/widget_btn_bg" android:layout_marginEnd="6dp" android:text="@string/widget_sample_cash_btn" android:textColor="#FFF26D6D" android:textSize="12sp" />
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp" android:gravity="center" android:background="@drawable/widget_btn_bg" android:layout_marginEnd="6dp" android:text="@string/widget_sample_income_btn" android:textColor="#FFE5B13A" android:textSize="12sp" />
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp" android:gravity="center" android:background="@drawable/widget_btn_bg" android:layout_marginEnd="6dp" android:text="@string/widget_sample_stats_btn" android:textColor="#FF9AA0A8" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

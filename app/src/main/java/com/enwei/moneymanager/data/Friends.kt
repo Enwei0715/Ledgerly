@@ -215,6 +215,8 @@ object Friends {
             val names = (d.f["names"] as? Map<String, Any?>).orEmpty()
             Friend(d.id, other, names[other]?.toString().orEmpty().ifBlank { "好友" }, d.f["status"] == "accepted", d.f["requester"] != u.uid)
         }
+        // 成為好友就自動對應一位往來對象（沒有就用同名的或新建），分帳與收付款才會同步，不必另外綁定
+        fs.filter { it.accepted && personOf(it.uid) == null }.forEach { f -> runCatching { personFor(f.uid, f.name) } }
         _friends.value = fs
         // 好友改了名字：已綁定的往來對象名稱不動（使用者可能自己取了暱稱）
         val shares = Cloud.arrayContains("shares", "members", u.uid).map { parse(it) }

@@ -22,4 +22,10 @@
     <string name="widget_sample_salary">11/1  Salary · Bank</string>
     <string name="widget_sample_transport">11/1  Metro · Card</string>
     <string name="widget_sample_budget_line">Budget $ 17,160 / $ 29,590 (58%)</string>
+    <string name="widget_sample_cash_btn">− Cash</string>
+    <string name="widget_sample_income_btn">+ Income</string>
+    <string name="widget_sample_stats_btn">Stats</string>
+    <string name="widget_sample_food">Food 48%</string>
+    <string name="widget_sample_traffic">Transport 21%</string>
+    <string name="widget_sample_other">Other 31%</string>
 </resources>
