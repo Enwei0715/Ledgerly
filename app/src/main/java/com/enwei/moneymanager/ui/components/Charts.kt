@@ -58,7 +58,7 @@ fun LineChart(values: List<Long>, labels: List<String>, color: Color, modifier: 
     val baseText = androidx.compose.material3.MaterialTheme.typography.bodySmall
     val grid = MaterialTheme.colorScheme.outlineVariant
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val plotBg = MaterialTheme.colorScheme.background
+    val plotBg = androidx.compose.ui.graphics.Color.Transparent
     val vs = values.map { it / 100.0 }
     var lo = if (autoMin) (vs.minOrNull() ?: 0.0) else minOf(0.0, vs.minOrNull() ?: 0.0)
     var hi = vs.maxOrNull() ?: 1.0
@@ -106,7 +106,7 @@ fun DualBarChart(first: List<Long>, second: List<Long>, labels: List<String>, fi
     val baseText = androidx.compose.material3.MaterialTheme.typography.bodySmall
     val grid = MaterialTheme.colorScheme.outlineVariant
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val plotBg = MaterialTheme.colorScheme.background
+    val plotBg = androidx.compose.ui.graphics.Color.Transparent
     val maxV = (first + second).maxOrNull()?.div(100.0)?.coerceAtLeast(1.0) ?: 1.0
     val step = niceStep(maxV)
     val hi = ceil(maxV / step) * step

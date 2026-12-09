@@ -185,21 +185,21 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
         // 近 60 日的高點（壓力）與低點（支撐）
         bars?.let { bb ->
             if (bb.close.size >= 20) {
-                add(Triple(bb.high.takeLast(60).max(), Color(0xFFAB47BC), "壓力"))
-                add(Triple(bb.low.takeLast(60).min(), Color(0xFF26A69A), "支撐"))
+                add(Triple(bb.high.takeLast(60).max(), com.enwei.moneymanager.ui.components.ChartColors.resistance, "壓力"))
+                add(Triple(bb.low.takeLast(60).min(), com.enwei.moneymanager.ui.components.ChartColors.support, "支撐"))
             }
         }
         if (held.isNotEmpty()) {
             val sh = held.sumOf { it.shares }
-            add(Triple(held.sumOf { it.avgCost * it.shares } / sh, Color(0xFF607D8B), "均價"))
+            add(Triple(held.sumOf { it.avgCost * it.shares } / sh, com.enwei.moneymanager.ui.components.ChartColors.avg, "均價"))
         }
         settings.investPlan.guards[symbol]?.let { g ->
-            g.takeProfit?.let { add(Triple(it, Color(0xFFE53935), "停利")) }
-            g.reduceAt?.let { add(Triple(it, Color(0xFFFB8C00), "減碼")) }
+            g.takeProfit?.let { add(Triple(it, com.enwei.moneymanager.ui.components.ChartColors.takeProfit, "停利")) }
+            g.reduceAt?.let { add(Triple(it, com.enwei.moneymanager.ui.components.ChartColors.reduce, "減碼")) }
         }
         settings.priceAlerts[symbol]?.let { a ->
-            a.target?.let { add(Triple(it, Color(0xFF8E24AA), "目標")) }
-            a.stop?.let { add(Triple(it, Color(0xFF43A047), "停損")) }
+            a.target?.let { add(Triple(it, com.enwei.moneymanager.ui.components.ChartColors.target, "目標")) }
+            a.stop?.let { add(Triple(it, com.enwei.moneymanager.ui.components.ChartColors.stop, "停損")) }
         }
     }
 
@@ -244,7 +244,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                 androidx.compose.material3.Icon(
                     if (watched) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Outlined.StarBorder,
                     if (watched) "移出觀察清單" else "加入觀察清單",
-                    tint = if (watched) Color(0xFFFFA000) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (watched) com.enwei.moneymanager.ui.components.ChartColors.peak else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -485,7 +485,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                             // 圖上的價位線：壓力、支撐、均價、提醒價，以及紀律的移動停損／停損／停利（開啟紀律買賣點時）
                             val chartLevels = levels.map { Triple(it.first, it.second, it.third) } +
                                 (if (showSignals) stt?.lines.orEmpty().map { (nm, v) ->
-                                    Triple(v, when (nm) { "移動停損" -> Color(0xFFFF7043); "停損" -> Color(0xFF2E7D32); else -> Color(0xFFD81B60) }, nm)
+                                    Triple(v, when (nm) { "移動停損" -> com.enwei.moneymanager.ui.components.ChartColors.reduce; "停損" -> com.enwei.moneymanager.ui.components.ChartColors.stop; else -> Color(0xFFD81B60) }, nm)
                                 } else emptyList())
                             CandleChart(kb, from, n, showBB, mas.sorted(), signals = visibleSignals, labeledLevels = if (showLevels) chartLevels else chartLevels.filter { it.third.contains("均價") },
                                 onZoom = { z -> count = (count / z).coerceIn(10f, usable.toFloat()); back = back.coerceIn(0f, (usable - count).coerceAtLeast(0f)) },
@@ -639,9 +639,9 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                             color = if (ret >= 0) StockUp else StockDown, maxLines = 1)
                         // 價位圖：均價、現價、買進後最高與停利／減碼／提醒價的相對位置
                         PriceLadder(buildList {
-                            add(Triple("均價", avg, Color(0xFF607D8B)))
+                            add(Triple("均價", avg, com.enwei.moneymanager.ui.components.ChartColors.avg))
                             add(Triple("現價", last, if (last >= avg) StockUp else StockDown))
-                            add(Triple("買進後最高", peak, Color(0xFFFFA000)))
+                            add(Triple("買進後最高", peak, com.enwei.moneymanager.ui.components.ChartColors.peak))
                             levels.filter { it.third != "均價" }.forEach { add(Triple(it.third, it.first, it.second)) }
                         })
                         if (!settings.investPlan.guardOn) Text("${ad.action}：${ad.note}", fontSize = AppText.body, color = if (ad.triggered) MaterialTheme.colorScheme.error else Color.Unspecified)
@@ -827,15 +827,15 @@ fun NewsLine(n: NewsItem, num: Int? = null) {
 
 /** 均線顏色（日 K 與 60 分 K 共用）。 */
 private fun maColor(len: Int): Color = when (len) {
-    5 -> Color(0xFFFF9800)     // 橘
-    10 -> Color(0xFF03A9F4)    // 天藍
-    20 -> Color(0xFF9C27B0)    // 紫（月線）
-    50 -> Color(0xFF009688)
-    60 -> Color(0xFF43A047)    // 綠（季線）
-    100 -> Color(0xFF6D4C41)
-    120 -> Color(0xFFE91E63)   // 桃紅（半年線）
-    240 -> Color(0xFF3F51B5)   // 靛藍（年線）
-    else -> listOf(Color(0xFF00BCD4), Color(0xFFCDDC39), Color(0xFF795548), Color(0xFFF44336), Color(0xFF607D8B))[len % 5]
+    5 -> com.enwei.moneymanager.ui.components.ChartColors.ma[0]     // 橘
+    10 -> com.enwei.moneymanager.ui.components.ChartColors.ma[1]    // 天藍
+    20 -> com.enwei.moneymanager.ui.components.ChartColors.ma[2]    // 紫（月線）
+    50 -> com.enwei.moneymanager.ui.components.ChartColors.ma[3]
+    60 -> com.enwei.moneymanager.ui.components.ChartColors.stop    // 綠（季線）
+    100 -> com.enwei.moneymanager.ui.components.ChartColors.ma[5]
+    120 -> com.enwei.moneymanager.ui.components.ChartColors.ma[6]   // 桃紅（半年線）
+    240 -> com.enwei.moneymanager.ui.components.ChartColors.ma[7]   // 靛藍（年線）
+    else -> listOf(com.enwei.moneymanager.ui.components.ChartColors.ma[1], com.enwei.moneymanager.ui.components.ChartColors.ma[4], com.enwei.moneymanager.ui.components.ChartColors.ma[5], com.enwei.moneymanager.ui.components.ChartColors.takeProfit, com.enwei.moneymanager.ui.components.ChartColors.avg)[len % 5]
 }
 
 /** 兩根手指在圖上的水平位置（0–1，由左到右） */
@@ -974,7 +974,7 @@ private fun CandleChart(
         }
         // 超出價格區的部分直接不畫（不要貼著邊變成直線）
         clipRect(0f, 0f, size.width, priceH) {
-            if (showBB) listOf(bb.first, bb.third).forEach { series(it, Color(0xFF90A4AE), 1.5f) }
+            if (showBB) listOf(bb.first, bb.third).forEach { series(it, com.enwei.moneymanager.ui.components.ChartColors.band, 1.5f) }
             maSeries.forEach { (len, v) -> series(v, maColor(len), 2f) }
         }
         // 均價、停利價、減碼價、提醒價：虛線（在畫面價格範圍內才畫）
@@ -1133,8 +1133,8 @@ private fun IndicatorChart(b: DailyBars, from: Int, n: Int, kind: Int) {
     val up = StockUp
     val down = StockDown
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val c1 = Color(0xFF7E57C2)
-    val c2 = Color(0xFFFFA000)
+    val c1 = com.enwei.moneymanager.ui.components.ChartColors.violet
+    val c2 = com.enwei.moneymanager.ui.components.ChartColors.peak
     val macd = remember(System.identityHashCode(b)) { Technicals.macd(b.close) }
     val rsi = remember(System.identityHashCode(b)) { Technicals.rsiSeries(b.close) }
     val kd = remember(System.identityHashCode(b)) { Technicals.kd(b.high, b.low, b.close) }
@@ -1508,7 +1508,7 @@ private fun ProjectionCard(b: DailyBars) {
             }
             val up = StockUp; val down = StockDown
             val midCol = MaterialTheme.colorScheme.primary
-            val resCol = Color(0xFFAB47BC); val supCol = Color(0xFF26A69A)
+            val resCol = com.enwei.moneymanager.ui.components.ChartColors.resistance; val supCol = com.enwei.moneymanager.ui.components.ChartColors.support
             val pivotCol = MaterialTheme.colorScheme.onSurfaceVariant
             val textCol = MaterialTheme.colorScheme.onSurface
             val labelBg = MaterialTheme.colorScheme.surface

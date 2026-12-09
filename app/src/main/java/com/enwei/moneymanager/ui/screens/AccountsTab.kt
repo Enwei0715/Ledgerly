@@ -822,7 +822,7 @@ fun TotalStatsScreen(nav: NavController) {
     val labels = months.map { "${it.monthValue}月" }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar("總資產統計", { nav.popBackStack() }) {
                 IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.Filled.ChevronLeft, "上個月") }
@@ -833,16 +833,21 @@ fun TotalStatsScreen(nav: NavController) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
-                com.enwei.moneymanager.ui.components.LineDivider()
-                Column(Modifier.padding(20.dp)) {
-                    Text("餘額（不含股票）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(Money.full(worth.last()), fontSize = AppText.display, fontWeight = FontWeight.SemiBold)
+                // Vault：大字餘額，下方兩張圖各放一張卡片
+                Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp)) {
+                    Text("餘額（不含股票）", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.full(worth.last()), fontSize = AppText.display, fontWeight = FontWeight.Medium)
                 }
-                com.enwei.moneymanager.ui.components.LineDivider()
-                // 點某個月：上方的餘額與圖表改成以那個月為最後一期
-                LineChart(worth, labels, MaterialTheme.colorScheme.primary, Modifier.padding(vertical = 12.dp)) { i -> month = months[i] }
-                com.enwei.moneymanager.ui.components.LineDivider()
-                DualBarChart(totals.map { it.income }, totals.map { it.expense }, labels, IncomeColor, ExpenseColor, Modifier.padding(vertical = 12.dp)) { i -> month = months[i] }
+                com.enwei.moneymanager.ui.components.SectionLabel("餘額走勢", Modifier.padding(horizontal = 16.dp))
+                com.enwei.moneymanager.ui.components.AppCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                    // 點某個月：上方的餘額與圖表改成以那個月為最後一期
+                    LineChart(worth, labels, MaterialTheme.colorScheme.primary, Modifier.padding(vertical = 12.dp)) { i -> month = months[i] }
+                }
+                com.enwei.moneymanager.ui.components.SectionLabel("每月收支", Modifier.padding(horizontal = 16.dp))
+                com.enwei.moneymanager.ui.components.AppCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                    DualBarChart(totals.map { it.income }, totals.map { it.expense }, labels, IncomeColor, ExpenseColor, Modifier.padding(vertical = 12.dp)) { i -> month = months[i] }
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }

@@ -69,7 +69,7 @@ fun AiSettingsScreen(nav: NavController) {
                         repo.settings.update { it.copy(aiAutoTidy = v) }
                     }
                     if (s.aiEnabled && !s.hasAiKey)
-                        Text("需要至少一個金鑰", fontSize = AppText.caption, color = MaterialTheme.colorScheme.error)
+                        Text("未自備金鑰時使用帳理伺服器", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             var tab by com.enwei.moneymanager.ui.components.rememberTab("ai.tab")

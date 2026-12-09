@@ -203,9 +203,13 @@ fun CoachOverlay(onTab: (String) -> Unit) {
 }
 
 
+private val tourPages = setOf("editor", "stats", "accounts", "stocks", "stock", "advisor", "debts", "loancard")
+
 /** 頁面第一次打開時的簡短導覽（等畫面排好再開始，才找得到要亮的位置）。 */
 @Composable
 fun PageTour(id: String, steps: List<Coach.Step>) {
+    // 只在操作較複雜的頁面自動出現說明泡泡；其他頁面一看就懂，不打斷使用者
+    if (id.trimEnd { it.isDigit() } !in tourPages) return
     LaunchedEffect(id) {
         kotlinx.coroutines.delay(700)
         Coach.page(id, steps)

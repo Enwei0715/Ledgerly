@@ -94,16 +94,32 @@ private fun uiScaleLabel(v: Float) = when {
 @Composable
 private fun SectionHeader(title: String) {
     Text(
-        title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = AppText.body,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
+        title, color = MaterialTheme.colorScheme.primary, fontSize = AppText.caption,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 22.dp, bottom = 4.dp),
     )
-    com.enwei.moneymanager.ui.components.LineDivider()
+}
+
+/** 開關直接在列上切換（不另開視窗、不另開只有一個開關的頁面） */
+@Composable
+private fun ConfigSwitchRow(title: String, checked: Boolean, sub: String? = null, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = AppText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(sub, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked, onChange, modifier = Modifier.padding(start = 12.dp))
+    }
+    com.enwei.moneymanager.ui.components.RowDivider(Modifier.padding(start = 16.dp))
 }
 
 @Composable
 private fun ConfigRow(title: String, value: String? = null, sub: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -114,7 +130,7 @@ private fun ConfigRow(title: String, value: String? = null, sub: String? = null,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
         Text("›", color = MaterialTheme.colorScheme.outline, fontSize = AppText.title, modifier = Modifier.padding(start = 8.dp))
     }
-    com.enwei.moneymanager.ui.components.RowDivider(Modifier.background(MaterialTheme.colorScheme.surface).padding(start = 16.dp))
+    com.enwei.moneymanager.ui.components.RowDivider(Modifier.padding(start = 16.dp))
 }
 
 private data class Choice<T>(val title: String, val options: List<Pair<T, String>>, val selected: T?, val description: String?, val onPick: (T) -> Unit,
@@ -225,12 +241,15 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
     var cur = ""
     var hits = 0
     val searching = grp == null && q.isNotEmpty()
+    // 設定首頁：所有分節排成一頁（不再是分類卡片再點進去）
+    val all = grp == null && !searching
     @androidx.compose.runtime.NonSkippableComposable @Composable fun sec(title: String) {
         cur = title
-        if (grp != null && title in grp.sections && grp.sections.size > 1) SectionHeader(title)
+        if (all || (grp != null && title in grp.sections && grp.sections.size > 1)) SectionHeader(title)
     }
     @androidx.compose.runtime.NonSkippableComposable @Composable fun cfg(title: String, value: String? = null, onClick: () -> Unit) {
         when {
+            all -> ConfigRow(title, value, onClick = onClick)
             grp != null -> if (cur in grp.sections) ConfigRow(title, value, onClick = onClick)
             searching -> if (title.contains(q, true) || com.enwei.moneymanager.ui.tr(title).contains(q, true) || cur.contains(q, true)) {
                 hits++
@@ -250,6 +269,16 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
         choice = Choice(title, options, selected, description, onPick, preview) as Choice<Any>
     }
     fun onOff(b: Boolean) = if (b) "ON" else "OFF"
+    @androidx.compose.runtime.NonSkippableComposable @Composable fun tog(title: String, value: Boolean, sub: String? = null, onPick: (Boolean) -> Unit) {
+        when {
+            all -> ConfigSwitchRow(title, value, sub, onPick)
+            grp != null -> if (cur in grp.sections) ConfigSwitchRow(title, value, sub, onPick)
+            searching -> if (title.contains(q, true) || com.enwei.moneymanager.ui.tr(title).contains(q, true) || cur.contains(q, true)) {
+                hits++
+                ConfigSwitchRow(title, value, cur, onPick)
+            }
+        }
+    }
     fun askOnOff(title: String, value: Boolean, description: String?, onPick: (Boolean) -> Unit) =
         ask(title, listOf(false to "OFF", true to "ON"), value, description, onPick = onPick)
     val currencies = (listOf("TWD") + FxService.common).distinct()
@@ -270,43 +299,9 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         },
                         shape = RoundedCornerShape(24.dp),
                     )
-                    // 帳號（整個 App 共用的登入）放在最上方
-                    if (!searching) cfgGroups.chunked(2).forEach { rowGroups ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rowGroups.forEach { g ->
-                                // 分類卡：淡色圓形圖示＋名稱＋一行說明
-                                // 說明依目前狀態產生：關閉的功能直接標「已關閉」
-                                val desc = when (g.id) {
-                                    "accounts" -> "帳戶、分類、預算"; "entry" -> "記帳方式、期間、幣別"; "display" -> "主題、字體、語言"
-                                    "features" -> "使用模式、往來、權限檢查"
-                                    "autorecord" -> if (s.featureNotif) "來源 App、紀錄、定位" else "已關閉"
-                                    "ai" -> if (!s.aiEnabled) "已關閉" else if (s.hasAiKey) "金鑰、模型、語氣" else "需要設定金鑰"
-                                    "stocks" -> if (s.featureStocks) "手續費、新聞更新" else "已關閉"
-                                    "notify" -> com.enwei.moneymanager.notify.NoticeKind.entries.filter { it.available(s) }.let { k -> "${k.count { it.enabled(s) }} / ${k.size} 種已開啟" }
-                                    "data" -> listOfNotNull(if (s.passcodeOn) "密碼鎖已開" else "密碼鎖", "備份還原").joinToString("、")
-                                    else -> "導覽、回報、${BuildConfig.VERSION_NAME}"
-                                }
-                                com.enwei.moneymanager.ui.components.AppCard(Modifier.weight(1f).heightIn(min = 72.dp).clickable { nav.navigate(g.route ?: "config?g=${g.id}") }) {
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        androidx.compose.foundation.layout.Box(
-                                            Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), androidx.compose.foundation.shape.CircleShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) { androidx.compose.material3.Icon(g.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
-                                        Column(Modifier.padding(start = 10.dp)) {
-                                            Text(g.title, fontSize = AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(desc, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                            if (rowGroups.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                    if (!searching) Text("版本 ${BuildConfig.VERSION_NAME}", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
-            if (grp != null || searching) item {
+            item {
                 sec("帳戶")
                 cfg("帳戶設定") { nav.navigate("accountsettings") }
                 cfg("帳戶群組") { nav.navigate("accountgroups") }
@@ -323,13 +318,9 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         repo.settings.update { it.copy(inputFromCategory = v) }
                     }
                 }
-                cfg("時間輸入", onOff(s.showTime)) {
-                    askOnOff("時間輸入", s.showTime, null) { v -> repo.settings.update { it.copy(showTime = v) } }
-                }
+                tog("時間輸入", s.showTime) { v -> repo.settings.update { it.copy(showTime = v) } }
                 cfg("週期交易", null) { nav.navigate("recurring") }
-                cfg("自動完成", onOff(s.autocomplete)) {
-                    askOnOff("自動完成", s.autocomplete, null) { v -> repo.settings.update { it.copy(autocomplete = v) } }
-                }
+                tog("自動完成", s.autocomplete) { v -> repo.settings.update { it.copy(autocomplete = v) } }
                 sec("顯示")
                 cfg("日曆標示", if (s.calendarDots) "顏色小點" else "文字") {
                     ask("日曆標示", listOf(false to "文字", true to "顏色小點"), s.calendarDots, preview = { v -> CalendarMarkPreview(v) }) { v -> repo.settings.update { it.copy(calendarDots = v) } }
@@ -386,59 +377,45 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         if ((m >= 1 && !s.featureNotif) || (m >= 2 && !s.locationHints)) nav.navigate("setup")
                     }
                 }
-                cfg("往來與分帳", onOff(s.featureSplit)) {
-                    askOnOff("往來與分帳", s.featureSplit, null) { v -> repo.settings.update { it.copy(featureSplit = v) } }
-                }
+                tog("往來與分帳", s.featureSplit) { v -> repo.settings.update { it.copy(featureSplit = v) } }
                 // 已開啟的功能需要的權限與金鑰，一頁看完；少了的也能在這裡補
-                cfg("功能設定檢查") { nav.navigate("setup") }
+                cfg("權限檢查") { nav.navigate("setup") }
 
                 // 自動記帳：開關在第一列，打開後才顯示細項
                 sec("自動記帳")
-                cfg("通知自動記帳", onOff(s.featureNotif)) {
-                    askOnOff("通知自動記帳", s.featureNotif, null) { v ->
+                tog("通知自動記帳", s.featureNotif) { v ->
                         repo.settings.update { it.copy(featureNotif = v) }
                         // 打開功能就接著做它需要的設定
                         if (v) nav.navigate("setup")
                     }
-                }
                 if (s.featureNotif) cfg("來源 App、紀錄與準確度") { nav.navigate("notif") }
-                cfg("定位與支出地圖", onOff(s.locationHints)) {
-                    askOnOff("定位與支出地圖", s.locationHints, "依付款時的位置推測店家，並在交易頁顯示支出地圖。") { v ->
+                tog("定位與支出地圖", s.locationHints, "依付款時的位置推測店家，並在交易頁顯示支出地圖。") { v ->
                         repo.settings.update { it.copy(locationHints = v) }
                         // 打開時接著授予位置權限
                         if (v) nav.navigate("setup")
                     }
-                }
 
                 sec("AI")
-                cfg("AI 功能", onOff(s.aiEnabled)) {
-                    askOnOff("AI 功能", s.aiEnabled, null) { v ->
+                tog("AI 功能", s.aiEnabled) { v ->
                         repo.settings.update { it.copy(aiEnabled = v) }
-                        if (v && !s.hasAiKey) nav.navigate("ai")
                     }
-                }
                 if (s.aiEnabled) {
-                cfg("AI 金鑰與模型", if (s.hasAiKey) "已設定金鑰" else "需要設定金鑰") { nav.navigate("ai") }
                 // AI 說話的口吻：收支檢討、投資報告、股票助理都會照這個語氣
                 cfg("AI 語氣", com.enwei.moneymanager.net.GroqAi.AiTone.entries.getOrElse(s.aiTone) { com.enwei.moneymanager.net.GroqAi.AiTone.GENTLE }.label) {
                     ask(
                         "AI 語氣", com.enwei.moneymanager.net.GroqAi.AiTone.entries.mapIndexed { i, t -> i to "${t.label}：${t.desc}" }, s.aiTone,
                     ) { v -> repo.settings.update { it.copy(aiTone = v) } }
                 }
-                cfg("背景 AI 只用 Wi-Fi", onOff(s.aiWifiOnly)) {
-                    askOnOff("背景 AI 只用 Wi-Fi", s.aiWifiOnly, null) { v ->
+                tog("背景 AI 只用 Wi-Fi", s.aiWifiOnly) { v ->
                         repo.settings.update { it.copy(aiWifiOnly = v) }
                         com.enwei.moneymanager.work.NewsWorker.schedule(ctx, replace = true)
                     }
                 }
-                }
 
                 sec("投資")
-                cfg("股票與投資助理", onOff(s.featureStocks)) {
-                    askOnOff("股票與投資助理", s.featureStocks, null) { v ->
+                tog("股票與投資助理", s.featureStocks) { v ->
                         repo.settings.update { it.copy(featureStocks = v) }
                     }
-                }
                 if (s.featureStocks) {
                 cfg("手續費與月退") { nav.navigate("stockfees") }
                 cfg("新聞自動更新", "每 ${s.newsIntervalHours} 小時") {
@@ -462,14 +439,15 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
 
                 sec("安全")
                 cfg("密碼鎖", onOff(s.passcodeOn)) { nav.navigate("passcode") }
-                if (s.passcodeOn) cfg("畫面保護（禁止截圖）", onOff(s.screenProtect == true)) {
-                    askOnOff("畫面保護（禁止截圖）", s.screenProtect == true,
-                        "開啟後，最近使用的 App 畫面與截圖不會顯示帳務內容，但也無法截圖。關閉則可正常截圖。") { v ->
-                        repo.settings.update { it.copy(screenProtect = v) }
-                    }
+                if (s.passcodeOn) tog("畫面保護（禁止截圖）", s.screenProtect == true, "最近使用畫面與截圖不顯示帳務內容") { v ->
+                    repo.settings.update { it.copy(screenProtect = v) }
                 }
                 sec("資料")
                 cfg("備份與還原") { nav.navigate("backup") }
+
+                // 進階：自備金鑰只放在這裡（預設由帳理伺服器提供，不需要設定）
+                sec("進階")
+                cfg("自備金鑰（選用）", if (s.hasAiKey) "已設定" else "未使用") { nav.navigate("ai") }
 
                 sec("關於")
                 cfg("新手導覽") { com.enwei.moneymanager.ui.components.Onboarding.show.value = true }
@@ -492,6 +470,8 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                     if (hits == 0 && sub.isEmpty()) Text("找不到「$q」相關的設定", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp))
                 }
+                if (all) Text("版本 ${BuildConfig.VERSION_NAME}", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -649,7 +629,7 @@ fun BudgetScreen(nav: NavController) {
     val today = java.time.LocalDate.now()
     val daysLeft = month?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it.end) + 1 }?.takeIf { it > 0 }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("預算設定", { nav.popBackStack() }) }) { pad ->
-        LazyColumn(Modifier.padding(pad).padding(horizontal = 12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // ① 總預算＋儲蓄率目標（點一下修改）
             item {
                 com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {

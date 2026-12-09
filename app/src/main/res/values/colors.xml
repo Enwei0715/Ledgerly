@@ -1,3 +1,4 @@
 <resources>
     <color name="ic_launcher_background">#F0605A</color>
+    <color name="vault_bg">#0E0F11</color>
 </resources>
