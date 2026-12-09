@@ -8,7 +8,7 @@
     <path android:fillColor="#FFC9851A" android:pathData="M54,30a24,24 0 1 0 0.01,0z" />
     <path android:fillColor="#FFE9B020" android:pathData="M54,32a22,22 0 1 0 0.01,0z" />
     <group android:pivotX="54" android:pivotY="54" android:rotation="-45">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M50.5,34.9h7a1.1,1.1 0 0 1 0,2.2h-7a1.1,1.1 0 0 1 0,-2.2z M52,38.4h4a1.1,1.1 0 0 1 0,2.2h-4a1.1,1.1 0 0 1 0,-2.2z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M50.5,33.9h7a1.1,1.1 0 0 1 0,2.2h-7a1.1,1.1 0 0 1 0,-2.2z M52,37.4h4a1.1,1.1 0 0 1 0,2.2h-4a1.1,1.1 0 0 1 0,-2.2z" />
     </group>
-    <path android:fillColor="#FF0E0F11" android:pathData="M44,47.2h20a1.8,1.8 0 0 1 0,3.6h-20a1.8,1.8 0 0 1 0,-3.6z M44,54.2h15a1.8,1.8 0 0 1 0,3.6h-15a1.8,1.8 0 0 1 0,-3.6z M44,61.2h10a1.8,1.8 0 0 1 0,3.6h-10a1.8,1.8 0 0 1 0,-3.6z" />
+    <path android:fillColor="#FF0E0F11" android:pathData="M45.5,49.2h20a1.8,1.8 0 0 1 0,3.6h-20a1.8,1.8 0 0 1 0,-3.6z M45.5,56.2h15a1.8,1.8 0 0 1 0,3.6h-15a1.8,1.8 0 0 1 0,-3.6z M45.5,63.2h10a1.8,1.8 0 0 1 0,3.6h-10a1.8,1.8 0 0 1 0,-3.6z" />
 </vector>
