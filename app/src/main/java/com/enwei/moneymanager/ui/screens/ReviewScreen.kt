@@ -133,7 +133,8 @@ fun ReviewContent(
             // 交易頁上方已顯示期間，避免重複顯示年月或季度。
             if (period == null) Text(d.title, fontSize = AppText.title, fontWeight = FontWeight.SemiBold)
             // 分段：每段一個畫面看得完（總覽含目標與最大幾筆；結構、習慣、AI 各自一段）
-            val tabNames = listOfNotNull("總覽", "變化", "習慣", if (settings.aiEnabled) "AI 建議" else null)
+            // AI 建議（含預算建議）已移除
+            val tabNames = listOf("總覽", "變化", "習慣")
             val rt = reviewTab.coerceAtMost(tabNames.size - 1)
             com.enwei.moneymanager.ui.components.TextTabs(tabNames, rt) { reviewTab = it }
 

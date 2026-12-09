@@ -712,7 +712,7 @@ private fun Tag(text: String, bg: Color) {
 private fun ChatTab(nav: NavController, store: NewsStore, reload: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var input by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(com.enwei.moneymanager.ui.TabRequest.askDraft.orEmpty().also { com.enwei.moneymanager.ui.TabRequest.askDraft = null }) }
     // 其他頁面帶過來的問題（例如推薦追蹤的檢討）：放進輸入框，由使用者按送出
     var autoQ by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(com.enwei.moneymanager.ui.TabRequest.chatQuestion) {

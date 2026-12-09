@@ -42,6 +42,8 @@ import kotlinx.coroutines.delay
  */
 object CoinDrop {
     internal val trigger = mutableIntStateOf(0)
+    /** 已播完的次數 */
+    private var played = 0
 
     /** 記帳畫面的截圖（半解析度）：動畫開始時縮成金幣用；確認待入帳時沒有截圖，直接落下 */
     internal var shot: android.graphics.Bitmap? = null
@@ -66,7 +68,8 @@ object CoinDrop {
     @Composable
     fun Host() {
         val n = trigger.intValue
-        if (n == 0) return
+        // 只播放還沒播過的那次：切換語言、旋轉等重建畫面時不再重播
+        if (n == 0 || n <= played) return
         val ctx = LocalContext.current
         val view = LocalView.current
         val noMotion = remember {
@@ -78,18 +81,20 @@ object CoinDrop {
         val fade = remember(n) { Animatable(1f) }
         val squash = remember(n) { Animatable(1f) }
         LaunchedEffect(n) {
+            if (n <= played) return@LaunchedEffect
             if (morph.value < 1f) morph.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
             // 變成金幣的瞬間：震動＋提示音
             view.performHapticFeedback(
                 if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY,
             )
             SoundFx.success()
-            if (noMotion) { fade.snapTo(0f); return@LaunchedEffect }
+            if (noMotion) { played = n; fade.snapTo(0f); return@LaunchedEffect }
             delay(120)
             fall.animateTo(1f, tween(480, easing = FastOutLinearInEasing))
             SoundFx.coin(.35f, 1f, soft = true)
             launch { squash.animateTo(.82f, tween(70)); squash.animateTo(1f, tween(110)) }
             fade.animateTo(0f, tween(220, delayMillis = 60))
+            played = n
         }
         if (fade.value <= 0f) return
         val bg = MaterialTheme.colorScheme.background
@@ -101,7 +106,9 @@ object CoinDrop {
             val m = morph.value
             // 金幣停住的位置（畫面中間偏上），與落點（＋按鈕中心）
             val restY = h * .42f
-            val landY = h - navBottom - 26.dp.toPx() - d / 2
+            // 落點：右下角的＋按鈕（在底部分頁列上方）
+            val landX = w - 16.dp.toPx() - 28.dp.toPx()
+            val landY = h - navBottom - 80.dp.toPx() - 16.dp.toPx() - 28.dp.toPx()
             if (m < 1f) {
                 // 畫面縮小、變圓、轉成金色
                 val k = m * m
@@ -123,13 +130,14 @@ object CoinDrop {
             }
             val f = fall.value
             val cy = restY + (landY - restY) * f
+            val cx = w / 2 + (landX - w / 2) * f
             // 落下時翻轉（以垂直軸），落地後擠壓一下
             val sx = kotlin.math.abs(kotlin.math.cos(f * 3.0 * Math.PI)).toFloat().coerceAtLeast(.18f) * squash.value
             val sy = 2f - squash.value
-            withTransform({ scale(sx, sy, Offset(w / 2, cy)) }) {
+            withTransform({ scale(sx, sy, Offset(cx, cy)) }) {
                 // 與歡迎畫面的金幣相同：外緣、幣面、內圈三種金色，中間一個「$」，不加反光
                 val r = d / 2
-                val c = Offset(w / 2, cy)
+                val c = Offset(cx, cy)
                 drawCircle(edge, r, c, alpha = fade.value)
                 drawCircle(face, r * .9f, c, alpha = fade.value)
                 drawCircle(inner, r * .72f, c, alpha = fade.value)

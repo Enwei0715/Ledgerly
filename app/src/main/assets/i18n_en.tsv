@@ -4025,3 +4025,32 @@ Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定
 記帳完成音效	Entry saved sound
 儲存或確認一筆時播放柔和的提示音，並有一枚金幣落入＋按鈕；可在「設定 › 一般」關閉。	Saving or confirming an entry now plays a soft chime and drops a coin into the + button. Turn it off in Settings › General.
 儲存一筆時，記帳畫面縮成一枚金幣並輕震，伴隨柔和提示音落入＋按鈕；可在「設定 › 一般」關閉。	When you save an entry, the screen shrinks into a coin with a light buzz and a soft chime, then drops into the + button. Turn it off in Settings › General.
+黑金	Black & gold
+依主題	By theme
+股票助理	Stock assistant
+今日報告、問 AI、新聞	Daily report, Ask AI, news
+AI 分析這檔股票、相關新聞	AI view of this stock and its news
+問 AI	Ask AI
+${inbox.size} 筆共用帳待確認 ›	${inbox.size} shared bills to confirm ›
+主題與設定	Theme and settings
+恢復主題色、字體與圓角設定，並新增「黑金」主題；設定恢復分類卡片。	Theme colours, fonts and corner styles are back, plus a new Black & gold theme. Settings are grouped in cards again.
+股票頁最上方與個股頁都能直接開啟股票助理或問 AI。	Open the stock assistant or Ask AI from the top of the stocks page and from each stock.
+前往股票助理	Open stock assistant
+共用帳待確認	Shared bills to confirm
+好友傳來的共用帳改在帳本右上角「待確認」處理。	Shared bills from friends now appear in To confirm at the top right of the ledger.
+使用帳理伺服器	Using the Ledgerly server
+AI 已啟用（自備金鑰）	AI on (own key)
+統計可用；AI 評語需自備金鑰	Stats available; AI comments need your own key
+問 AI 可用（需登入 Google）	Ask AI available (Google sign-in)
+AI 分類需自備金鑰（帳務不離開手機）	AI sorting needs your own key (your data stays on the phone)
+自備金鑰與模型	Own key and model
+股票助理（帳理伺服器）	Stock assistant (Ledgerly server)
+主題、字體、語言、小工具	Theme, font, language, widgets
+自備金鑰、模型	Own key, model
+使用帳理伺服器	Using the Ledgerly server
+底部「投資」分頁即股票助理；個股頁也能直接問 AI 這檔股票。	The Invest tab is the stock assistant; you can also Ask AI from any stock's page.
+恢復主題色、字體與圓角設定，並新增「黑金」主題；恢復原本的分頁、工具格與資產版面，設定合併為七大類。	Theme colours, fonts and corners are back, plus a Black & gold theme. The original tabs, tool grid and assets layout are back, and settings are merged into seven groups.
+儲存一筆時，記帳畫面縮成一枚金幣並輕震，伴隨柔和提示音落入＋按鈕；可在「設定 › 功能與自動記帳」關閉。	When you save an entry, the screen shrinks into a coin with a light buzz and a soft chime, then drops into the + button. Turn it off in Settings › Features & auto-record.
+功能與自動記帳	Features & auto-record
+AI 與投資	AI & investing
+安全、資料與關於	Security, data & about

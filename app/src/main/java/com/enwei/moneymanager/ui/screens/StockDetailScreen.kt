@@ -251,6 +251,7 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            com.enwei.moneymanager.ui.components.StockAiCard(nav, symbol = symbol)
             if (alertOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { alertOpen = false }) {
                 androidx.compose.material3.Surface(shape = RoundedCornerShape(com.enwei.moneymanager.ui.AppearancePrefs.cardRadius), color = MaterialTheme.colorScheme.surface) {
                     Column {
@@ -400,12 +401,13 @@ fun StockDetailScreen(nav: NavController, symbol: String) {
                                     val on = count.toInt() == n && back < 1f
                                     Text(l, fontSize = AppText.secondary, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                        modifier = Modifier.clickable { count = n.toFloat(); back = 0f }.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        maxLines = 1, softWrap = false,
+                                        modifier = Modifier.clickable { count = n.toFloat(); back = 0f }.padding(horizontal = 7.dp, vertical = 4.dp))
                                 }
-                            Text("自訂", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.clickable { customRange = true }.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Text("自訂", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+                                modifier = Modifier.clickable { customRange = true }.padding(horizontal = 7.dp, vertical = 4.dp))
                             Spacer(Modifier.weight(1f))
-                            if (back >= 1f) Text("回到最新 ›", fontSize = AppText.caption, color = MaterialTheme.colorScheme.primary,
+                            if (back >= 1f) Text("回到最新 ›", fontSize = AppText.caption, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false,
                                 modifier = Modifier.clickable { back = 0f }.padding(4.dp))
                         }
                         if (customRange) {

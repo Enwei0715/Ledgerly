@@ -46,23 +46,26 @@ fun AiHubScreen(nav: NavController) {
         ) {
             AiAllTasksProgress()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, androidx.compose.foundation.shape.CircleShape))
-                Text(if (ready) "AI 已啟用" else "AI 尚未設定", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
+                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
+                Text(if (ready) "AI 已啟用（自備金鑰）" else "使用帳理伺服器", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
             }
             HubCard("收支分析", androidx.compose.material.icons.Icons.Outlined.Assessment) { nav.navigate("review") }
-            if (settings.featureStocks) HubCard("股票助理", androidx.compose.material.icons.Icons.Outlined.ShowChart) { nav.navigate("advisor") }
-            HubCard("待確認與 AI 建議", androidx.compose.material.icons.Icons.Outlined.Inbox) { nav.navigate("pending") }
-            HubCard("AI 設定", androidx.compose.material.icons.Icons.Outlined.Settings) { nav.navigate("ai") }
+            if (settings.featureStocks) HubCard("股票助理", androidx.compose.material.icons.Icons.Outlined.ShowChart, if (ready) null else "問 AI 可用（需登入 Google）") { nav.navigate("advisor") }
+            HubCard("待確認與 AI 建議", androidx.compose.material.icons.Icons.Outlined.Inbox, if (ready) null else "AI 分類需自備金鑰（帳務不離開手機）") { nav.navigate("pending") }
+            HubCard("自備金鑰與模型", androidx.compose.material.icons.Icons.Outlined.Settings) { nav.navigate("ai") }
         }
     }
 }
 
 @Composable
-private fun HubCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+private fun HubCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, sub: String? = null, onClick: () -> Unit) {
     com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 14.dp).weight(1f))
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (sub != null) Text(sub, fontSize = com.enwei.moneymanager.ui.AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
             androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

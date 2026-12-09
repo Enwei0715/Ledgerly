@@ -197,16 +197,12 @@ private data class CfgGroup(
 private val cfgGroups = listOf(
     CfgGroup("accounts", "帳戶與分類", com.enwei.moneymanager.ui.components.LineIcons.IcWallet, listOf("帳戶", "分類與預算")),
     CfgGroup("entry", "記帳", com.enwei.moneymanager.ui.components.LineIcons.IcPencil, listOf("記帳", "期間", "幣別")),
-    CfgGroup("display", "外觀與顯示", com.enwei.moneymanager.ui.components.LineIcons.IcPalette, listOf("外觀", "顯示")),
-    // 每個功能的開關放在自己那一組的第一列；功能關閉時卡片照樣顯示（標「已關閉」），才找得到從哪裡打開
-    CfgGroup("features", "一般", com.enwei.moneymanager.ui.components.LineIcons.IcToggle, listOf("一般")),
-    CfgGroup("autorecord", "自動記帳", com.enwei.moneymanager.ui.components.LineIcons.IcChat, listOf("自動記帳")),
-    CfgGroup("ai", "AI", com.enwei.moneymanager.ui.components.LineIcons.ToolAi, listOf("AI")),
-    CfgGroup("stocks", "投資", com.enwei.moneymanager.ui.components.LineIcons.ToolCandles, listOf("投資")),
+    CfgGroup("display", "外觀與顯示", com.enwei.moneymanager.ui.components.LineIcons.IcPalette, listOf("外觀", "顯示", "桌面小工具")),
+    // 項目少的分組合併：功能開關與自動記帳放一起、AI 與投資放一起、安全資料與關於放一起
+    CfgGroup("features", "功能與自動記帳", com.enwei.moneymanager.ui.components.LineIcons.IcToggle, listOf("一般", "自動記帳")),
+    CfgGroup("ai", "AI 與投資", com.enwei.moneymanager.ui.components.LineIcons.ToolAi, listOf("AI", "投資", "進階")),
     CfgGroup("notify", "通知", com.enwei.moneymanager.ui.components.LineIcons.ToolBell, listOf("通知"), route = "notices"),
-    CfgGroup("data", "安全與資料", com.enwei.moneymanager.ui.components.LineIcons.IcLock, listOf("安全", "資料")),
-    // 「關於」：新手導覽、回報問題、隱私權政策、App 更新（原本卡片直接跳到更新頁，這幾項找不到）
-    CfgGroup("update", "關於", com.enwei.moneymanager.ui.components.LineIcons.ToolUpdate, listOf("關於")),
+    CfgGroup("data", "安全、資料與關於", com.enwei.moneymanager.ui.components.LineIcons.IcLock, listOf("安全", "資料", "關於")),
 )
 
 /** 子頁裡的設定索引：「名稱|同義詞」、所在位置、要打開的頁面 */
@@ -215,18 +211,18 @@ private val settingIndex = listOf(
     Triple("字體大小|文字大小|字級", "外觀與顯示 → 主題", "appearance"),
     Triple("數字等寬|金額對齊", "外觀與顯示 → 主題", "appearance"),
     Triple("主題色|顏色|配色", "外觀與顯示 → 主題", "appearance"),
-    Triple("指紋|生物辨識|臉部", "安全與資料 → 密碼鎖", "passcode"),
-    Triple("自動上鎖|離開多久要密碼|鎖定時間", "安全與資料 → 密碼鎖", "passcode"),
-    Triple("自動備份|備份頻率|雲端備份", "安全與資料 → 備份與還原", "backup"),
-    Triple("備份密碼|備份加密", "安全與資料 → 備份與還原", "backup"),
-    Triple("還原|匯入|匯出", "安全與資料 → 備份與還原", "backup"),
-    Triple("監聽的 App|來源 App|銀行通知", "自動記帳 → 來源 App", "notif"),
-    Triple("預設帳戶|自動記帳帳戶", "自動記帳 → 來源 App", "notif"),
-    Triple("準確度|自動記帳紀錄", "自動記帳 → 紀錄", "notif"),
-    Triple("AI 金鑰|API Key|Gemini|Groq|模型", "AI → 金鑰與模型", "ai"),
-    Triple("自動檢查新版本|新版通知|更新", "關於 → App 更新", "settings"),
-    Triple("持股紀律|停損|停利|資金配置", "投資 → 紀律", "advisor:3"),
-    Triple("券商折扣|手續費折扣|月退", "投資 → 手續費與月退", "stockfees"),
+    Triple("指紋|生物辨識|臉部", "安全、資料與關於 → 密碼鎖", "passcode"),
+    Triple("自動上鎖|離開多久要密碼|鎖定時間", "安全、資料與關於 → 密碼鎖", "passcode"),
+    Triple("自動備份|備份頻率|雲端備份", "安全、資料與關於 → 備份與還原", "backup"),
+    Triple("備份密碼|備份加密", "安全、資料與關於 → 備份與還原", "backup"),
+    Triple("還原|匯入|匯出", "安全、資料與關於 → 備份與還原", "backup"),
+    Triple("監聽的 App|來源 App|銀行通知", "功能與自動記帳 → 來源 App", "notif"),
+    Triple("預設帳戶|自動記帳帳戶", "功能與自動記帳 → 來源 App", "notif"),
+    Triple("準確度|自動記帳紀錄", "功能與自動記帳 → 紀錄", "notif"),
+    Triple("AI 金鑰|API Key|Gemini|Groq|模型", "AI 與投資 → 金鑰與模型", "ai"),
+    Triple("自動檢查新版本|新版通知|更新", "安全、資料與關於 → App 更新", "settings"),
+    Triple("持股紀律|停損|停利|資金配置", "AI 與投資 → 紀律", "advisor:3"),
+    Triple("券商折扣|手續費折扣|月退", "AI 與投資 → 手續費與月退", "stockfees"),
     Triple("預算|儲蓄目標", "帳戶與分類 → 預算", "budget"),
     Triple("帳戶排序|隱藏帳戶|計入淨資產|計入收支統計", "帳戶與分類 → 帳戶", "accountsettings"),
     Triple("通知聲音|提醒|股價提醒|月報", "通知 → 通知類別", "notices"),
@@ -234,15 +230,15 @@ private val settingIndex = listOf(
 
 @Composable
 fun ConfigScreen(nav: NavController, group: String? = null) {
-    val grp = cfgGroups.firstOrNull { it.id == group }
+    val grp = cfgGroups.firstOrNull { it.id == when (group) { "autorecord" -> "features"; "stocks" -> "ai"; "update" -> "data"; else -> group } }
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     // 目前畫到哪一節（sec 設定、cfg 依此決定要不要顯示）
     var cur = ""
     var hits = 0
     val searching = grp == null && q.isNotEmpty()
-    // 設定首頁：所有分節排成一頁（不再是分類卡片再點進去）
-    val all = grp == null && !searching
+    // 設定首頁是分類卡片；點進去才列出該組設定
+    val all = false
     @androidx.compose.runtime.NonSkippableComposable @Composable fun sec(title: String) {
         cur = title
         if (all || (grp != null && title in grp.sections && grp.sections.size > 1)) SectionHeader(title)
@@ -299,6 +295,40 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                         },
                         shape = RoundedCornerShape(24.dp),
                     )
+                    // 帳號（整個 App 共用的登入）放在最上方
+                    if (!searching) cfgGroups.chunked(2).forEach { rowGroups ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowGroups.forEach { g ->
+                                // 分類卡：淡色圓形圖示＋名稱＋一行說明
+                                // 說明依目前狀態產生：關閉的功能直接標「已關閉」
+                                val desc = when (g.id) {
+                                    "accounts" -> "帳戶、分類、預算"; "entry" -> "記帳方式、期間、幣別"; "display" -> "主題、字體、語言、小工具"
+                                    "features" -> if (s.featureNotif) "使用模式、往來、通知記帳" else "使用模式、往來、權限"
+                                    "autorecord" -> if (s.featureNotif) "來源 App、紀錄、定位" else "已關閉"
+                                    "ai" -> listOfNotNull(if (!s.aiEnabled) "AI 已關閉" else if (s.hasAiKey) "自備金鑰" else "帳理伺服器", if (s.featureStocks) "手續費、新聞" else null).joinToString("、")
+                                    "stocks" -> if (s.featureStocks) "手續費、新聞更新" else "已關閉"
+                                    "notify" -> com.enwei.moneymanager.notify.NoticeKind.entries.filter { it.available(s) }.let { k -> "${k.count { it.enabled(s) }} / ${k.size} 種已開啟" }
+                                    "data" -> listOfNotNull(if (s.passcodeOn) "密碼鎖已開" else "密碼鎖", "備份", BuildConfig.VERSION_NAME).joinToString("、")
+                                    else -> "導覽、回報、${BuildConfig.VERSION_NAME}"
+                                }
+                                com.enwei.moneymanager.ui.components.AppCard(Modifier.weight(1f).heightIn(min = 72.dp).clickable { nav.navigate(g.route ?: "config?g=${g.id}") }) {
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        androidx.compose.foundation.layout.Box(
+                                            Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), androidx.compose.foundation.shape.CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) { androidx.compose.material3.Icon(g.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+                                        Column(Modifier.padding(start = 10.dp)) {
+                                            Text(g.title, fontSize = AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(desc, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                            if (rowGroups.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    if (!searching) Text("版本 ${BuildConfig.VERSION_NAME}", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
             item {
