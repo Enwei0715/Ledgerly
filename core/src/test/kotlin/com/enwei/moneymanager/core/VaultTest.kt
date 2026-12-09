@@ -25,13 +25,20 @@ class VaultTest {
     @Test fun onPrimaryReadableOnGold() {
         for (p in listOf(Vault.dark, Vault.light)) assertTrue("onPrimary", Vault.contrast(p.onPrimary, p.primary) >= 4.5)
     }
+    // 收入、支出、轉帳三種金額各有不同顏色（2026-12-09 使用者要求），且彼此不同
     @Test fun amountColorsVaultMode() {
-        assertEquals(0xFFE8B23A to 0xFFF2F2F2, Vault.amountColors(0, dark = true))
-        assertEquals(0xFF9A6B00 to 0xFF1A1A1C, Vault.amountColors(0, dark = false))
+        assertEquals(Triple(0xFFE8B23A, 0xFFF26D6D, 0xFF8FA8C8), Vault.amountColors(0, dark = true))
+        assertEquals(Triple(0xFF9A6B00, 0xFFC62A2F, 0xFF4E6A8F), Vault.amountColors(0, dark = false))
     }
     @Test fun amountColorsClassic() {
-        assertEquals(0xFF3C82E6 to 0xFFF0605A, Vault.amountColors(1, dark = true))
-        assertEquals(0xFFF0605A to 0xFF3C82E6, Vault.amountColors(2, dark = false))
+        assertEquals(Triple(0xFF3C82E6, 0xFFF0605A, 0xFF9AA0A8), Vault.amountColors(1, dark = true))
+        assertEquals(Triple(0xFFF0605A, 0xFF3C82E6, 0xFF6B7078), Vault.amountColors(2, dark = false))
+    }
+    @Test fun threeKindsAlwaysDistinct() {
+        for (m in 0..2) for (d in listOf(true, false)) {
+            val (i, e, t) = Vault.amountColors(m, d)
+            assertTrue("mode $m dark $d", i != e && e != t && i != t)
+        }
     }
     @Test fun colorModeMigration() {
         assertEquals(1, Vault.colorModeFrom(1, legacySetB = true))

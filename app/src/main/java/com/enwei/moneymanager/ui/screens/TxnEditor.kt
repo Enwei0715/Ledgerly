@@ -139,7 +139,7 @@ private enum class Panel { NONE, AMOUNT, FEE, SPLIT, CATEGORY, ACCOUNT, TO_ACCOU
 fun typeColor(t: TxnType): Color = when (t) {
     TxnType.INCOME -> IncomeColor
     TxnType.EXPENSE -> ExpenseColor
-    TxnType.TRANSFER -> MaterialTheme.colorScheme.onSurface
+    TxnType.TRANSFER -> com.enwei.moneymanager.ui.TransferColor
 }
 
 private fun minorToExpr(minor: Long) = Money.fromMinor(minor).stripTrailingZeros().toPlainString()

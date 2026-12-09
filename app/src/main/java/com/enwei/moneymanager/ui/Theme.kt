@@ -26,7 +26,7 @@ object ColorPrefs {
 val IncomeColor: Color get() = Color(com.enwei.moneymanager.core.Vault.amountColors(ColorPrefs.mode, ColorPrefs.dark).first)
 val ExpenseColor: Color get() = Color(com.enwei.moneymanager.core.Vault.amountColors(ColorPrefs.mode, ColorPrefs.dark).second)
 val BarBackground = Color(0xFFF5F5F7)
-val TransferColor = Color(0xFF8C8C8C)
+val TransferColor: Color get() = Color(com.enwei.moneymanager.core.Vault.amountColors(ColorPrefs.mode, ColorPrefs.dark).third)
 val SaturdayColor = Color(0xFF3C82E6)
 val SundayColor = Color(0xFFF0605A)
 

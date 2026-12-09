@@ -728,7 +728,7 @@ fun MmTxnRow(t: TxnEntity, lk: Lookups, balanceAfter: Long? = null, fee: TxnEnti
     val acc = lk.account(t.accountId)
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
     val showDesc = st.showDescription
-    val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> MaterialTheme.colorScheme.onSurface }
+    val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> com.enwei.moneymanager.ui.TransferColor }
     // 往來：標題直接寫「黃子懷 還你」「幫 黃子懷 代墊」，第二行寫錢存入／付出的帳戶，原本的店名或項目放在後面
     val who = move?.let { lk.account(it.personId)?.name }.orEmpty()
     // 轉帳的標題依兩邊帳戶判斷（繳卡費、提款、儲值）；系統字樣不當成商家顯示
@@ -790,7 +790,7 @@ private fun IconTxnRow(
     val root = cat?.parentId?.let { lk.category(it) } ?: cat
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
     val transfer = t.type == TxnType.TRANSFER
-    val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> MaterialTheme.colorScheme.onSurface }
+    val color = when (t.type) { TxnType.INCOME -> IncomeColor; TxnType.EXPENSE -> ExpenseColor; TxnType.TRANSFER -> com.enwei.moneymanager.ui.TransferColor }
     val catName = if (move != null) "往來・${move.kind.label}" else if (transfer) "轉帳" else listOfNotNull(root?.name, cat?.name?.takeIf { cat.parentId != null }).joinToString("／").ifBlank { "未分類" }
     val who = move?.let { lk.account(it.personId)?.name }.orEmpty()
     val userTitle = com.enwei.moneymanager.data.TxnLabels.title(t, lk.account(t.accountId), lk.account(t.toAccountId))

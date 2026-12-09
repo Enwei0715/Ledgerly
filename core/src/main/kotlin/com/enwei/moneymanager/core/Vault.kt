@@ -27,10 +27,16 @@ object Vault {
     )
 
     /** 收支金額顏色（收入, 支出）：0＝Vault（收入金色、支出一般文字），1＝收入藍支出紅，2＝收入紅支出藍。 */
-    fun amountColors(mode: Int, dark: Boolean): Pair<Long, Long> {
+    /** 收入、支出、轉帳的金額顏色（三者一定不同）。0＝Vault：收入金、支出珊瑚紅、轉帳冷灰藍；1／2＝藍紅互換，轉帳中性灰。 */
+    fun amountColors(mode: Int, dark: Boolean): Triple<Long, Long, Long> {
         val blue = 0xFF3C82E6; val coral = 0xFFF0605A
         val p = if (dark) this.dark else light
-        return when (mode) { 1 -> blue to coral; 2 -> coral to blue; else -> p.primary to p.onSurface }
+        val gray = if (dark) 0xFF9AA0A8 else 0xFF6B7078
+        return when (mode) {
+            1 -> Triple(blue, coral, gray)
+            2 -> Triple(coral, blue, gray)
+            else -> if (dark) Triple(p.primary, 0xFFF26D6D, 0xFF8FA8C8) else Triple(p.primary, 0xFFC62A2F, 0xFF4E6A8F)
+        }
     }
 
     /** 舊版只有「收入紅支出藍」開關：沒有新設定時，開著的人維持原樣（2），其他人改用 Vault（0）。 */

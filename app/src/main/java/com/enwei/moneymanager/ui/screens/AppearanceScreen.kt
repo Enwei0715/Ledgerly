@@ -65,7 +65,7 @@ fun AppearanceScreen(nav: NavController) {
         ) {
             Group("明暗") { Segments(listOf("跟隨系統", "淺色", "深色"), s.themeMode) { v -> repo.settings.update { it.copy(themeMode = v) } } }
             Group("收支顏色") {
-                Segments(listOf("金色與白色", "收入藍", "收入紅"), s.colorMode.coerceIn(0, 2)) { v -> repo.settings.update { it.copy(colorMode = v, colorSetB = v == 2) } }
+                Segments(listOf("金紅", "收入藍", "收入紅"), s.colorMode.coerceIn(0, 2)) { v -> repo.settings.update { it.copy(colorMode = v, colorSetB = v == 2) } }
             }
             Group("字體大小") {
                 val opts = listOf(0.9f to "小", 1.0f to "標準", 1.1f to "大", 1.2f to "特大")
