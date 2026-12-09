@@ -289,7 +289,7 @@ fun PendingScreen(nav: NavController) {
     val pendingTrades = repo.settings.flow.collectAsStateWithLifecycle().value.pendingTrades
     Scaffold(topBar = {
         BackTopBar(if (pending.isEmpty()) "待確認" else "待確認（${pending.size}）", { nav.popBackStack() }) {
-            if (pending.size > 1) TextButton(onClick = { scope.launch { repo.confirmAllPending() } }) {
+            if (pending.size > 1) TextButton(onClick = { scope.launch { repo.confirmAllPending(); com.enwei.moneymanager.ui.components.CoinDrop.play() } }) {
                 Icon(Icons.Filled.DoneAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("全部確認")
             }
         }
@@ -383,7 +383,7 @@ private fun PendingCard(t: com.enwei.moneymanager.data.TxnEntity, lk: Lookups, n
                 TextButton(onClick = { nav.navigate("txn/${t.id}") }) { Text("修改") }
                 if (hidden) Button(onClick = { typedMinor?.let { a -> scope.launch { repo.confirmHidden(t.id, a) } } },
                     enabled = typedMinor != null) { Text("確認") }
-                else Button(onClick = { scope.launch { repo.saveTxn(t.copy(status = TxnStatus.CONFIRMED)) } },
+                else Button(onClick = { scope.launch { repo.saveTxn(t.copy(status = TxnStatus.CONFIRMED)); com.enwei.moneymanager.ui.components.CoinDrop.play() } },
                     enabled = t.accountId != null && t.amount > 0) { Text("確認") }
             }
         }

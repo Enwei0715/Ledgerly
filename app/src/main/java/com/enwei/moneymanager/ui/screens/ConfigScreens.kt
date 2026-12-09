@@ -380,6 +380,10 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                 tog("往來與分帳", s.featureSplit) { v -> repo.settings.update { it.copy(featureSplit = v) } }
                 // 已開啟的功能需要的權限與金鑰，一頁看完；少了的也能在這裡補
                 cfg("權限檢查") { nav.navigate("setup") }
+                run {
+                    var fxOn by remember { mutableStateOf(com.enwei.moneymanager.ui.components.SoundFx.enabled) }
+                    tog("記帳音效與動畫", fxOn, "儲存或確認一筆時播放提示音與金幣動畫") { v -> com.enwei.moneymanager.ui.components.SoundFx.enabled = v; fxOn = v }
+                }
 
                 // 自動記帳：開關在第一列，打開後才顯示細項
                 sec("自動記帳")
