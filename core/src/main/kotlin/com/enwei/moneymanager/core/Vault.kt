@@ -1,0 +1,42 @@
+package com.enwei.moneymanager.core
+
+import kotlin.math.pow
+
+/** Vault 外觀的色票（ARGB 0xFFrrggbb），深色為預設，淺色給選擇淺色的使用者。 */
+data class Palette(
+    val background: Long,
+    val surface: Long,
+    val surfaceVariant: Long,
+    val onSurface: Long,
+    val onSurfaceVariant: Long,
+    val primary: Long,
+    val onPrimary: Long,
+    val error: Long,
+)
+
+object Vault {
+    val dark = Palette(
+        background = 0xFF121214, surface = 0xFF1C1C1F, surfaceVariant = 0xFF2A2A2E,
+        onSurface = 0xFFF2F2F2, onSurfaceVariant = 0xFF8A8A8E,
+        primary = 0xFFE8B23A, onPrimary = 0xFF121214, error = 0xFFE5484D,
+    )
+    val light = Palette(
+        background = 0xFFF6F4EF, surface = 0xFFFFFFFF, surfaceVariant = 0xFFE6E2D9,
+        onSurface = 0xFF1A1A1C, onSurfaceVariant = 0xFF6E6A63,
+        primary = 0xFF9A6B00, onPrimary = 0xFFFFFFFF, error = 0xFFC62A2F,
+    )
+
+    /** WCAG 2.x 對比值（1–21）。 */
+    fun contrast(fg: Long, bg: Long): Double {
+        val a = luminance(fg); val b = luminance(bg)
+        return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+    }
+
+    private fun luminance(c: Long): Double {
+        fun ch(shift: Int): Double {
+            val v = ((c shr shift) and 0xFF) / 255.0
+            return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+    }
+}
