@@ -41,3 +41,33 @@ This plan designs the system first, then rebuilds every screen with it. Nothing 
 | 7 | Release | RELEASE_NOTES, WhatsNew, i18n; full test and build; self-review; merge to main and push; report the CI Release name | CI green |
 
 Each phase ends with a short "done" line and emulator screenshots before the next phase starts.
+
+## Interface audit (2026-12-09)
+I screenshotted all 36 routes on the emulator (`scratchpad/audit`). The verdicts below are folded into the phases.
+
+| Interface | Verdict | Action | Phase |
+|---|---|---|---|
+| accountgroups / accountorder / accountsettings | 3 routes, 1 screen | Keep `accountsettings`; the other two redirect | 6 |
+| advisor / assistant | Same screen twice | One route | 6 |
+| report / stats | Same screen twice | `report` redirects to stats | 6 |
+| ai-hub (AI 中心) | Duplicates 更多 › 問 AI and 設定 › AI | Remove; 問 AI opens the assistant | 5 |
+| settings (App 更新) | A page with one switch | Becomes rows in 設定 › 關於 | 5 |
+| passcode | A page with one row | ToggleRow in 設定 › 安全 | 5 |
+| setup (功能設定檢查) | Duplicates the banner and 設定 | Becomes the 權限 section in 設定 | 5 |
+| account / friends / review | Empty ("此版本尚未設定雲端服務") | Hide their entries when cloud is not configured | 6 |
+| stockfees | Separate page | Options inside 投資 (ToggleRow) | 4 |
+| 更多 gear | Duplicates the 設定 row | Remove | 6 |
+| merchants: Mapbox / Google rows | Key prompts | Move to 進階 › 自備金鑰 | 5 |
+| ai (AI 智慧辨識) key fields, "需要至少一個金鑰" | Key prompt | Move to 進階; the server is the default | 5 |
+| 統計 › AI 建議 "需要 AI 金鑰", 股票助理 "設定 AI 金鑰後即可產生報告" | Key prompts | Use the server; never ask for a key | 4/5 |
+| config card grid | Old shell | One sectioned list (mockup) | 5 |
+| notices | ⋮ menu on every row | ToggleRow that expands | 5 |
+| budget | Full-bleed rows and chip cloud | Cards, category list with progress bars | 4 |
+| backup | Dim full-bleed rows | ListRows in cards | 5 |
+| fx, pending, unhide, macros, recurring, debts | Needed | Restyle to cards; recurring's extra FAB → ＋ in the top bar | 6 |
+| totalstats | Needed (asset history) | Chart colours from tokens; open from the 資產 summary | 4 |
+| Stock list, stock detail, K-line chart | Needed; 24 hard-coded colours | Tokens for up/down/MA lines; same cards and top bar | 4 |
+| 記一筆 (TxnEditor) | Keypad and system keyboard overlap | Bottom sheet with fixed keypad | 3 |
+| PageTour bubbles | Pop up on nearly every screen and cover content | Keep tours on 4 core screens only (帳本, 記一筆, 資產, 設定) | 6 |
+| UndoBar, AiStatusBar, secondary FABs | Mixed styles | One card-style toast; remove the extra FABs | 6 |
+| 收支顏色 | — | Done: income gold, expense red, transfer slate blue (`9abf443`) | — |
