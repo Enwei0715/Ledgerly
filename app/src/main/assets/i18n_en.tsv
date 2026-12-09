@@ -3891,3 +3891,6 @@ Google 內建查詢	Built-in Google lookup
 今日的提問次數已用完，明天再試。	You've used today's questions. Try again tomorrow.
 AI 暫時無法使用，請稍後再試。	AI is unavailable right now. Please try again later.
 「新聞」依題材整理財經新聞，「問 AI」經帳理伺服器回答（需登入），「紀律」依你設定的門檻提示停損與停利；完成 AI 設定後，另有每日報告。	News groups financial news by theme, Ask AI is answered by the Ledgerly server (sign-in required), and Discipline alerts stop-loss and take-profit at your thresholds. With AI set up you also get a daily report.
+檢查次數暫時達到上限，稍後會自動再試	Update checks are temporarily limited. Ledgerly will try again later.
+無法連線，請確認網路後再試	Can't connect. Check your network and try again.
+暫時無法檢查更新，稍後會自動再試	Can't check for updates right now. Ledgerly will try again later.
