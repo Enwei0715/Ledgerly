@@ -49,7 +49,7 @@ fun AiHubScreen(nav: NavController) {
                 Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
                 Text(if (ready) "AI 已啟用（自備金鑰）" else "使用帳理伺服器", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
             }
-            HubCard("收支分析", androidx.compose.material.icons.Icons.Outlined.Assessment, if (ready) null else "統計可用；AI 評語需自備金鑰") { nav.navigate("review") }
+            HubCard("收支分析", androidx.compose.material.icons.Icons.Outlined.Assessment) { nav.navigate("review") }
             if (settings.featureStocks) HubCard("股票助理", androidx.compose.material.icons.Icons.Outlined.ShowChart, if (ready) null else "問 AI 可用（需登入 Google）") { nav.navigate("advisor") }
             HubCard("待確認與 AI 建議", androidx.compose.material.icons.Icons.Outlined.Inbox, if (ready) null else "AI 分類需自備金鑰（帳務不離開手機）") { nav.navigate("pending") }
             HubCard("自備金鑰與模型", androidx.compose.material.icons.Icons.Outlined.Settings) { nav.navigate("ai") }
