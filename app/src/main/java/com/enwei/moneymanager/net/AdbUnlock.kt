@@ -142,16 +142,21 @@ object AdbUnlock {
 
     /** 連上無線偵錯、執行授權指令並確認結果；成功回傳 null，失敗回傳原因 */
     suspend fun grant(ctx: Context): String? = withContext(Dispatchers.IO) {
+        var out = ""
         runCatching {
             Manager(ctx).use { m ->
                 if (!m.connectTls(ctx, 10_000)) return@withContext "無法連上無線偵錯：請確認無線偵錯仍開著"
                 m.openStream("shell:$CMD").use { s ->
                     // 指令執行完連線就會關閉，讀到結尾或連線關閉都算結束
-                    runCatching { s.openInputStream().readBytes() }
+                    out = runCatching { s.openInputStream().readBytes().toString(Charsets.UTF_8) }.getOrDefault("")
                 }
             }
         }.exceptionOrNull()?.let { return@withContext "授權失敗：" + (it.message ?: it.javaClass.simpleName) }
-        if (granted(ctx)) null else "授權沒有生效，請再試一次"
+        if (granted(ctx)) return@withContext null
+        // 部分手機（如 Xiaomi、OPPO、realme、OnePlus）預設不允許無線偵錯變更權限（SecurityException: uid 2000）
+        if (out.contains("SecurityException") || out.contains("uid 2000") || out.contains("MANAGE_APP_OPS_MODES"))
+            "手機拒絕授權：請到「開發人員選項」開啟「停用權限監控」（小米為「USB 偵錯（安全性設定）」），重新開機後再試一次"
+        else "授權沒有生效，請再試一次"
     }
 
     /** 發出可直接輸入配對碼的通知（使用者不必離開系統設定的配對視窗） */
