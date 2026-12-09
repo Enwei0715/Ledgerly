@@ -162,7 +162,7 @@ fun MoreScreen(nav: NavController) {
                     Column {
                         sec.items.forEachIndexed { i, item ->
                             if (i > 0) com.enwei.moneymanager.ui.components.LineDivider(Modifier.padding(start = 52.dp))
-                            val target = if (item.id == "settings") Modifier.coachTarget("more.settings") else Modifier
+                            val target = Modifier.coachTarget(if (item.id == "settings") "more.settings" else "tool.${item.id}")
                             Row(
                                 target.fillMaxWidth().clickable {
                                     if (item.id == "settings") nav.navigate("config") else com.enwei.moneymanager.ui.openRouteFrom(nav, item.route)
