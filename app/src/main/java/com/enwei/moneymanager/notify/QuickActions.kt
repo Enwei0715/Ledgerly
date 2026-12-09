@@ -25,6 +25,9 @@ import kotlinx.coroutines.launch
 object QuickActions {
     private const val ACTION_CATEGORY = "com.enwei.moneymanager.SET_CATEGORY"
     private const val ACTION_NOTE = "com.enwei.moneymanager.ADD_NOTE"
+    private const val ACTION_AMOUNT = "com.enwei.moneymanager.HIDDEN_AMOUNT"
+    private const val ACTION_NOT_PAYMENT = "com.enwei.moneymanager.HIDDEN_NOT_PAYMENT"
+    const val KEY_AMOUNT = "amount"
     private const val EXTRA_TXN = "txn"
     private const val EXTRA_CAT = "cat"
     const val KEY_NOTE = "note"
@@ -53,6 +56,7 @@ object QuickActions {
             nm.notify(nid, b.build())
             return
         }
+        if (com.enwei.moneymanager.core.HiddenNotice.isHidden(t.amount, t.note)) { notifyHidden(context, t, retry = false); return }
         val cats = repo.db.categories().all().associateBy { it.id }
         val accs = repo.db.accounts().all().associateBy { it.id }
         val cat = t.categoryId?.let { id -> cats[id]?.let { c -> listOfNotNull(c.parentId?.let { cats[it]?.name }, c.name).joinToString("／") } }
@@ -110,6 +114,36 @@ object QuickActions {
         nm.notify(notifId(t.id), b.build())
     }
 
+    /**
+     * 被系統隱藏內容的通知：直接在通知上輸入金額（記成支出），或按「不是消費」刪掉這筆。
+     * [retry]：上次輸入的金額看不懂，提示重新輸入。
+     */
+    fun notifyHidden(context: Context, t: com.enwei.moneymanager.data.TxnEntity, retry: Boolean) {
+        if (!AppNotices.allowed(context, NoticeKind.RECORDED)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val app = t.merchant ?: ""
+        val body = tr(if (retry) "請輸入金額" else "若是消費請輸入金額")
+        val b = AppNotices.builder(context, NoticeKind.RECORDED, notifId(t.id), app + tr("的通知內容被系統隱藏"), body, "pending",
+            emptyList(), t.date).setOnlyAlertOnce(retry)
+        val amountIntent = PendingIntent.getBroadcast(
+            context, notifId(t.id) * 10 + 8,
+            Intent(context, TxnActionReceiver::class.java).setAction(ACTION_AMOUNT).putExtra(EXTRA_TXN, t.id),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        b.addAction(
+            NotificationCompat.Action.Builder(0, tr("輸入金額"), amountIntent)
+                .addRemoteInput(RemoteInput.Builder(KEY_AMOUNT).setLabel(tr("輸入金額")).build())
+                .build(),
+        )
+        val notPay = PendingIntent.getBroadcast(
+            context, notifId(t.id) * 10 + 6,
+            Intent(context, TxnActionReceiver::class.java).setAction(ACTION_NOT_PAYMENT).putExtra(EXTRA_TXN, t.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        b.addAction(0, tr("不是消費"), notPay)
+        nm.notify(notifId(t.id), b.build())
+    }
+
     class TxnActionReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val id = intent.getLongExtra(EXTRA_TXN, 0)
@@ -122,6 +156,20 @@ object QuickActions {
                         ACTION_NOTE -> {
                             val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_NOTE)?.toString()
                             MoneyApp.repo.quickUpdateTxn(id, note = text)
+                        }
+                        ACTION_NOT_PAYMENT -> {
+                            MoneyApp.repo.deleteTxn(id)
+                            cancelFor(context, id)
+                            return@launch
+                        }
+                        ACTION_AMOUNT -> {
+                            val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_AMOUNT)?.toString().orEmpty()
+                            val amount = com.enwei.moneymanager.core.HiddenNotice.parseAmount(text)
+                            if (amount == null) {
+                                MoneyApp.repo.getTxn(id)?.let { notifyHidden(context, it, retry = true) }
+                                return@launch
+                            }
+                            MoneyApp.repo.confirmHidden(id, amount)
                         }
                     }
                     // 用同一則通知更新成新的分類／說明（不另外發一則「已更新」）

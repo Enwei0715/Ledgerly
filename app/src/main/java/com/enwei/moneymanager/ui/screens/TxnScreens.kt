@@ -366,10 +366,25 @@ private fun PendingCard(t: com.enwei.moneymanager.data.TxnEntity, lk: Lookups, n
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
+            // 被系統隱藏內容的通知：在這裡補上金額（金額 0 不能確認）
+            val hidden = com.enwei.moneymanager.core.HiddenNotice.isHidden(t.amount, t.note)
+            var typed by androidx.compose.runtime.saveable.rememberSaveable(t.id) { androidx.compose.runtime.mutableStateOf("") }
+            val typedMinor = com.enwei.moneymanager.core.HiddenNotice.parseAmount(typed)
+            if (hidden) {
+                Text(com.enwei.moneymanager.core.HiddenNotice.NOTE, fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.OutlinedTextField(
+                    typed, { typed = it }, Modifier.fillMaxWidth().padding(end = 6.dp), singleLine = true,
+                    placeholder = { Text("若是消費請輸入金額") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { scope.launch { repo.deleteTxn(t.id) } }) { Text("刪除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { scope.launch { repo.deleteTxn(t.id) } }) { Text(if (hidden) "不是消費" else "刪除", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { nav.navigate("txn/${t.id}") }) { Text("修改") }
-                Button(onClick = { scope.launch { repo.saveTxn(t.copy(status = TxnStatus.CONFIRMED)) } }, enabled = t.accountId != null) { Text("確認") }
+                if (hidden) Button(onClick = { typedMinor?.let { a -> scope.launch { repo.confirmHidden(t.id, a) } } },
+                    enabled = typedMinor != null) { Text("確認") }
+                else Button(onClick = { scope.launch { repo.saveTxn(t.copy(status = TxnStatus.CONFIRMED)) } },
+                    enabled = t.accountId != null && t.amount > 0) { Text("確認") }
             }
         }
     }

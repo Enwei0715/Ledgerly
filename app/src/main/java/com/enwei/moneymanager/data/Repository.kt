@@ -431,9 +431,18 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         saveTxn(u)
     }
 
+    /** 被隱藏的通知補上金額：有帳戶就直接確認，沒有帳戶則留在待確認等使用者選帳戶 */
+    suspend fun confirmHidden(txnId: Long, amountMinor: Long) {
+        val t = getTxn(txnId) ?: return
+        if (amountMinor <= 0) return
+        saveTxn(t.copy(amount = amountMinor, note = null,
+            status = if (com.enwei.moneymanager.core.HiddenNotice.canConfirm(amountMinor, t.accountId != null)) TxnStatus.CONFIRMED else TxnStatus.PENDING))
+    }
+
     suspend fun confirmAllPending() {
         db.withTransaction {
-            db.txns().all().filter { it.status == TxnStatus.PENDING }.forEach {
+            // 金額還是 0 的（被隱藏的通知，等使用者補金額）不一起確認
+            db.txns().all().filter { it.status == TxnStatus.PENDING && it.amount > 0 }.forEach {
                 db.txns().upsert(it.copy(status = TxnStatus.CONFIRMED))
                 learnMerchant(it)
                 if (it.type == TxnType.EXPENSE) runCatching { checkBudgetAlert(it.copy(status = TxnStatus.CONFIRMED)) }
@@ -1138,12 +1147,13 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     /** 通知來自哪家銀行：Gmail 看寄件者（標題），其他 App 看 App 名稱與套件名稱。 */
     private fun sourceBank(pkg: String, title: String?): BankDirectory.Bank? {
         if (pkg == GMAIL_PACKAGE) return BankDirectory.of(title)
-        val label = runCatching {
-            val pm = com.enwei.moneymanager.MoneyApp.instance.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        }.getOrNull()
-        return BankDirectory.of(listOfNotNull(label, pkg).joinToString(" "))
+        return BankDirectory.of(listOfNotNull(appLabelOrNull(pkg), pkg).joinToString(" "))
     }
+
+    private fun appLabelOrNull(pkg: String): String? = runCatching {
+        val pm = com.enwei.moneymanager.MoneyApp.instance.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrNull()
 
     /** 刷卡消費才記到信用卡；轉帳、出帳、入帳、提款一律是存款（簽帳）帳戶。 */
     private fun wantsCard(p: com.enwei.moneymanager.core.ParsedTransaction, raw: String): Boolean =
@@ -1365,6 +1375,22 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         if (!force && learned == null && s.promoSigs.any { it.matches(pkg, listOfNotNull(title, text).joinToString("\n")) }) {
             if (enabled) log.insert(logAs("PROMO"))
             return null
+        }
+        // Android 15 起被系統隱藏內容的通知（多半含驗證碼，也可能是付款）：先放「待確認」、金額 0，
+        // 並發通知讓使用者直接輸入金額或按「不是消費」；同一則通知只記一次
+        if (!force && enabled && pkg != GMAIL_PACKAGE && isRedacted(text)) {
+            val key = com.enwei.moneymanager.core.HiddenNotice.key(pkg, postedAt)
+            if (db.txns().byExternalKey(key) != null) { log.insert(logAs("DUPLICATE")); return null }
+            val label = appLabelOrNull(pkg) ?: pkg
+            val acc = bankSrc?.let { b -> allAccounts.firstOrNull { BankDirectory.matches(b, it.name) } }
+            val id = db.txns().insert(TxnEntity(
+                type = TxnType.EXPENSE, amount = 0, accountId = acc?.id, merchant = label,
+                note = com.enwei.moneymanager.core.HiddenNotice.NOTE, date = postedAt, source = TxnSource.NOTIFICATION,
+                status = TxnStatus.PENDING, externalKey = key, rawText = listOfNotNull(title, text).joinToString("\n"),
+            ))
+            if (id <= 0) { log.insert(logAs("DUPLICATE")); return null }
+            log.insert(logAs("HIDDEN", id))
+            return IngestResult("RECORDED", id, "$label：通知內容被系統隱藏", pending = true)
         }
         // 信用卡帳單通知（本期應繳金額）不是消費：不記帳、也不交給 AI 判讀（之前被當成一筆消費，再依位置配上店家）
         if (!force && learned == null && aiOverride == null && NotificationParser.isStatement(NotificationParser.clean(listOfNotNull(title, text).joinToString(" ")))) {
