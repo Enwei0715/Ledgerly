@@ -68,14 +68,13 @@ object Setup {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("smart", Context.MODE_PRIVATE)
 
+    // AI 與店家搜尋預設由帳理伺服器提供，不列為「尚未設定」；自備金鑰只在「設定 › 進階」
     fun items(): List<Item> = buildList {
         add(Item("notif.listener", "notif", "通知存取權", "讀取付款通知以自動記帳", true, "開啟"))
         if (android.os.Build.VERSION.SDK_INT >= 33) add(Item("notif.post", "notif", "傳送通知", "記錄完成與待確認時提醒", false, "開啟"))
         if (android.os.Build.VERSION.SDK_INT >= 35) add(Item("notif.sensitive", "notif", "讀取受保護的通知內容", "Android 15 起，部分銀行通知內容會被系統隱藏", false, "設定"))
         add(Item("map.location", "map", "位置權限", "記錄付款地點並推薦附近店家", true, "開啟"))
         if (android.os.Build.VERSION.SDK_INT >= 29) add(Item("map.background", "map", "背景位置（一律允許）", "未開啟 App 時，通知記帳亦可記錄地點", false, "設定"))
-        add(Item("map.places", "map", "店家搜尋（Google Places）", "提升店家搜尋的準確度；未設定時使用 OpenStreetMap 與已記錄的店家", false, "設定"))
-        add(Item("ai.key", "ai", "AI 金鑰或自架伺服器", "判讀複雜通知與產生報告所需", true, "設定"))
         add(Item("backup.folder", "backup", "自動備份資料夾", "資料夾權限失效時，自動備份將暫停", true, "重新選擇"))
     }
 
@@ -263,8 +262,9 @@ fun SetupBanner(nav: NavController) {
     val tick = rememberResumeTick()
     @Suppress("UNUSED_VARIABLE") val t = tick
     val item = Setup.missing(ctx, s).firstOrNull { it.id !in SetupBannerState.dismissed } ?: return
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).clickable { Setup.act(ctx, item.id) { nav.navigate(it) } }
-        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    com.enwei.moneymanager.ui.components.AppCard(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().clickable { Setup.act(ctx, item.id) { nav.navigate(it) } }
+        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // 備份資料夾設定過但權限失效：說明是權限失效，不是沒設定
         val msg = if (item.id == "backup.folder" && s.autoBackupUri.isNotBlank()) "自動備份：資料夾權限已失效，請重新選擇"
             else "${Setup.featureName[item.feature]}：${item.title}（尚未設定）"
@@ -272,6 +272,7 @@ fun SetupBanner(nav: NavController) {
         TextButton(onClick = { Setup.act(ctx, item.id) { nav.navigate(it) } }) { Text(item.action) }
         Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { SetupBannerState.dismissed = SetupBannerState.dismissed + item.id }.padding(horizontal = 10.dp, vertical = 6.dp))
+    }
     }
 }
 

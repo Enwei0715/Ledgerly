@@ -202,7 +202,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         topBar = {
             com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
                 scrollBehavior = topScroll,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
                 title = { Text("資產") },
                 navigationIcon = {
                     if (showBack) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
@@ -238,7 +238,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         if (section > 1) section = 1
         com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = {
         if (stocksOn) com.enwei.moneymanager.ui.ChromeScale { TabRow(
-            selectedTabIndex = section, containerColor = MaterialTheme.colorScheme.surface,
+            selectedTabIndex = section, containerColor = MaterialTheme.colorScheme.background,
             indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[section]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
         ) {
             (if (stocksOn) listOf("帳戶", "股票") else listOf("帳戶")).forEachIndexed { i, t ->
@@ -537,7 +537,7 @@ fun AccountDetailScreen(nav: NavController, id: Long) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 title = { Text(acc?.name ?: "", maxLines = 1) },
                 actions = {
@@ -554,7 +554,7 @@ fun AccountDetailScreen(nav: NavController, id: Long) {
             item {
                 val fitGroup2 = com.enwei.moneymanager.ui.components.rememberFitGroup()
                 com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                    selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface,
+                    selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
                     indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
                 ) {
                     detailTabs.forEachIndexed { i, t ->

@@ -166,7 +166,7 @@ fun ChartFilterPage(
             Text(Money.withSymbol(if (draft.active) selIncome - selExpense else totalIncome - totalExpense, lk.base), fontSize = AppText.secondary, maxLines = 1)
         }
         val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
-        com.enwei.moneymanager.ui.ChromeScale { TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
+        com.enwei.moneymanager.ui.ChromeScale { TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
             listOf("收入" to incomeSel, "支出" to expenseSel, "帳戶" to accSel).forEachIndexed { i, (t, sel) ->
                 Tab(tab == i, { tab = i }, text = { com.enwei.moneymanager.ui.components.FitText(if (sel.isEmpty()) t else "$t •", fontSize = AppText.body, group = fitGroup1) },
                     selectedContentColor = MaterialTheme.colorScheme.onSurface, unselectedContentColor = gray)

@@ -187,7 +187,7 @@ fun StatsTab(nav: NavController) {
     Scaffold(modifier = Modifier.nestedScroll(topScroll.nestedScrollConnection), containerColor = MaterialTheme.colorScheme.background, topBar = {
         com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
             scrollBehavior = topScroll,
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = (-12).dp).coachTarget("st.period")) {
                     if (period != Period.CUSTOM || view == 1) IconButton(onClick = { step(-1) }) { Icon(Icons.Filled.ChevronLeft, "上一期") }
@@ -247,7 +247,7 @@ fun StatsTab(nav: NavController) {
             val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
             com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = {
             com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.surface,
+                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.background,
                 indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[idx]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
             ) {
                 tabs.forEach { (t, v) ->
