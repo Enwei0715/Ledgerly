@@ -15,11 +15,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -71,20 +69,15 @@ object CoinDrop {
                         alpha = fade.value
                     },
             ) {
+                // 與歡迎畫面的金幣相同：外緣、幣面、內圈三種金色，中間一個「$」，不加反光
                 val r = size.minDimension / 2
                 drawCircle(Color(0xFFC9851A), r)
-                drawCircle(Color(0xFFE9B020), r * .86f)
-                rotate(-45f) {
-                    val c = center
-                    drawLine(Color.White, Offset(c.x - r * .22f, c.y - r * .60f), Offset(c.x + r * .22f, c.y - r * .60f), r * .12f, StrokeCap.Round)
-                    drawLine(Color.White, Offset(c.x - r * .10f, c.y - r * .42f), Offset(c.x + r * .10f, c.y - r * .42f), r * .12f, StrokeCap.Round)
-                }
-                val dark = Color(0xFF0E0F11)
-                listOf(-.28f to .9f, 0f to .68f, .28f to .45f).forEach { (dy, w) ->
-                    val y = center.y + dy * r + r * .1f
-                    val x0 = center.x - r * .45f
-                    drawLine(dark, Offset(x0, y), Offset(x0 + r * w, y), r * .14f, StrokeCap.Round)
-                }
+                drawCircle(Color(0xFFE9B020), r * .9f)
+                drawCircle(Color(0xFFF2BE2C), r * .72f)
+                drawContext.canvas.nativeCanvas.drawText("$", center.x, center.y + r * .36f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                    textAlign = android.graphics.Paint.Align.CENTER; textSize = r * 1.05f; color = 0xFFFFF7E6.toInt()
+                })
             }
         }
     }
