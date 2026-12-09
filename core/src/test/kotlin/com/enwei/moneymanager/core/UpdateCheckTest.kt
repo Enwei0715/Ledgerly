@@ -34,4 +34,10 @@ class UpdateCheckTest {
     @Test fun badTokenStillExplained() {
         assertTrue(UpdateCheck.errorText("HTTP 401: x", tokenBlank = false).startsWith("Token 無效"))
     }
+    // 更新只說明一次：在更新視窗看過這版說明的人，更新後不再出現「更新內容」
+    @Test fun whatsNewSkippedWhenNotesSeenForThisVersion() { org.junit.Assert.assertFalse(UpdateCheck.showWhatsNew(current = 560, notesSeen = 560)) }
+    @Test fun whatsNewShownAfterOtherUpdatePaths() {
+        org.junit.Assert.assertTrue(UpdateCheck.showWhatsNew(current = 560, notesSeen = 0))
+        org.junit.Assert.assertTrue(UpdateCheck.showWhatsNew(current = 560, notesSeen = 540))
+    }
 }

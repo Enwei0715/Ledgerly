@@ -1,0 +1,43 @@
+# Vault: Whole-System Redesign Plan
+
+**Why this plan exists:** The Vault branch changed surfaces one at a time and left the system inconsistent.
+- It added duplicates, such as daily bars on 帳本 that repeat 統計.
+- It left old shells in place: 設定, single-toggle feature pages, and the stock screens with their own colours.
+- It never addressed input on 記一筆.
+
+This plan designs the system first, then rebuilds every screen with it. Nothing merges until every phase has been checked on the emulator.
+
+## Visual direction (from the user's references)
+- The references are the welcome screen (black, one gold coin, a clean centred title, nothing extra) and the Android notification stack (rounded dark cards with a soft frosted surface).
+- **Surfaces:**
+  - Background #0E0F11.
+  - Cards #1A1B1F with a 1px hairline #26272C and 20dp radius.
+  - No full-width grey bars.
+  - Gold is used only for the primary action and the selected state.
+- **Type:** one sans family with tabular numerals.
+  - Numbers on the same line share one size. A summary is never one big number beside two small ones.
+  - Four roles only: title 22, body 17, secondary 14, caption 13.
+- **Rhythm:** spacing on 4/8/12/16/24. Every screen uses the same top bar, the same card, the same row and the same section header.
+
+## Consolidation rules (CLAUDE.md: no duplicate features)
+- One place per job:
+  - Charts live in 統計 only.
+  - 設定 has one entry, the first row of 更多. The extra gear is removed.
+  - Stock settings live inside the stock area, not in a separate page.
+- A feature toggle is a row with a switch. Turning it on expands its options in place. There are no pages that hold one switch.
+- The server is the default for everything: AI, the stock assistant, news and 地點 work with no setup. No screen may say a key is needed. Bring-your-own key (Groq, Gemini, Google Places, Mapbox) lives in one collapsed 設定 › 進階 › 自備金鑰（選用） row.
+- An update is explained once, on the shared update screen. This is already built on the branch and not yet committed.
+
+## Phases
+| # | Phase | Output | Check |
+|---|---|---|---|
+| 0 | Design mockups | HTML mockups of 帳本, 記一筆, 統計, 資產/股票 and 設定 in the new system, for your approval **before any code** | You approve or correct |
+| 1 | Design tokens + component kit | `Theme.kt` tokens; components: `SummaryStrip` (收入/支出/結餘 on one line, equal weight), `GroupCard`, `ListRow`, `ToggleRow` (expands in place), `SectionLabel`, `BottomSheet` | Build + core tests |
+| 2 | 帳本 | Remove the daily bars and the big-number hero; use SummaryStrip; group each day's rows in a GroupCard | Emulator screenshots |
+| 3 | 記一筆 | A bottom sheet with a fixed financial keypad. The system keyboard never opens for the amount. Tapping 備註 or 店家 swaps the keypad for the keyboard, with no overlap | Emulator: type an amount, a note, then save |
+| 4 | 資產 + 股票 | Rebuild the stock list, StockDetail and Advisor with the shared tokens and cards (remove the 24 hard-coded colours); same top bar and rows as the rest of the app | Emulator screenshots |
+| 5 | 設定 | One page in sections using ListRow and ToggleRow. AI, 投資 and 自動記帳 become ToggleRows that expand in place. Remove the card grid and the single-toggle pages; keep search | Emulator: toggle AI and 投資 |
+| 6 | Consolidation sweep | Remove the remaining duplicates (gear, 店家位置 row, overlapping entries) and check Coach and PageTour targets | Grep + emulator |
+| 7 | Release | RELEASE_NOTES, WhatsNew, i18n; full test and build; self-review; merge to main and push; report the CI Release name | CI green |
+
+Each phase ends with a short "done" line and emulator screenshots before the next phase starts.

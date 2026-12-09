@@ -104,6 +104,8 @@ object Coach {
     fun page(id: String, steps: List<Step>) {
         // __all__：自動化介面檢查時關掉所有頁面介紹
         if (step >= 0 || seen.getBoolean(id, false) || seen.getBoolean("__all__", false) || steps.isEmpty()) return
+        // 其他全畫面提示（更新內容、有新版本、新手導覽）顯示中：這次不介紹，下次來到這頁再介紹
+        if (WhatsNew.open.value != null || Popups.update || Onboarding.show.value) return
         seen.edit().putBoolean(id, true).apply()
         active = steps; pageMode = true; step = 0
     }

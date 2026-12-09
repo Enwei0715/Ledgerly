@@ -82,67 +82,58 @@ fun UpdatePrompt() {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val r = release ?: return
-    // 更新說明是累積的：拆成「【標題】＋條列」的段落，最新的在最後；預設只顯示最新 3 段，其餘按「看全部」
+    // 一次只出現一個全畫面提示：導覽、更新內容顯示中就先等
+    if (com.enwei.moneymanager.ui.components.Onboarding.show.value || com.enwei.moneymanager.ui.components.Coach.step >= 0 ||
+        com.enwei.moneymanager.ui.components.WhatsNew.open.value != null) return
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.enwei.moneymanager.ui.components.Popups.update = true
+        onDispose { com.enwei.moneymanager.ui.components.Popups.update = false }
+    }
+    // 更新說明拆成「【標題】＋條列」的卡片，和更新後的「更新內容」同一個版面
     val sections = remember(r.notes) { parseNotes(r.notes) }
     var showAll by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (progress == null) release = null },
-        icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
-        title = {
-            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text("有新版本 ${r.display}", fontSize = AppText.title)
-                Text("目前 ${BuildConfig.VERSION_NAME}" + (r.sizeBytes.takeIf { it > 0 }?.let { " · 約 ${"%.1f".format(it / 1_048_576.0)} MB" } ?: ""),
-                    fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 更新說明最新的段落在最上面：依原順序取前幾段
-                val list = sections.let { if (showAll) it else it.take(3) }
-                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    list.forEach { (title, lines) ->
-                        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = androidx.compose.foundation.shape.RoundedCornerShape(com.enwei.moneymanager.ui.AppearancePrefs.cardRadius)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                if (title.isNotBlank()) Text(title, fontSize = AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                                lines.forEach { l -> Text("• " + l.removePrefix("・").removePrefix("-").trim(), fontSize = AppText.caption, lineHeight = 17.sp) }
-                            }
-                        }
+    com.enwei.moneymanager.ui.components.UpdateSheet(
+        title = "有新版本 ${r.display}",
+        subtitle = "目前 ${BuildConfig.VERSION_NAME}" + (r.sizeBytes.takeIf { it > 0 }?.let { " · 約 ${"%.1f".format(it / 1_048_576.0)} MB" } ?: ""),
+        onClose = { if (progress == null) release = null }, closeLabel = "稍後",
+        cards = {
+            sections.let { if (showAll) it else it.take(3) }.forEach { (title, lines) ->
+                com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (title.isNotBlank()) Text(title, fontSize = AppText.section, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        lines.forEach { l -> Text("• " + l.removePrefix("・").removePrefix("-").trim(), fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
-                if (sections.size > 3) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "只看最新" else "看全部更新說明（${sections.size} 段）", fontSize = AppText.caption) }
-                progress?.let { p ->
-                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                    Text("下載中 ${"%.0f".format(p * 100)}%", fontSize = AppText.caption)
-                }
-                error?.let { Text(it, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.error) }
             }
+            if (sections.size > 3) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "只看最新" else "看全部更新說明（${sections.size} 段）", fontSize = AppText.secondary) }
         },
-        confirmButton = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Button(enabled = progress == null, modifier = Modifier.fillMaxWidth(), onClick = {
-                    error = null
-                    if (!Updater.canInstall(ctx)) {
-                        error = "請允許「安裝不明應用程式」後再按一次更新"
-                        Updater.openInstallPermission(ctx)
-                        return@Button
-                    }
-                    scope.launch {
-                        progress = 0f
-                        runCatching { Updater.download(ctx, r, repo.settings.value.githubToken) { p -> progress = p } }
-                            .onSuccess { f -> progress = null; Updater.install(ctx, f) }
-                            .onFailure { progress = null; error = "下載失敗：${com.enwei.moneymanager.ui.friendlyError(it)}" }
-                    }
-                }) { Text(if (progress != null) "下載中…" else "立即更新") }
-                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = progress == null, onClick = {
-                        repo.settings.update { it.copy(updateSkipped = r.versionCode) }
-                        release = null
-                    }) { Text("略過這版", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    TextButton(enabled = progress == null, onClick = { release = null }) { Text("稍後") }
-                }
+    ) {
+        progress?.let { p ->
+            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+            Text("下載中 ${"%.0f".format(p * 100)}%", fontSize = AppText.caption)
+        }
+        error?.let { Text(it, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.error) }
+        Button(enabled = progress == null, modifier = Modifier.fillMaxWidth(), onClick = {
+            error = null
+            if (!Updater.canInstall(ctx)) {
+                error = "請允許「安裝不明應用程式」後再按一次更新"
+                Updater.openInstallPermission(ctx)
+                return@Button
             }
-        },
-    )
+            // 這版的說明已經看過：更新後不再出現「更新內容」
+            com.enwei.moneymanager.ui.components.WhatsNew.notesSeen(r.versionCode)
+            scope.launch {
+                progress = 0f
+                runCatching { Updater.download(ctx, r, repo.settings.value.githubToken) { p -> progress = p } }
+                    .onSuccess { f -> progress = null; Updater.install(ctx, f) }
+                    .onFailure { progress = null; error = "下載失敗：${com.enwei.moneymanager.ui.friendlyError(it)}" }
+            }
+        }) { Text(if (progress != null) "下載中…" else "立即更新") }
+        TextButton(enabled = progress == null, modifier = Modifier.fillMaxWidth(), onClick = {
+            repo.settings.update { it.copy(updateSkipped = r.versionCode) }
+            release = null
+        }) { Text("略過這版", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }
 
 /** 更新說明拆段：以「【…】」開頭的行是段落標題，其餘非空行是條列。 */
