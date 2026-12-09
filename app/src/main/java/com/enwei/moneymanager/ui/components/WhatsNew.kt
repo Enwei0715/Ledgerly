@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("hidden-notice-1", "被隱藏的通知", "Android 15 起部分付款通知內容會被系統隱藏：帳理會放入待確認，可直接在通知上輸入金額。",
+            "pending", "前往待確認", need = { it.featureNotif }),
         Item("ask-server-1", "問 AI", "沒有金鑰也能問 AI：送出前確認內容，只送出股票代號與問題。",
             "advisor:1", "前往問 AI", need = { it.featureStocks }),
         Item("format-report-1", "回報通知格式", "教會通知後，可選擇回報去識別化的格式，協助改善辨識。",
