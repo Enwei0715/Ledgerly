@@ -131,18 +131,36 @@ private val VaultShapes = androidx.compose.material3.Shapes(
 /** 套上字體與等寬數字後的字級表。 */
 private val VaultTypography by lazy { typographyOf() }
 
-private fun typographyOf(): androidx.compose.material3.Typography {
-    fun androidx.compose.ui.text.TextStyle.f() = copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontFeatureSettings = "tnum")
-    val t = AppTypography
-    return t.copy(
-        displayLarge = t.displayLarge.f(), displayMedium = t.displayMedium.f(), displaySmall = t.displaySmall.f(),
-        headlineLarge = t.headlineLarge.f(), headlineMedium = t.headlineMedium.f(), headlineSmall = t.headlineSmall.f(),
-        titleLarge = t.titleLarge.f(), titleMedium = t.titleMedium.f(), titleSmall = t.titleSmall.f(),
-        bodyLarge = t.bodyLarge.f(), bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(),
-        labelLarge = t.labelLarge.f(), labelMedium = t.labelMedium.f(), labelSmall = t.labelSmall.f(),
-    )
+/** Vault 字體：標題與大數字用明體（Noto Serif TC，從 Google Fonts 下載，下載前暫用系統字體），其餘用無襯線。 */
+object VaultFonts {
+    private val provider by lazy {
+        androidx.compose.ui.text.googlefonts.GoogleFont.Provider(
+            providerAuthority = "com.google.android.gms.fonts",
+            providerPackage = "com.google.android.gms",
+            certificates = com.enwei.moneymanager.R.array.com_google_android_gms_fonts_certs,
+        )
+    }
+    val serif: androidx.compose.ui.text.font.FontFamily by lazy {
+        val g = androidx.compose.ui.text.googlefonts.GoogleFont("Noto Serif TC")
+        androidx.compose.ui.text.font.FontFamily(listOf(
+            androidx.compose.ui.text.font.FontWeight.Normal, androidx.compose.ui.text.font.FontWeight.Medium, androidx.compose.ui.text.font.FontWeight.SemiBold,
+        ).map { w -> androidx.compose.ui.text.googlefonts.Font(googleFont = g, fontProvider = provider, weight = w) })
+    }
+    val sans = androidx.compose.ui.text.font.FontFamily.SansSerif
 }
 
+private fun typographyOf(): androidx.compose.material3.Typography {
+    fun androidx.compose.ui.text.TextStyle.serif() = copy(fontFamily = VaultFonts.serif, fontFeatureSettings = "tnum")
+    fun androidx.compose.ui.text.TextStyle.sans() = copy(fontFamily = VaultFonts.sans, fontFeatureSettings = "tnum")
+    val t = AppTypography
+    return t.copy(
+        displayLarge = t.displayLarge.serif(), displayMedium = t.displayMedium.serif(), displaySmall = t.displaySmall.serif(),
+        headlineLarge = t.headlineLarge.serif(), headlineMedium = t.headlineMedium.serif(), headlineSmall = t.headlineSmall.serif(),
+        titleLarge = t.titleLarge.serif(), titleMedium = t.titleMedium.serif(), titleSmall = t.titleSmall.sans(),
+        bodyLarge = t.bodyLarge.sans(), bodyMedium = t.bodyMedium.sans(), bodySmall = t.bodySmall.sans(),
+        labelLarge = t.labelLarge.sans(), labelMedium = t.labelMedium.sans(), labelSmall = t.labelSmall.sans(),
+    )
+}
 
 /**
  * 全 App 統一的字級：沒有指定大小的文字（預設 bodyLarge 16sp、標題 22sp）也和其他畫面一致。

@@ -449,38 +449,26 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
     )
 }
 
+/** Vault 本月總覽：左側一個大數字（本月支出），下方一行收入與結餘；不再三欄平分留下空白。 */
 @Composable
 fun SummaryBar(t: Totals, base: String) {
-    Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            if (maxWidth < 360.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        SummaryCell("收入", Money.full(t.income), IncomeColor, Modifier.weight(1f))
-                        SummaryCell("支出", Money.full(t.expense), ExpenseColor, Modifier.weight(1f))
-                    }
-                    SummaryCell("合計", Money.full(t.total), MaterialTheme.colorScheme.onSurface, Modifier.fillMaxWidth())
-                }
-            } else {
-                Row(Modifier.fillMaxWidth()) {
-                    SummaryCell("收入", Money.full(t.income), IncomeColor, Modifier.weight(1f))
-                    SummaryCell("支出", Money.full(t.expense), ExpenseColor, Modifier.weight(1f))
-                    SummaryCell("合計", Money.full(t.total), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                }
-            }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text("本月支出", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        com.enwei.moneymanager.ui.components.FitText(Money.withSymbol(t.expense, base), color = MaterialTheme.colorScheme.onSurface,
+            fontSize = AppText.hero, fontWeight = FontWeight.Medium, fontFamily = com.enwei.moneymanager.ui.VaultFonts.serif)
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SummaryPart("收入", Money.full(t.income), IncomeColor)
+            Text("  ·  ", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SummaryPart("結餘", Money.full(t.total), if (t.total < 0) ExpenseColor else MaterialTheme.colorScheme.onSurface)
         }
-        com.enwei.moneymanager.ui.components.LineDivider()
     }
 }
 
 @Composable
-private fun SummaryCell(label: String, value: String, color: Color, modifier: Modifier) {
-    Column(modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            letterSpacing = androidx.compose.ui.unit.TextUnit(1f, androidx.compose.ui.unit.TextUnitType.Sp))
-        // 金額放不下時縮小字級，不用「…」吃掉位數
-        com.enwei.moneymanager.ui.components.FitText(value, color = color, fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
-    }
+private fun SummaryPart(label: String, value: String, color: Color) {
+    Text(label + " ", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, fontSize = AppText.secondary, color = color, fontWeight = FontWeight.Medium)
 }
 
 // ---------------- 每日 ----------------
@@ -824,7 +812,10 @@ private fun IconTxnRow(
     // 代墊沒有另一邊的帳戶（錢已記在那筆支出）：只寫「代墊」
     val accountText = move?.let { m -> lk.account(m.otherId)?.name?.let { m.where(it) } ?: if (m.kind == com.enwei.moneymanager.data.DebtKind.ADVANCE) "代墊" else "?" }
         ?: if (transfer) "${lk.account(t.accountId)?.name ?: "?"} → ${lk.account(t.toAccountId)?.name ?: "?"}" else lk.account(t.accountId)?.name.orEmpty()
-    val sub = listOfNotNull(catName.takeIf { (userTitle != null && !transfer) || move != null }, accountText.ifBlank { null }).joinToString(" · ")
+    // 第二行：分類・帳戶・時間（有時間才寫），讓中段有資訊而不是空白
+    val time = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        .takeIf { it.hour != 0 || it.minute != 0 }?.let { "%02d:%02d".format(it.hour, it.minute) }
+    val sub = listOfNotNull(catName.takeIf { (userTitle != null && !transfer) || move != null }, accountText.ifBlank { null }, time).joinToString(" · ")
     val selecting = TxnSelect.active
     val picked = selecting && t.id in TxnSelect.ids
     Row(
