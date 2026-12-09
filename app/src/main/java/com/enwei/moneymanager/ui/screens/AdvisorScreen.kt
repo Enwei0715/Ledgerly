@@ -271,10 +271,6 @@ private fun TodayTab(nav: NavController, store: NewsStore, reload: () -> Unit) {
         if (old) TextButton(onClick = { viewing = null }) { Text("回到最新報告") }
         // 背景執行中：實際步驟與耗時（離開畫面或 App 也會繼續）
         JobProgress(job, reportWork)
-        if (!GroqAi.enabled) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("設定 AI 金鑰後即可產生報告。", fontSize = AppText.secondary, modifier = Modifier.weight(1f))
-            TextButton(onClick = { nav.navigate("ai") }) { Text("設定 AI") }
-        }
         if (r != null) ReportBody(r, newsById, nav, store)
         Disclaimer()
         Spacer(Modifier.height(24.dp))
@@ -396,7 +392,7 @@ private fun ReportBody(r: DailyReport, newsById: Map<String, com.enwei.moneymana
     // ② 大盤 K 線與題材熱度
     if (rtab == 0) Section("大盤與題材") {
         com.enwei.moneymanager.ui.components.AnnotatedKLine("^TWII", r.levels.map { l ->
-            Triple("AI ${l.label}", l.price, if (l.label.contains("壓")) Color(0xFFAB47BC) else Color(0xFF26A69A))
+            Triple("AI ${l.label}", l.price, if (l.label.contains("壓")) com.enwei.moneymanager.ui.components.ChartColors.resistance else com.enwei.moneymanager.ui.components.ChartColors.support)
         })
         if (r.themes.isNotEmpty()) {
             SubHead("資金追逐的題材")
@@ -1671,8 +1667,8 @@ private fun PlanTab(nav: NavController) {
             }
             val spare = (a.cash - a.reserve).coerceAtLeast(0)
             val parts = listOf(
-                Triple("長線", a.longValue, MaterialTheme.colorScheme.primary), Triple("短線", a.shortValue, Color(0xFFFFA000)),
-                Triple("可投入", spare, Color(0xFF3C82E6)), Triple("預留", minOf(a.reserve, a.cash).coerceAtLeast(0), MaterialTheme.colorScheme.onSurfaceVariant),
+                Triple("長線", a.longValue, MaterialTheme.colorScheme.primary), Triple("短線", a.shortValue, com.enwei.moneymanager.ui.components.ChartColors.peak),
+                Triple("可投入", spare, com.enwei.moneymanager.ui.components.ChartColors.blue), Triple("預留", minOf(a.reserve, a.cash).coerceAtLeast(0), MaterialTheme.colorScheme.onSurfaceVariant),
             ).filter { it.second > 0 }
             val total = parts.sumOf { it.second }.coerceAtLeast(1)
             Row(Modifier.fillMaxWidth().height(16.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
@@ -1693,8 +1689,8 @@ private fun PlanTab(nav: NavController) {
         if (s != null) Section("大盤（中期${s.indexStage.label.substringBefore('（')}・短期${s.index?.close?.let { com.enwei.moneymanager.core.Technicals.shortTerm(it) } ?: "—"}）", collapsible = true, initiallyOpen = false) {
             val idx = s.index
             com.enwei.moneymanager.ui.components.AnnotatedKLine("^TWII", if (idx != null && idx.close.size >= 20) listOf(
-                Triple("壓力（60 日高）", idx.high.takeLast(60).max(), Color(0xFFAB47BC)),
-                Triple("支撐（60 日低）", idx.low.takeLast(60).min(), Color(0xFF26A69A)),
+                Triple("壓力（60 日高）", idx.high.takeLast(60).max(), com.enwei.moneymanager.ui.components.ChartColors.resistance),
+                Triple("支撐（60 日低）", idx.low.takeLast(60).min(), com.enwei.moneymanager.ui.components.ChartColors.support),
             ) else emptyList())
             StageChip(s.indexStage.label, s.indexStage.hint)
             if (s.sox != null) Text("費城半導體：${s.soxStage.label}", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2324,12 +2320,12 @@ private fun HoldingCard(h: com.enwei.moneymanager.data.HoldingPlan, ai: com.enwe
         }
         val ad = h.advice
         PriceLadder(buildList {
-            add(Triple("均價", h.avgCost, Color(0xFF607D8B)))
+            add(Triple("均價", h.avgCost, com.enwei.moneymanager.ui.components.ChartColors.avg))
             h.price?.let { add(Triple("現價", it, if (it >= h.avgCost) StockUp else StockDown)) }
-            h.peak?.let { add(Triple("最高", it, Color(0xFFFFA000))) }
+            h.peak?.let { add(Triple("最高", it, com.enwei.moneymanager.ui.components.ChartColors.peak)) }
             if (discipline && ad != null) {
                 ad.stop.takeIf { it > 0 }?.let { add(Triple("停損", it, StockDown)) }
-                ad.nextTakeProfit?.let { add(Triple("停利", it, Color(0xFFE53935))) }
+                ad.nextTakeProfit?.let { add(Triple("停利", it, com.enwei.moneymanager.ui.components.ChartColors.takeProfit)) }
             }
         })
         if (discipline && ad != null) Row(verticalAlignment = Alignment.CenterVertically) {

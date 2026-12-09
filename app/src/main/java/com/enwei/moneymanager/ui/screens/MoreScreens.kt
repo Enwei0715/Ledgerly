@@ -146,8 +146,6 @@ fun MoreScreen(nav: NavController) {
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("更多") },
                 actions = {
-                    // 設定：右上角齒輪，和清單最上面的「設定」同一個地方
-                    IconButton(onClick = { nav.navigate("config") }) { Icon(Icons.Outlined.Settings, "設定") }
                     // 帳號：Google 頭像（未登入顯示人像圖示）
                     if (com.enwei.moneymanager.net.Cloud.configured) IconButton(onClick = { nav.navigate("account") }) {
                         com.enwei.moneymanager.ui.components.UserAvatar(30.dp)

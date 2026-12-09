@@ -114,3 +114,21 @@ fun ToggleRow(
         }
     }
 }
+
+
+/** 圖表與價位線的配色：配合 Vault 深色底的柔和色，全 App 共用（不在各畫面寫死） */
+object ChartColors {
+    val resistance = androidx.compose.ui.graphics.Color(0xFFB58BD6)
+    val support = androidx.compose.ui.graphics.Color(0xFF4FB3A5)
+    val avg = androidx.compose.ui.graphics.Color(0xFF8A94A0)
+    val takeProfit = androidx.compose.ui.graphics.Color(0xFFF26D6D)
+    val reduce = androidx.compose.ui.graphics.Color(0xFFE8975A)
+    val target = androidx.compose.ui.graphics.Color(0xFFC49BE0)
+    val stop = androidx.compose.ui.graphics.Color(0xFF5FB37A)
+    val peak = androidx.compose.ui.graphics.Color(0xFFE5B13A)
+    val band = androidx.compose.ui.graphics.Color(0xFF7D8794)
+    val violet = androidx.compose.ui.graphics.Color(0xFF8F86D9)
+    val blue = androidx.compose.ui.graphics.Color(0xFF5B9BE8)
+    val ma = listOf(0xFFE8975A, 0xFF5BB8E8, 0xFFB58BD6, 0xFF4FB3A5, 0xFF5FB37A, 0xFFA88A72, 0xFFE07A9E, 0xFF7E8CE0)
+        .map { androidx.compose.ui.graphics.Color(it) }
+}
