@@ -287,8 +287,10 @@ fun PendingScreen(nav: NavController) {
     val scope = rememberCoroutineScope()
     val pending by repo.pending.collectAsStateWithLifecycle(emptyList())
     val pendingTrades = repo.settings.flow.collectAsStateWithLifecycle().value.pendingTrades
+    val shareInbox by com.enwei.moneymanager.data.Friends.inbox.collectAsStateWithLifecycle()
+    val ctxP = androidx.compose.ui.platform.LocalContext.current
     Scaffold(topBar = {
-        BackTopBar(if (pending.isEmpty()) "待確認" else "待確認（${pending.size}）", { nav.popBackStack() }) {
+        BackTopBar(if (pending.size + shareInbox.size == 0) "待確認" else "待確認（${pending.size + shareInbox.size}）", { nav.popBackStack() }) {
             if (pending.size > 1) TextButton(onClick = { scope.launch { repo.confirmAllPending(); com.enwei.moneymanager.ui.components.CoinDrop.play() } }) {
                 Icon(Icons.Filled.DoneAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("全部確認")
             }
@@ -300,6 +302,14 @@ fun PendingScreen(nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 待確認的交易放最上面，AI 建議與合併重複放在下面
+            // 好友傳來的共用帳：和其他待確認放在一起（不用再到「往來 › 好友」找）
+            if (shareInbox.isNotEmpty()) item {
+                InboxCard(shareInbox, onDone = { m -> android.widget.Toast.makeText(ctxP, com.enwei.moneymanager.ui.tr(m), android.widget.Toast.LENGTH_SHORT).show() }) { block ->
+                    scope.launch {
+                        runCatching { block() }.exceptionOrNull()?.let { e -> android.widget.Toast.makeText(ctxP, e.message ?: "發生錯誤", android.widget.Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            }
             // 股票交易待確認：成交通知缺股數、價格或證券帳戶，補上後才記入持股
             if (pendingTrades.isNotEmpty()) item {
                 PendingSection("股票交易待確認（${pendingTrades.size}）") {

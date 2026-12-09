@@ -28,13 +28,12 @@ fun FitText(
     minSize: TextUnit = 9.sp,
     /** 同一排（例如一列分頁）共用的字級：只要有一個放不下，整排一起縮小，大小一致 */
     group: androidx.compose.runtime.MutableState<TextUnit>? = null,
-    fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
 ) {
     val local = remember(text, fontSize) { mutableStateOf(fontSize) }
     val size = group ?: local
     var ready by remember(text, fontSize) { mutableStateOf(false) }
     Text(
-        text, modifier.drawWithContent { if (ready) drawContent() }, color = color, fontSize = size.value, fontWeight = fontWeight, fontFamily = fontFamily,
+        text, modifier.drawWithContent { if (ready) drawContent() }, color = color, fontSize = size.value, fontWeight = fontWeight,
         maxLines = 1, softWrap = false,
         onTextLayout = { r ->
             if (r.didOverflowWidth && size.value.value > minSize.value) size.value = (size.value.value - 1).sp else ready = true

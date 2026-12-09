@@ -187,7 +187,7 @@ fun StatsTab(nav: NavController) {
     Scaffold(modifier = Modifier.nestedScroll(topScroll.nestedScrollConnection), containerColor = MaterialTheme.colorScheme.background, topBar = {
         com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
             scrollBehavior = topScroll,
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = (-12).dp).coachTarget("st.period")) {
                     if (period != Period.CUSTOM || view == 1) IconButton(onClick = { step(-1) }) { Icon(Icons.Filled.ChevronLeft, "上一期") }
@@ -247,7 +247,7 @@ fun StatsTab(nav: NavController) {
             val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
             com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = {
             com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.background,
+                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.surface,
                 indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[idx]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
             ) {
                 tabs.forEach { (t, v) ->
@@ -258,13 +258,8 @@ fun StatsTab(nav: NavController) {
             }) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    val other = tabs.first { it.first != kind }
-                    com.enwei.moneymanager.ui.components.HeroFigure("${kind.label}合計", Money.withSymbol(sum, lk.base), listOf(
-                        com.enwei.moneymanager.ui.components.HeroPart(other.first.label, Money.full(other.second)),
-                        com.enwei.moneymanager.ui.components.HeroPart("分類", "${byCat.size}"),
-                    ))
-                    if (byCat.isNotEmpty()) Column(Modifier.background(MaterialTheme.colorScheme.background).coachTarget("st.pie")) {
-                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }) { i ->
+                    Column(Modifier.background(MaterialTheme.colorScheme.surface).coachTarget("st.pie")) {
+                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }, "${kind.label}合計", Money.withSymbol(sum, lk.base)) { i ->
                             // 點圓餅的某一塊：和點下方分類列一樣，打開那個分類的明細
                             byCat.getOrNull(i)?.let { (cid, _) ->
                                 val p = if (period == Period.CUSTOM) Period.MONTH else period

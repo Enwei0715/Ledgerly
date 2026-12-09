@@ -1,5 +1,6 @@
 package com.enwei.moneymanager.ui.components
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -131,4 +132,27 @@ object ChartColors {
     val blue = androidx.compose.ui.graphics.Color(0xFF5B9BE8)
     val ma = listOf(0xFFE8975A, 0xFF5BB8E8, 0xFFB58BD6, 0xFF4FB3A5, 0xFF5FB37A, 0xFFA88A72, 0xFFE07A9E, 0xFF7E8CE0)
         .map { androidx.compose.ui.graphics.Color(it) }
+}
+
+
+/** 股票助理入口：今日報告與問 AI，放在股票頁與個股頁明顯的位置。[symbol] 有值時「問 AI」會問這檔股票。 */
+@androidx.compose.runtime.Composable
+fun StockAiCard(nav: androidx.navigation.NavController, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, symbol: String? = null) {
+    val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    AppCard(modifier.fillMaxWidth().clickable { com.enwei.moneymanager.ui.TabRequest.advisorSub = 0; nav.navigate("assistant") }) {
+        androidx.compose.foundation.layout.Row(
+            androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(LineIcons.ToolAi, null, tint = cs.primary, modifier = androidx.compose.ui.Modifier.size(22.dp))
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("股票助理", fontSize = com.enwei.moneymanager.ui.AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(if (symbol != null) "AI 分析這檔股票、相關新聞" else "今日報告、問 AI、新聞", fontSize = com.enwei.moneymanager.ui.AppText.label, color = cs.onSurfaceVariant, maxLines = 1)
+            }
+            androidx.compose.material3.FilledTonalButton(onClick = {
+                if (symbol != null) com.enwei.moneymanager.ui.TabRequest.askDraft = "分析 $symbol 目前的走勢與風險"
+                com.enwei.moneymanager.ui.TabRequest.advisorSub = 1; nav.navigate("assistant")
+            }) { Text("問 AI") }
+        }
+    }
 }

@@ -130,7 +130,10 @@ fun FriendsScreen(nav: NavController) {
                             .putExtra(android.content.Intent.EXTRA_TEXT, "在帳理加我為好友，好友碼：$c"), null))
                     })
                     AddFriendCard(addMsg) { c -> addMsg = null; act { addMsg = runCatching { Friends.addByCode(c) }.getOrElse { e -> e.message ?: "發生錯誤" } } }
-                    if (inbox.isNotEmpty()) InboxCard(inbox, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, act = ::act)
+                    // 共用帳統一在「帳本 › 待確認」處理；這裡只提示並帶過去
+                    if (inbox.isNotEmpty()) AppCard(Modifier.fillMaxWidth().clickable { nav.navigate("pending") }) {
+                        Text("${inbox.size} 筆共用帳待確認 ›", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(16.dp))
+                    }
                     FriendsCard(friends, nav, act = ::act)
                 }
             }
@@ -196,7 +199,7 @@ private fun AddFriendCard(msg: String?, onAdd: (String) -> Unit) {
 }
 
 @Composable
-private fun InboxCard(inbox: List<Friends.Share>, onDone: (String) -> Unit, act: (suspend () -> Unit) -> Unit) {
+internal fun InboxCard(inbox: List<Friends.Share>, onDone: (String) -> Unit, act: (suspend () -> Unit) -> Unit) {
     val lk = rememberLookups()
     var pick by remember { mutableStateOf<Friends.Share?>(null) }
     AppCard(Modifier.fillMaxWidth()) {

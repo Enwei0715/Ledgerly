@@ -242,6 +242,7 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
     val carry = 0L
     val base = totalsOf(inPeriod, lk.fx)
     val totals = base
+
     // 多選只在「每日」使用；離開這頁或換分頁時清除
     DisposableEffect(tab) {
         TxnSelect.enabled = tab == 0
@@ -274,7 +275,7 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
                 },
             ) } else com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
                 scrollBehavior = topScroll,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = (-12).dp)) {
                         IconButton(onClick = { step(-1) }) { Icon(Icons.Filled.ChevronLeft, "上一期") }
@@ -292,7 +293,8 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
                     }
                 },
                 actions = {
-                    val pendingCount = pending.size + settings.pendingTrades.size
+                    val shareInbox by com.enwei.moneymanager.data.Friends.inbox.collectAsStateWithLifecycle()
+                    val pendingCount = pending.size + settings.pendingTrades.size + shareInbox.size
                     if (pendingCount > 0) com.enwei.moneymanager.ui.components.BadgedIconButton({ nav.navigate("pending") }, pendingCount, "待確認") {
                         Icon(Icons.Filled.NotificationsActive, null)
                     }
@@ -301,6 +303,15 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
                     IconButton(onClick = { nav.navigate("search?month=$month") }, modifier = Modifier.coachTarget("txns.search")) { Icon(com.enwei.moneymanager.ui.components.LineIcons.IcSearch, "搜尋") }
                 },
             ) }
+        },
+        floatingActionButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // 日曆不放＋按鈕（會擋住日期格）：改成長按日期記帳
+                if (tab == 0) com.enwei.moneymanager.ui.components.ScrollAwareFab { FloatingActionButton(
+                    onClick = { nav.navigate("txn/0") }, shape = CircleShape, modifier = Modifier.size(64.dp).coachTarget("fab.add"),
+                    containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White,
+                ) { Icon(Icons.Filled.Add, "記一筆", modifier = Modifier.size(32.dp)) } }
+            }
         },
     ) { pad ->
         var dragX by remember { mutableStateOf(0f) }
@@ -321,7 +332,7 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
             val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
             com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = { Column {
             com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
+                selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface,
                 indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
             ) {
                 (if (com.enwei.moneymanager.ui.I18n.english) listOf("Daily", "Calendar") else subTabs).forEachIndexed { i, t ->
@@ -448,14 +459,38 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
     )
 }
 
-/** 本期總覽：收入｜支出｜結餘 一行、同樣大小（圖表只在「統計」）。 */
 @Composable
 fun SummaryBar(t: Totals, base: String) {
-    com.enwei.moneymanager.ui.components.SummaryStrip(listOf(
-        com.enwei.moneymanager.ui.components.Stat("收入", Money.full(t.income), IncomeColor),
-        com.enwei.moneymanager.ui.components.Stat("支出", Money.full(t.expense), ExpenseColor),
-        com.enwei.moneymanager.ui.components.Stat("結餘", Money.full(t.total)),
-    ), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            if (maxWidth < 360.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        SummaryCell("收入", Money.full(t.income), IncomeColor, Modifier.weight(1f))
+                        SummaryCell("支出", Money.full(t.expense), ExpenseColor, Modifier.weight(1f))
+                    }
+                    SummaryCell("合計", Money.full(t.total), MaterialTheme.colorScheme.onSurface, Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxWidth()) {
+                    SummaryCell("收入", Money.full(t.income), IncomeColor, Modifier.weight(1f))
+                    SummaryCell("支出", Money.full(t.expense), ExpenseColor, Modifier.weight(1f))
+                    SummaryCell("合計", Money.full(t.total), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                }
+            }
+        }
+        com.enwei.moneymanager.ui.components.LineDivider()
+    }
+}
+
+@Composable
+private fun SummaryCell(label: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, fontSize = AppText.label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = androidx.compose.ui.unit.TextUnit(1f, androidx.compose.ui.unit.TextUnitType.Sp))
+        // 金額放不下時縮小字級，不用「…」吃掉位數
+        com.enwei.moneymanager.ui.components.FitText(value, color = color, fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 // ---------------- 每日 ----------------
@@ -577,7 +612,7 @@ private fun DailyView(
 @Composable
 fun NoData(text: String = "沒有資料", action: Pair<String, () -> Unit>? = null) {
     // 空白狀態：一句說明＋（有的話）一個下一步按鈕
-    Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(top = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(com.enwei.moneymanager.ui.components.LineIcons.Inbox, null, tint = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.size(64.dp))
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = AppText.body, modifier = Modifier.padding(top = 12.dp))
         action?.let { (label, go) ->
@@ -599,8 +634,9 @@ fun DayBlock(
     onMemo: (Memo) -> Unit = {},
 ) {
     val t = if (ledger != null) Totals(ledger.sumOf { maxOf(0, it.delta) }, -ledger.sumOf { minOf(0, it.delta) }) else totalsOf(txns, lk.fx)
-    Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
+    Column(Modifier.padding(top = 10.dp).background(MaterialTheme.colorScheme.surface)) {
+        com.enwei.moneymanager.ui.components.LineDivider()
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)) {
             val compact = maxWidth < 400.dp
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // 日期：大的日、旁邊小字「週六・11月」；週末用顏色字，不用色塊
@@ -619,7 +655,7 @@ fun DayBlock(
                     modifier = Modifier.weight(1f).padding(start = 4.dp), textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth()) {
+        com.enwei.moneymanager.ui.components.LineDivider()
         if (memos.isNotEmpty()) {
             memos.sortedWith(compareByDescending<Memo> { it.pinned }.thenBy { it.id }).forEach { m -> MemoLine(m) { onMemo(m) } }
             com.enwei.moneymanager.ui.components.LineDivider()
@@ -669,7 +705,7 @@ fun DayBlock(
             txns.filter { it.id !in hidden }.sortedByDescending { it.date }.forEach { sep(); MmTxnRow(it, lk, balances[it.id], feeOf[it.id], advOf[it.id].orEmpty()) { nav.navigate("txn/${it.id}") } }
             mergeDividends(trades.sortedByDescending { it.id }).forEach { tr -> sep(); TradeRow(tr, lk, accountId, tradeBalances[tr.id]) { nav.navigate("trade/${tr.id}") } }
         }
-        }
+        com.enwei.moneymanager.ui.components.LineDivider()
     }
 }
 
@@ -798,10 +834,7 @@ private fun IconTxnRow(
     // 代墊沒有另一邊的帳戶（錢已記在那筆支出）：只寫「代墊」
     val accountText = move?.let { m -> lk.account(m.otherId)?.name?.let { m.where(it) } ?: if (m.kind == com.enwei.moneymanager.data.DebtKind.ADVANCE) "代墊" else "?" }
         ?: if (transfer) "${lk.account(t.accountId)?.name ?: "?"} → ${lk.account(t.toAccountId)?.name ?: "?"}" else lk.account(t.accountId)?.name.orEmpty()
-    // 第二行：分類・帳戶・時間（有時間才寫），讓中段有資訊而不是空白
-    val time = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
-        .takeIf { it.hour != 0 || it.minute != 0 }?.let { "%02d:%02d".format(it.hour, it.minute) }
-    val sub = listOfNotNull(catName.takeIf { (userTitle != null && !transfer) || move != null }, accountText.ifBlank { null }, time).joinToString(" · ")
+    val sub = listOfNotNull(catName.takeIf { (userTitle != null && !transfer) || move != null }, accountText.ifBlank { null }).joinToString(" · ")
     val selecting = TxnSelect.active
     val picked = selecting && t.id in TxnSelect.ids
     Row(

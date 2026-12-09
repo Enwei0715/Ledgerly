@@ -23,6 +23,9 @@ object TxnLabels {
 
     /** 轉帳（非往來）的標題；一般帳戶之間的轉帳回傳 null（只顯示「A → B」） */
     fun transferTitle(from: AccountEntity?, to: AccountEntity?): String? = when {
+        // 往來對象（好友帳單、代墊、還款）：沒對應到往來紀錄時也要寫出是誰，不只顯示「轉帳」
+        to?.type == AccountType.LOAN -> "往來：${to.name}"
+        from?.type == AccountType.LOAN -> "往來：${from.name}"
         to?.type == AccountType.CREDIT_CARD -> "繳 ${to.name} 卡費"
         to?.type == AccountType.CASH && from?.type == AccountType.BANK -> "提款"
         to?.type == AccountType.EWALLET || to?.type == AccountType.TRANSIT_CARD -> "儲值 ${to.name}"
