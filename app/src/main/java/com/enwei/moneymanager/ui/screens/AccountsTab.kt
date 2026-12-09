@@ -252,11 +252,11 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         else LazyColumn(Modifier.fillMaxSize()) {
             item {
                 com.enwei.moneymanager.ui.components.LineDivider()
-                // 資產、負債、淨資產同一列三欄（不另外佔一行，避免中間留大片空白）
-                SummaryBarCustom(
-                    listOf("資產" to (Money.full(assets) to IncomeColor), "負債" to (Money.full(debts) to ExpenseColor),
-                        "淨資產" to (Money.full(assets - debts) to MaterialTheme.colorScheme.onSurface)),
-                )
+                // 淨資產為主數字，下方資產與負債
+                com.enwei.moneymanager.ui.components.HeroFigure("淨資產", Money.withSymbol(assets - debts, lk.base), listOf(
+                    com.enwei.moneymanager.ui.components.HeroPart("資產", Money.full(assets), IncomeColor),
+                    com.enwei.moneymanager.ui.components.HeroPart("負債", Money.full(debts), ExpenseColor),
+                ))
             }
             // 往來：別人欠我、我欠別人（借貸與代墊），點進去看每個人
             if (st.featureSplit) item(key = "debts") {

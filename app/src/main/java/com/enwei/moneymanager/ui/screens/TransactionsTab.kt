@@ -449,26 +449,13 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
     )
 }
 
-/** Vault 本月總覽：左側一個大數字（本月支出），下方一行收入與結餘；不再三欄平分留下空白。 */
+/** Vault 本月總覽：本月支出為主數字，下方收入與結餘。 */
 @Composable
 fun SummaryBar(t: Totals, base: String) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp, vertical = 14.dp)) {
-        Text("本月支出", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        com.enwei.moneymanager.ui.components.FitText(Money.withSymbol(t.expense, base), color = MaterialTheme.colorScheme.onSurface,
-            fontSize = AppText.hero, fontWeight = FontWeight.Medium, fontFamily = com.enwei.moneymanager.ui.VaultFonts.serif)
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SummaryPart("收入", Money.full(t.income), IncomeColor)
-            Text("  ·  ", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SummaryPart("結餘", Money.full(t.total), if (t.total < 0) ExpenseColor else MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-@Composable
-private fun SummaryPart(label: String, value: String, color: Color) {
-    Text(label + " ", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, fontSize = AppText.secondary, color = color, fontWeight = FontWeight.Medium)
+    com.enwei.moneymanager.ui.components.HeroFigure("本月支出", Money.withSymbol(t.expense, base), listOf(
+        com.enwei.moneymanager.ui.components.HeroPart("收入", Money.full(t.income), IncomeColor),
+        com.enwei.moneymanager.ui.components.HeroPart("結餘", Money.full(t.total), if (t.total < 0) ExpenseColor else null),
+    ))
 }
 
 // ---------------- 每日 ----------------

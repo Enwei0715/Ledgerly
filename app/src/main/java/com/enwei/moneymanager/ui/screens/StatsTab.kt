@@ -246,8 +246,13 @@ fun StatsTab(nav: NavController) {
             }) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    Column(Modifier.background(MaterialTheme.colorScheme.surface).coachTarget("st.pie")) {
-                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }, "${kind.label}合計", Money.withSymbol(sum, lk.base)) { i ->
+                    val other = tabs.first { it.first != kind }
+                    com.enwei.moneymanager.ui.components.HeroFigure("${kind.label}合計", Money.withSymbol(sum, lk.base), listOf(
+                        com.enwei.moneymanager.ui.components.HeroPart(other.first.label, Money.full(other.second)),
+                        com.enwei.moneymanager.ui.components.HeroPart("分類", "${byCat.size}"),
+                    ))
+                    if (byCat.isNotEmpty()) Column(Modifier.background(MaterialTheme.colorScheme.background).coachTarget("st.pie")) {
+                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }) { i ->
                             // 點圓餅的某一塊：和點下方分類列一樣，打開那個分類的明細
                             byCat.getOrNull(i)?.let { (cid, _) ->
                                 val p = if (period == Period.CUSTOM) Period.MONTH else period
