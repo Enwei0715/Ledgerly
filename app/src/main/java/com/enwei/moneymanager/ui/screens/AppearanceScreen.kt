@@ -65,7 +65,7 @@ fun AppearanceScreen(nav: NavController) {
         ) {
             Group("明暗") { Segments(listOf("跟隨系統", "淺色", "深色"), s.themeMode) { v -> repo.settings.update { it.copy(themeMode = v) } } }
             Group("收支顏色") {
-                Segments(listOf("收入藍、支出紅", "收入紅、支出藍"), if (s.colorSetB) 1 else 0) { v -> repo.settings.update { it.copy(colorSetB = v == 1) } }
+                Segments(listOf("金色與白色", "收入藍", "收入紅"), s.colorMode.coerceIn(0, 2)) { v -> repo.settings.update { it.copy(colorMode = v, colorSetB = v == 2) } }
             }
             Group("字體大小") {
                 val opts = listOf(0.9f to "小", 1.0f to "標準", 1.1f to "大", 1.2f to "特大")
@@ -83,7 +83,7 @@ fun AppearanceScreen(nav: NavController) {
             SwitchRow("顯示說明", "交易列在店名下方顯示說明", s.showDescription) { v -> repo.settings.update { it.copy(showDescription = v) } }
             com.enwei.moneymanager.ui.components.LineDivider()
             TextButton(onClick = {
-                repo.settings.update { it.copy(themeMode = 0, textScale = 1f, uiScale = 1f, colorSetB = false, rowStyle = 0) }
+                repo.settings.update { it.copy(themeMode = 0, textScale = 1f, uiScale = 1f, colorSetB = false, colorMode = 0, rowStyle = 0) }
             }) { Text("全部恢復預設") }
         }
     }

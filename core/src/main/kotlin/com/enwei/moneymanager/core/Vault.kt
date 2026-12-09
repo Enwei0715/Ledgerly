@@ -26,6 +26,16 @@ object Vault {
         primary = 0xFF9A6B00, onPrimary = 0xFFFFFFFF, error = 0xFFC62A2F,
     )
 
+    /** 收支金額顏色（收入, 支出）：0＝Vault（收入金色、支出一般文字），1＝收入藍支出紅，2＝收入紅支出藍。 */
+    fun amountColors(mode: Int, dark: Boolean): Pair<Long, Long> {
+        val blue = 0xFF3C82E6; val coral = 0xFFF0605A
+        val p = if (dark) this.dark else light
+        return when (mode) { 1 -> blue to coral; 2 -> coral to blue; else -> p.primary to p.onSurface }
+    }
+
+    /** 舊版只有「收入紅支出藍」開關：沒有新設定時，開著的人維持原樣（2），其他人改用 Vault（0）。 */
+    fun colorModeFrom(stored: Int?, legacySetB: Boolean): Int = stored ?: if (legacySetB) 2 else 0
+
     /** WCAG 2.x 對比值（1–21）。 */
     fun contrast(fg: Long, bg: Long): Double {
         val a = luminance(fg); val b = luminance(bg)

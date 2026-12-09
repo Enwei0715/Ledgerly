@@ -23,4 +23,17 @@ class VaultTest {
     @Test fun onPrimaryReadableOnGold() {
         for (p in listOf(Vault.dark, Vault.light)) assertTrue("onPrimary", Vault.contrast(p.onPrimary, p.primary) >= 4.5)
     }
+    @Test fun amountColorsVaultMode() {
+        assertEquals(0xFFE8B23A to 0xFFF2F2F2, Vault.amountColors(0, dark = true))
+        assertEquals(0xFF9A6B00 to 0xFF1A1A1C, Vault.amountColors(0, dark = false))
+    }
+    @Test fun amountColorsClassic() {
+        assertEquals(0xFF3C82E6 to 0xFFF0605A, Vault.amountColors(1, dark = true))
+        assertEquals(0xFFF0605A to 0xFF3C82E6, Vault.amountColors(2, dark = false))
+    }
+    @Test fun colorModeMigration() {
+        assertEquals(1, Vault.colorModeFrom(1, legacySetB = true))
+        assertEquals(2, Vault.colorModeFrom(null, legacySetB = true))
+        assertEquals(0, Vault.colorModeFrom(null, legacySetB = false))
+    }
 }

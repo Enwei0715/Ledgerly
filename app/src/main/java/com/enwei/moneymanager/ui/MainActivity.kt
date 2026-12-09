@@ -126,7 +126,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
             // 沒指定幣別的金額（總額、圖表）依基準幣別決定要不要顯示小數
             com.enwei.moneymanager.core.Money.displayBase = settings.baseCurrency
-            ColorPrefs.setB = settings.colorSetB
+            ColorPrefs.mode = settings.colorMode
             val dark = isDarkTheme(settings.themeMode)
             androidx.compose.runtime.remember(settings.language) { I18n.init(applicationContext, settings.language) }
             // 狀態列、導覽列的圖示顏色跟著 App 主題（不是系統主題）切換

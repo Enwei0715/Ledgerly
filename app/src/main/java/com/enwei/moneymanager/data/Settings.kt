@@ -301,6 +301,8 @@ data class AppSettings(
     val weekStartDay: Int = 7,
     /** false：收入藍支出紅；true：收入紅支出藍 */
     val colorSetB: Boolean = false,
+    /** 收支顏色：0＝金色與白色，1＝收入藍支出紅，2＝收入紅支出藍（舊版 colorSetB 轉換而來） */
+    val colorMode: Int = 0,
     val showTime: Boolean = true,
     val autocomplete: Boolean = true,
     /** true：先選分類再輸入金額 */
@@ -650,6 +652,7 @@ class SettingsStore(context: Context) {
         monthStartDay = prefs.getInt("monthStartDay", 1),
         weekStartDay = prefs.getInt("weekStartDay", 7),
         colorSetB = prefs.getBoolean("colorSetB", false),
+        colorMode = com.enwei.moneymanager.core.Vault.colorModeFrom(if (prefs.contains("colorMode")) prefs.getInt("colorMode", 0) else null, prefs.getBoolean("colorSetB", false)),
         showTime = prefs.getBoolean("showTime", true),
         autocomplete = prefs.getBoolean("autocomplete", true),
         inputFromCategory = prefs.getBoolean("inputFromCategory", false),
@@ -877,6 +880,7 @@ class SettingsStore(context: Context) {
             .putInt("monthStartDay", s.monthStartDay)
             .putInt("weekStartDay", s.weekStartDay)
             .putBoolean("colorSetB", s.colorSetB)
+            .putInt("colorMode", s.colorMode)
             .putBoolean("showTime", s.showTime)
             .putBoolean("autocomplete", s.autocomplete)
             .putBoolean("inputFromCategory", s.inputFromCategory)

@@ -14,16 +14,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val Blue = Color(0xFF3C82E6)
-private val Coral = Color(0xFFF0605A)
 
 /** 收支顏色設定（設定 A：收入藍支出紅；設定 B 相反），改變時所有畫面自動重繪。 */
 object ColorPrefs {
-    var setB by mutableStateOf(false)
+    /** 0＝Vault（收入金色、支出一般文字），1＝收入藍支出紅，2＝收入紅支出藍 */
+    var mode by mutableStateOf(0)
+    /** 目前是否深色（MoneyTheme 設定），Vault 模式的顏色依此決定 */
+    var dark by mutableStateOf(true)
 }
 
-val IncomeColor: Color get() = if (ColorPrefs.setB) Coral else Blue
-val ExpenseColor: Color get() = if (ColorPrefs.setB) Blue else Coral
+val IncomeColor: Color get() = Color(com.enwei.moneymanager.core.Vault.amountColors(ColorPrefs.mode, ColorPrefs.dark).first)
+val ExpenseColor: Color get() = Color(com.enwei.moneymanager.core.Vault.amountColors(ColorPrefs.mode, ColorPrefs.dark).second)
 val BarBackground = Color(0xFFF5F5F7)
 val TransferColor = Color(0xFF8C8C8C)
 val SaturdayColor = Color(0xFF3C82E6)
@@ -106,6 +107,7 @@ fun MoneyTheme(
     icons: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    if (ColorPrefs.dark != dark) ColorPrefs.dark = dark
     AppearancePrefs.cards = false
     AppearancePrefs.icons = icons
     AppearancePrefs.corner = 0
