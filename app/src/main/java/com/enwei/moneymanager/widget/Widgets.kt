@@ -64,11 +64,11 @@ object Widgets {
     fun style(context: Context, v: RemoteViews, primaryIds: List<Int>, secondaryIds: List<Int>, tintIcon: Boolean = true) {
         val d = dark(context)
         // 標題列的小圖示跟著次要文字顏色（深色模式變淺）
-        if (tintIcon) v.setInt(R.id.w_icon, "setColorFilter", if (d) 0xFFAAAAAA.toInt() else 0xFF8A8A8A.toInt())
-        v.setInt(R.id.widget_bg, "setColorFilter", if (d) 0xFF26272B.toInt() else 0xFFFFFFFF.toInt())
+        if (tintIcon) v.setInt(R.id.w_icon, "setColorFilter", secondary(context))
+        v.setInt(R.id.widget_bg, "setColorFilter", bg(context))
         v.setInt(R.id.widget_bg, "setImageAlpha", 255)
-        primaryIds.forEach { v.setTextColor(it, if (d) 0xFFEEEEEE.toInt() else 0xFF333333.toInt()) }
-        secondaryIds.forEach { v.setTextColor(it, if (d) 0xFFAAAAAA.toInt() else 0xFF8A8A8A.toInt()) }
+        primaryIds.forEach { v.setTextColor(it, primary(context)) }
+        secondaryIds.forEach { v.setTextColor(it, secondary(context)) }
     }
 
     /**
@@ -113,8 +113,14 @@ object Widgets {
         return v
     }
 
-    const val EXPENSE = 0xFFF0605A.toInt()
-    const val INCOME = 0xFF3C82E6.toInt()
+    // Vault 配色：與 App 相同的底色、文字色與收支顏色（跟著「明暗與大小」的收支配色）
+    fun bg(c: Context) = if (dark(c)) 0xFF1A1B1F.toInt() else 0xFFFFFFFF.toInt()
+    fun primary(c: Context) = if (dark(c)) 0xFFF2F2F2.toInt() else 0xFF1A1B1F.toInt()
+    fun secondary(c: Context) = if (dark(c)) 0xFF9AA0A8.toInt() else 0xFF6B7078.toInt()
+    private fun amounts(c: Context) = com.enwei.moneymanager.core.Vault.amountColors(MoneyApp.repo.settings.value.colorMode, dark(c))
+    fun income(c: Context) = amounts(c).first.toInt()
+    fun expense(c: Context) = amounts(c).second.toInt()
+    fun transfer(c: Context) = amounts(c).third.toInt()
     const val UP = 0xFFE53935.toInt()
     const val DOWN = 0xFF2E9E4F.toInt()
 
@@ -190,7 +196,7 @@ class TodayWidget : BaseWidget() {
                     setViewVisibility(R.id.w_progress, android.view.View.GONE)
                 }
                 Widgets.style(context, this, emptyList(), listOf(R.id.w_title, R.id.w_sub))
-                setTextColor(R.id.w_value, Widgets.EXPENSE)
+                setTextColor(R.id.w_value, Widgets.expense(context))
                 setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 102, "txns"))
             }
         }
@@ -207,7 +213,7 @@ class StocksWidget : BaseWidget() {
             if (!repo.settings.value.featureStocks) return RemoteViews(context.packageName, R.layout.widget_stocks).apply {
                 setTextViewText(R.id.w_title, tr("股票"))
                 setTextViewText(R.id.w_value, "—")
-                setTextViewText(R.id.w_sub, tr("股票功能已關閉（設定 → 功能開關）"))
+                setTextViewText(R.id.w_sub, tr("股票功能已關閉"))
                 Widgets.style(context, this, listOf(R.id.w_value), listOf(R.id.w_title, R.id.w_sub))
                 setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 103, "config"))
             }
@@ -253,7 +259,7 @@ class AccountsWidget : BaseWidget() {
                     if (b != null) {
                         setTextViewText(Widgets.rowName[i], tr(b.account.name))
                         setTextViewText(Widgets.rowAmount[i], Money.withSymbol(b.balance, b.account.currency))
-                        setTextColor(Widgets.rowAmount[i], if (b.balance >= 0) Widgets.INCOME else Widgets.EXPENSE)
+                        setTextColor(Widgets.rowAmount[i], if (b.balance >= 0) Widgets.primary(context) else Widgets.expense(context))
                     }
                 }
                 setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 104, "accounts"))
@@ -290,7 +296,7 @@ class RecentWidget : BaseWidget() {
                         setTextViewText(Widgets.rowName[i], "${d.monthValue}/${d.dayOfMonth}  $label · ${accs[t.accountId]?.name.orEmpty()}")
                         val sign = when (t.type) { TxnType.EXPENSE -> "-"; TxnType.INCOME -> "+"; else -> "" }
                         setTextViewText(Widgets.rowAmount[i], sign + Money.withSymbol(t.amount, t.currency))
-                        setTextColor(Widgets.rowAmount[i], when (t.type) { TxnType.EXPENSE -> Widgets.EXPENSE; TxnType.INCOME -> Widgets.INCOME; else -> 0xFF8A8A8A.toInt() })
+                        setTextColor(Widgets.rowAmount[i], when (t.type) { TxnType.EXPENSE -> Widgets.expense(context); TxnType.INCOME -> Widgets.income(context); else -> Widgets.transfer(context) })
                     }
                 }
                 if (budget > 0) {

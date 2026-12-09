@@ -3988,3 +3988,19 @@ Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定
 最近使用畫面與截圖不顯示帳務內容	Hide amounts in recent apps and screenshots
 記一筆與設定改版	New entry screen and settings
 記一筆改用固定圓角鍵盤，可直接按＋、−；設定整合為一頁，開關直接切換，不需填寫任何金鑰。	The entry screen has a fixed keypad with + and − keys. Settings are now one page with switches that toggle in place, and no keys are needed.
+好友直接連到往來對象	Friends linked to your contacts
+成為好友後自動對應往來對象，分帳與收付款會同步給對方；好友頁顯示應收、應付，點一下查看往來明細。	A new friend is linked to a contact automatically, so split bills and payments sync to them. The Friends page shows what each friend owes or is owed; tap one to see the details.
+建立中…	Creating…
+已結清	Settled
+桌面小工具	Home screen widgets
+記一筆（1×1）	New entry (1×1)
+今日支出（2×1）	Today's spending (2×1)
+本月統計與快捷鍵（4×2）	This month and shortcuts (4×2)
+帳戶餘額（3×2）	Balances (3×2)
+最近交易（4×3）	Recent transactions (4×3)
+股票（2×1）	Stocks (2×1)
+加到桌面	Add to home screen
+於桌面長按新增	Long-press the home screen to add
+股票功能已關閉	Stocks are turned off
+桌面小工具改版	Redesigned widgets
+小工具改用與 App 相同的深色金色配色；可在「設定 › 桌面小工具」直接加到桌面。	Widgets now use the app's dark and gold colours. Add them from Settings › Home screen widgets.

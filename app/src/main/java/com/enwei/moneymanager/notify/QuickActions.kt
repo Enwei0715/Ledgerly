@@ -87,7 +87,8 @@ object QuickActions {
             context, NoticeKind.RECORDED, notifId(t.id),
             (if (pending) tr("待確認") + "・" else "") + "${tr(t.type.label)} $amount" + (what?.let { "・$it" } ?: ""),
             listOfNotNull(if (t.type != TxnType.TRANSFER) (cat?.let(::tr) ?: tr("未分類")) else null, account).joinToString(" · "),
-            "txn/${t.id}", lines, t.date,
+            // 通知時間用發出的時間（交易時間已列在內容裡），才會排在最新的位置
+            "txn/${t.id}", lines,
         ).setOnlyAlertOnce(silent)
         if (t.type == TxnType.TRANSFER) { nm.notify(notifId(t.id), b.build()); return }
         // 輸入說明（通知上直接回覆）
@@ -123,8 +124,8 @@ object QuickActions {
         val nm = context.getSystemService(NotificationManager::class.java)
         val app = t.merchant ?: ""
         val body = tr(if (retry) "請輸入金額" else "若是消費請輸入金額")
-        val b = AppNotices.builder(context, NoticeKind.RECORDED, notifId(t.id), app + tr("的通知內容被系統隱藏"), body, "pending",
-            emptyList(), t.date).setOnlyAlertOnce(retry)
+        val b = AppNotices.builder(context, NoticeKind.RECORDED, notifId(t.id), app + tr("的通知內容被系統隱藏"), body, "pending")
+            .setOnlyAlertOnce(retry)
         val amountIntent = PendingIntent.getBroadcast(
             context, notifId(t.id) * 10 + 8,
             Intent(context, TxnActionReceiver::class.java).setAction(ACTION_AMOUNT).putExtra(EXTRA_TXN, t.id),
@@ -172,9 +173,11 @@ object QuickActions {
                             MoneyApp.repo.confirmHidden(id, amount)
                         }
                     }
-                    // 用同一則通知更新成新的分類／說明（不另外發一則「已更新」）
+                    // 已入帳的那筆：按了分類、說明或金額就算處理完，收起通知
+                    // 待確認的：用同一則通知更新內容（還需要確認），不另外發一則
                     val t = MoneyApp.repo.getTxn(id)
-                    notifyRecorded(context, id, "", t?.status == com.enwei.moneymanager.data.TxnStatus.PENDING, silent = true)
+                    if (t?.status == com.enwei.moneymanager.data.TxnStatus.PENDING) notifyRecorded(context, id, "", true, silent = true)
+                    else cancelFor(context, id)
                 } finally { pending.finish() }
             }
         }
