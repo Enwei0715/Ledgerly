@@ -4004,3 +4004,19 @@ Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定
 股票功能已關閉	Stocks are turned off
 桌面小工具改版	Redesigned widgets
 小工具改用與 App 相同的深色金色配色；可在「設定 › 桌面小工具」直接加到桌面。	Widgets now use the app's dark and gold colours. Add them from Settings › Home screen widgets.
+隱藏金額	Hide amounts
+桌面上只顯示 ••••	Show •••• on the home screen
+背景不透明度	Background opacity
+支出小工具期間	Spending widget period
+點擊支出與最近交易	Tapping spending or recent
+打開帳本	Open Ledger
+直接記一筆	New entry
+記一筆小工具預設	New entry widget type
+帳戶餘額排序	Balance order
+依金額大小	By amount
+依帳戶順序	By account order
+本週支出	This week
+記收入	Add income
+記轉帳	Add transfer
+小工具設定	Widget settings
+在「設定 › 桌面小工具」可隱藏金額、調整背景透明度、支出期間、點擊動作與記一筆預設類型。	In Settings › Home screen widgets you can hide amounts and set the background opacity, spending period, tap action and default entry type.

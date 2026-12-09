@@ -445,22 +445,32 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                 sec("資料")
                 cfg("備份與還原") { nav.navigate("backup") }
 
-                // 桌面小工具：直接從這裡加到桌面（系統支援時），不必到桌面長按找
+                // 桌面小工具：所有小工具共用的行為設定，改了立即更新桌面
                 sec("桌面小工具")
                 run {
-                    val wm = android.appwidget.AppWidgetManager.getInstance(ctx)
-                    val pin = wm.isRequestPinAppWidgetSupported
-                    listOf(
-                        "記一筆（1×1）" to com.enwei.moneymanager.widget.QuickWidget::class.java,
-                        "今日支出（2×1）" to com.enwei.moneymanager.widget.TodayWidget::class.java,
-                        "本月統計與快捷鍵（4×2）" to com.enwei.moneymanager.widget.SummaryWidget::class.java,
-                        "帳戶餘額（3×2）" to com.enwei.moneymanager.widget.AccountsWidget::class.java,
-                        "最近交易（4×3）" to com.enwei.moneymanager.widget.RecentWidget::class.java,
-                        "股票（2×1）" to com.enwei.moneymanager.widget.StocksWidget::class.java,
-                    ).filter { it.second != com.enwei.moneymanager.widget.StocksWidget::class.java || s.featureStocks }.forEach { (name, cls) ->
-                        cfg(name, if (pin) "加到桌面" else "於桌面長按新增") {
-                            if (pin) wm.requestPinAppWidget(android.content.ComponentName(ctx, cls), null, null)
-                        }
+                    val W = com.enwei.moneymanager.widget.WidgetPrefs
+                    var wv by remember { mutableStateOf(0) }
+                    fun done() { wv++; com.enwei.moneymanager.widget.Widgets.refreshAll(ctx) }
+                    @Suppress("UNUSED_EXPRESSION") wv
+                    tog("隱藏金額", W.hide, "桌面上只顯示 ••••") { v -> W.hide = v; done() }
+                    cfg("背景不透明度", "${W.alpha}%") {
+                        ask("背景不透明度", listOf(100, 85, 70, 50).map { it to "$it%" }, W.alpha) { v -> W.alpha = v; done() }
+                    }
+                    val periods = listOf("今天", "本週", "本月")
+                    cfg("支出小工具期間", periods[W.period]) {
+                        ask("支出小工具期間", periods.mapIndexed { i, t -> i to t }, W.period) { v -> W.period = v; done() }
+                    }
+                    val taps = listOf("打開帳本", "直接記一筆")
+                    cfg("點擊支出與最近交易", taps[W.tap]) {
+                        ask("點擊支出與最近交易", taps.mapIndexed { i, t -> i to t }, W.tap) { v -> W.tap = v; done() }
+                    }
+                    val types = listOf("支出", "收入", "轉帳")
+                    cfg("記一筆小工具預設", types[W.quickType]) {
+                        ask("記一筆小工具預設", types.mapIndexed { i, t -> i to t }, W.quickType) { v -> W.quickType = v; done() }
+                    }
+                    val orders = listOf("依金額大小", "依帳戶順序")
+                    cfg("帳戶餘額排序", orders[W.accountOrder]) {
+                        ask("帳戶餘額排序", orders.mapIndexed { i, t -> i to t }, W.accountOrder) { v -> W.accountOrder = v; done() }
                     }
                 }
 

@@ -112,14 +112,14 @@ class SummaryWidget : AppWidgetProvider() {
                 if (showBudget) {
                     val left = budget!! - expenseTotal
                     setTextViewText(R.id.widget_title, com.enwei.moneymanager.ui.tr("${month.monthValue} 月預算剩餘"))
-                    setTextViewText(R.id.widget_expense, Money.withSymbol(left, s.baseCurrency))
+                    setTextViewText(R.id.widget_expense, Widgets.money(left, s.baseCurrency))
                     setTextColor(R.id.widget_expense, if (left >= 0) Widgets.primary(context) else Widgets.expense(context))
-                    setTextViewText(R.id.widget_income, com.enwei.moneymanager.ui.tr("已花") + " ${Money.withSymbol(expenseTotal, s.baseCurrency)}／${Money.withSymbol(budget, s.baseCurrency)}（${expenseTotal * 100 / budget}%）")
+                    setTextViewText(R.id.widget_income, com.enwei.moneymanager.ui.tr("已花") + " ${Widgets.money(expenseTotal, s.baseCurrency)}／${Widgets.money(budget, s.baseCurrency)}（${expenseTotal * 100 / budget}%）")
                 } else {
                     setTextViewText(R.id.widget_title, com.enwei.moneymanager.ui.tr("${periodLabel}支出"))
-                    setTextViewText(R.id.widget_expense, Money.withSymbol(expenseTotal, s.baseCurrency))
-                    setTextViewText(R.id.widget_income, com.enwei.moneymanager.ui.tr("收入") + " ${Money.withSymbol(incomeTotal, s.baseCurrency)}" + (if (twoLines) "\n" else "　") +
-                        com.enwei.moneymanager.ui.tr("結餘") + " ${Money.full(incomeTotal - expenseTotal)}")
+                    setTextViewText(R.id.widget_expense, Widgets.money(expenseTotal, s.baseCurrency))
+                    setTextViewText(R.id.widget_income, com.enwei.moneymanager.ui.tr("收入") + " ${Widgets.money(incomeTotal, s.baseCurrency)}" + (if (twoLines) "\n" else "　") +
+                        com.enwei.moneymanager.ui.tr("結餘") + " ${Widgets.full(incomeTotal - expenseTotal)}")
                 }
                 setTextViewText(R.id.widget_legend, legend(legendN))
                 setImageViewBitmap(R.id.widget_pie, pieBmp)

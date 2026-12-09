@@ -66,7 +66,7 @@ object Widgets {
         // 標題列的小圖示跟著次要文字顏色（深色模式變淺）
         if (tintIcon) v.setInt(R.id.w_icon, "setColorFilter", secondary(context))
         v.setInt(R.id.widget_bg, "setColorFilter", bg(context))
-        v.setInt(R.id.widget_bg, "setImageAlpha", 255)
+        v.setInt(R.id.widget_bg, "setImageAlpha", WidgetPrefs.alpha * 255 / 100)
         primaryIds.forEach { v.setTextColor(it, primary(context)) }
         secondaryIds.forEach { v.setTextColor(it, secondary(context)) }
     }
@@ -112,6 +112,9 @@ object Widgets {
         }
         return v
     }
+
+    fun money(minor: Long, currency: String) = if (WidgetPrefs.hide) "••••" else Money.withSymbol(minor, currency)
+    fun full(minor: Long) = if (WidgetPrefs.hide) "••••" else Money.full(minor)
 
     // Vault 配色：與 App 相同的底色、文字色與收支顏色（跟著「明暗與大小」的收支配色）
     fun bg(c: Context) = if (dark(c)) 0xFF1A1B1F.toInt() else 0xFFFFFFFF.toInt()
@@ -161,9 +164,9 @@ class QuickWidget : BaseWidget() {
     override suspend fun render(context: Context) = build(context)
     companion object {
         suspend fun build(context: Context): RemoteViews = RemoteViews(context.packageName, R.layout.widget_quick).apply {
-            setTextViewText(R.id.w_title, tr("記一筆"))
+            setTextViewText(R.id.w_title, tr(listOf("記一筆", "記收入", "記轉帳")[WidgetPrefs.quickType]))
             Widgets.style(context, this, emptyList(), listOf(R.id.w_title), tintIcon = false)
-            setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 101, "txn/0?type=EXPENSE"))
+            setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 101, "txn/0?type=" + listOf("EXPENSE", "INCOME", "TRANSFER")[WidgetPrefs.quickType]))
         }
     }
 }
@@ -178,26 +181,32 @@ class TodayWidget : BaseWidget() {
             val base = repo.settings.value.baseCurrency
             val (month, _, _) = Widgets.monthTxns()
             val today = LocalDate.now()
-            val todayExp = month.filter { it.type == TxnType.EXPENSE && it.date.toLocalDate() == today }.sumOf { fx.convert(it.amount, it.currency) }
+            // 主要數字的期間：今天、本週或本月（小工具設定）
+            val from = when (WidgetPrefs.period) {
+                1 -> today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                2 -> null
+                else -> today
+            }
+            val todayExp = month.filter { it.type == TxnType.EXPENSE && (from == null || !it.date.toLocalDate().isBefore(from)) }.sumOf { fx.convert(it.amount, it.currency) }
             val exp = month.filter { it.type == TxnType.EXPENSE }.sumOf { fx.convert(it.amount, it.currency) }
             val inc = month.filter { it.type == TxnType.INCOME }.sumOf { fx.convert(it.amount, it.currency) }
             return RemoteViews(context.packageName, R.layout.widget_today).apply {
-                setTextViewText(R.id.w_title, tr("今日支出"))
-                setTextViewText(R.id.w_value, Money.withSymbol(todayExp, base))
+                setTextViewText(R.id.w_title, tr(listOf("今日支出", "本週支出", "本月支出")[WidgetPrefs.period]))
+                setTextViewText(R.id.w_value, Widgets.money(todayExp, base))
                 // 有總預算時：下面顯示預算用了多少與進度條
                 val budget = repo.settings.value.budgets[0L]
                 if (budget != null && budget > 0) {
                     val pct = (exp * 100 / budget).toInt()
-                    setTextViewText(R.id.w_sub, "${tr("本月支出")} ${Money.withSymbol(exp, base)} · ${tr("預算")} $pct%")
+                    setTextViewText(R.id.w_sub, "${tr("本月支出")} ${Widgets.money(exp, base)} · ${tr("預算")} $pct%")
                     setProgressBar(R.id.w_progress, 100, pct.coerceIn(0, 100), false)
                     setViewVisibility(R.id.w_progress, android.view.View.VISIBLE)
                 } else {
-                    setTextViewText(R.id.w_sub, "${tr("本月支出")} ${Money.withSymbol(exp, base)} · ${tr("結餘")} ${Money.full(inc - exp)}")
+                    setTextViewText(R.id.w_sub, (if (WidgetPrefs.period == 2) "${tr("收入")} ${Widgets.money(inc, base)}" else "${tr("本月支出")} ${Widgets.money(exp, base)}") + " · ${tr("結餘")} ${Widgets.full(inc - exp)}")
                     setViewVisibility(R.id.w_progress, android.view.View.GONE)
                 }
                 Widgets.style(context, this, emptyList(), listOf(R.id.w_title, R.id.w_sub))
                 setTextColor(R.id.w_value, Widgets.expense(context))
-                setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 102, "txns"))
+                setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 102, WidgetPrefs.tapRoute))
             }
         }
     }
@@ -227,8 +236,8 @@ class StocksWidget : BaseWidget() {
             val pct = if (cost > 0) pnl * 100.0 / cost else 0.0
             return RemoteViews(context.packageName, R.layout.widget_stocks).apply {
                 setTextViewText(R.id.w_title, "${tr("股票")} · ${open.size} ${tr("檔")}")
-                setTextViewText(R.id.w_value, Money.withSymbol(value, base))
-                setTextViewText(R.id.w_sub, "${tr("預估損益")} ${if (pnl > 0) "+" else ""}${Money.full(pnl)} (${"%+.2f".format(pct)}%) · ${tr("今日")} ${if (day > 0) "+" else ""}${Money.full(day)}")
+                setTextViewText(R.id.w_value, Widgets.money(value, base))
+                setTextViewText(R.id.w_sub, "${tr("預估損益")} ${if (pnl > 0) "+" else ""}${Widgets.full(pnl)} (${"%+.2f".format(pct)}%) · ${tr("今日")} ${if (day > 0) "+" else ""}${Widgets.full(day)}")
                 Widgets.style(context, this, listOf(R.id.w_value), listOf(R.id.w_title))
                 setTextColor(R.id.w_sub, if (pnl >= 0) Widgets.UP else Widgets.DOWN)
                 setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 103, "invest"))
@@ -248,17 +257,17 @@ class AccountsWidget : BaseWidget() {
             val list = repo.balances.first().filter { !it.account.archived && it.account.type != AccountType.BROKERAGE }
                 .sortedWith(compareBy({ it.account.type }, { it.account.sortOrder }, { it.account.id }))
             val total = list.filter { it.account.includeInNetWorth }.sumOf { fx.convert(it.balance, it.account.currency) }
-            val top = list.sortedByDescending { kotlin.math.abs(fx.convert(it.balance, it.account.currency)) }.take(5)
+            val top = (if (WidgetPrefs.accountOrder == 1) list else list.sortedByDescending { kotlin.math.abs(fx.convert(it.balance, it.account.currency)) }).take(5)
             return RemoteViews(context.packageName, R.layout.widget_accounts).apply {
                 setTextViewText(R.id.w_title, tr("帳戶") + " · " + tr("合計"))
-                setTextViewText(R.id.w_value, Money.withSymbol(total, base))
+                setTextViewText(R.id.w_value, Widgets.money(total, base))
                 Widgets.style(context, this, listOf(R.id.w_value) + Widgets.rowName, listOf(R.id.w_title))
                 Widgets.rows.forEachIndexed { i, row ->
                     val b = top.getOrNull(i)
                     setViewVisibility(row, if (b == null) android.view.View.GONE else android.view.View.VISIBLE)
                     if (b != null) {
                         setTextViewText(Widgets.rowName[i], tr(b.account.name))
-                        setTextViewText(Widgets.rowAmount[i], Money.withSymbol(b.balance, b.account.currency))
+                        setTextViewText(Widgets.rowAmount[i], Widgets.money(b.balance, b.account.currency))
                         setTextColor(Widgets.rowAmount[i], if (b.balance >= 0) Widgets.primary(context) else Widgets.expense(context))
                     }
                 }
@@ -295,21 +304,40 @@ class RecentWidget : BaseWidget() {
                             ?: if (t.type == TxnType.TRANSFER) tr("轉帳") else t.categoryId?.let { cats[it]?.name }?.let(::tr) ?: tr("未分類")
                         setTextViewText(Widgets.rowName[i], "${d.monthValue}/${d.dayOfMonth}  $label · ${accs[t.accountId]?.name.orEmpty()}")
                         val sign = when (t.type) { TxnType.EXPENSE -> "-"; TxnType.INCOME -> "+"; else -> "" }
-                        setTextViewText(Widgets.rowAmount[i], sign + Money.withSymbol(t.amount, t.currency))
+                        setTextViewText(Widgets.rowAmount[i], sign + Widgets.money(t.amount, t.currency))
                         setTextColor(Widgets.rowAmount[i], when (t.type) { TxnType.EXPENSE -> Widgets.expense(context); TxnType.INCOME -> Widgets.income(context); else -> Widgets.transfer(context) })
                     }
                 }
                 if (budget > 0) {
                     val pct = (exp * 100 / budget).toInt()
-                    setTextViewText(R.id.w_sub, "${tr("總預算")} ${Money.withSymbol(exp, s.baseCurrency)} / ${Money.withSymbol(budget, s.baseCurrency)}（$pct%）")
+                    setTextViewText(R.id.w_sub, "${tr("總預算")} ${Widgets.money(exp, s.baseCurrency)} / ${Widgets.money(budget, s.baseCurrency)}（$pct%）")
                     setProgressBar(R.id.w_progress, 100, pct.coerceIn(0, 100), false)
                     setViewVisibility(R.id.w_progress, android.view.View.VISIBLE)
                 } else {
-                    setTextViewText(R.id.w_sub, "${tr("本月支出")} ${Money.withSymbol(exp, s.baseCurrency)}")
+                    setTextViewText(R.id.w_sub, "${tr("本月支出")} ${Widgets.money(exp, s.baseCurrency)}")
                     setViewVisibility(R.id.w_progress, android.view.View.GONE)
                 }
-                setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 105, "txns"))
+                setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 105, WidgetPrefs.tapRoute))
             }
         }
     }
+}
+
+
+/** 桌面小工具的共用設定（在 App 的「設定 › 桌面小工具」修改，所有小工具一起套用） */
+object WidgetPrefs {
+    private val p get() = MoneyApp.instance.getSharedPreferences("widget_prefs", Context.MODE_PRIVATE)
+    /** 隱藏金額：桌面上只顯示 ••••（旁人看不到餘額與支出） */
+    var hide: Boolean get() = p.getBoolean("hide", false); set(v) = p.edit().putBoolean("hide", v).apply()
+    /** 背景不透明度 % */
+    var alpha: Int get() = p.getInt("alpha", 100); set(v) = p.edit().putInt("alpha", v).apply()
+    /** 點今日支出、最近交易：0＝打開帳本，1＝直接記一筆 */
+    var tap: Int get() = p.getInt("tap", 0); set(v) = p.edit().putInt("tap", v).apply()
+    /** 記一筆小工具：0 支出、1 收入、2 轉帳 */
+    var quickType: Int get() = p.getInt("quickType", 0); set(v) = p.edit().putInt("quickType", v).apply()
+    /** 支出小工具的期間：0 今天、1 本週、2 本月 */
+    var period: Int get() = p.getInt("period", 0); set(v) = p.edit().putInt("period", v).apply()
+    /** 帳戶餘額小工具：0 依金額大小、1 依帳戶順序 */
+    var accountOrder: Int get() = p.getInt("accountOrder", 0); set(v) = p.edit().putInt("accountOrder", v).apply()
+    val tapRoute get() = if (tap == 1) "txn/0?type=EXPENSE" else "txns"
 }
