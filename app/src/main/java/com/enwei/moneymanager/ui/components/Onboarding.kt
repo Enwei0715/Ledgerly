@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,7 +110,11 @@ object Onboarding {
     fun Host(onOpen: (String) -> Unit) {
         val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
         androidx.compose.runtime.LaunchedEffect(settings.onboarded) { if (!settings.onboarded) show.value = true }
-        if (!show.value) return
+        // 尚未完成導覽時第一個畫面就蓋上（不等 LaunchedEffect，避免先閃過首頁）
+        if (!show.value && settings.onboarded) return
+        // 新安裝第一次開啟：先播放歡迎畫面，按「開始使用」才進入導覽
+        var welcomed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(settings.onboarded) }
+        if (!welcomed) { WelcomeCoin.Screen { welcomed = true }; return }
         // 問卷預設：依目前的設定
         val w = picked.value ?: buildSet {
             if (settings.featureNotif) add("notif"); if (settings.locationHints) add("map")
