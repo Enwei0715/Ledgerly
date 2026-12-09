@@ -3954,3 +3954,4 @@ Android 15 起，部分付款通知的內容會被系統隱藏。完成以下設
 解除通知隱藏時輸入配對碼	Enter the pairing code when unhiding notifications
 Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定即可恢復自動記帳，無須電腦或其他 App。	From Android 15, some payment notifications are hidden by the system. A one-time setup inside Ledgerly restores automatic bookkeeping, with no computer or other app.
 選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可在「解除通知隱藏」一次設定。	Choose which apps' notifications to read, check the log and test recognition. Android 15 hides some payment notifications; set up Unhide notifications once to read them.
+授權沒有生效：	The permission did not take effect: 

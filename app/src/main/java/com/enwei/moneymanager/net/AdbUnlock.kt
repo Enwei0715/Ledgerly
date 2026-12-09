@@ -44,7 +44,11 @@ object AdbUnlock {
     enum class UnlockState { DEV_OFF, WIFI_OFF, ADB_WIFI_OFF, READY_TO_PAIR, PAIRED, DONE }
 
     private const val OP = "android:receive_sensitive_notifications"
-    private const val CMD = "appops set com.enwei.moneymanager RECEIVE_SENSITIVE_NOTIFICATIONS allow"
+    private const val OP_NAME = "RECEIVE_SENSITIVE_NOTIFICATIONS"
+
+    /** 套件與 UID 兩層都設為允許（部分廠商的 UID 層預設會蓋過套件層），最後讀回結果供除錯 */
+    internal fun command(pkg: String) =
+        "appops set $pkg $OP_NAME allow; appops set --uid $pkg $OP_NAME allow; appops get $pkg $OP_NAME"
     private const val ACTION_CODE = "com.enwei.moneymanager.ADB_PAIR_CODE"
     private const val KEY_CODE = "code"
     private const val NOTIF_ID = 9_440
@@ -142,16 +146,22 @@ object AdbUnlock {
 
     /** 連上無線偵錯、執行授權指令並確認結果；成功回傳 null，失敗回傳原因 */
     suspend fun grant(ctx: Context): String? = withContext(Dispatchers.IO) {
+        var output = ""
         runCatching {
             Manager(ctx).use { m ->
                 if (!m.connectTls(ctx, 10_000)) return@withContext "無法連上無線偵錯：請確認無線偵錯仍開著"
-                m.openStream("shell:$CMD").use { s ->
+                m.openStream("shell:" + command(ctx.packageName)).use { s ->
                     // 指令執行完連線就會關閉，讀到結尾或連線關閉都算結束
-                    runCatching { s.openInputStream().readBytes() }
+                    val buf = java.io.ByteArrayOutputStream()
+                    runCatching { s.openInputStream().copyTo(buf) }
+                    output = buf.toString(Charsets.UTF_8.name())
                 }
             }
         }.exceptionOrNull()?.let { return@withContext "授權失敗：" + (it.message ?: it.javaClass.simpleName) }
-        if (granted(ctx)) null else "授權沒有生效，請再試一次"
+        // 系統更新權限狀態可能稍有延遲：最多等 3 秒
+        repeat(6) { if (granted(ctx)) return@withContext null; kotlinx.coroutines.delay(500) }
+        android.util.Log.w("AdbUnlock", "grant not effective: $output")
+        tr("授權沒有生效：") + output.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("／").take(80).ifEmpty { "系統沒有回應" }
     }
 
     /** 發出可直接輸入配對碼的通知（使用者不必離開系統設定的配對視窗） */
