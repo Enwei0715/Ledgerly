@@ -2,5 +2,7 @@
     <style name="Theme.MoneyManager" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- 啟動時的底色與 Vault 深色一致（不會先閃一下白畫面） -->
+        <item name="android:windowBackground">@color/vault_bg</item>
     </style>
 </resources>

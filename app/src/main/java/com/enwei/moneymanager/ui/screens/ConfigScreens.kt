@@ -629,7 +629,7 @@ fun BudgetScreen(nav: NavController) {
     val today = java.time.LocalDate.now()
     val daysLeft = month?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it.end) + 1 }?.takeIf { it > 0 }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("預算設定", { nav.popBackStack() }) }) { pad ->
-        LazyColumn(Modifier.padding(pad).padding(horizontal = 12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.padding(pad).padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // ① 總預算＋儲蓄率目標（點一下修改）
             item {
                 com.enwei.moneymanager.ui.components.AppCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
