@@ -20,7 +20,9 @@ object Routes {
             "assistant", "advisor" -> RouteTarget("accounts", section = 1, push = "assistant", advisorSub = route.substringAfter(':', "").toIntOrNull())
             "stocksearch" -> RouteTarget("accounts", section = 1, push = route)
             "accountorder", "accountgroups" -> RouteTarget("accounts", push = "accountsettings")
-            "merchants" -> RouteTarget("stats", push = route)
+            // 統計 › 地點（第 3 個分頁）：店家位置疊在上面；指定月份的地圖照舊開獨立頁
+            "merchants" -> RouteTarget("stats", section = 2, push = route)
+            "spendmap" -> if (route == base) RouteTarget("stats", section = 2) else RouteTarget("stats", section = 2, push = route)
             in MORE -> RouteTarget("more", push = route)
             else -> RouteTarget(null, push = route)
         }

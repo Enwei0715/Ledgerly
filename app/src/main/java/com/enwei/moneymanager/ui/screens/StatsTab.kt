@@ -222,8 +222,20 @@ fun StatsTab(nav: NavController) {
         ) }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            // 地點：支出地圖（定位功能關閉時回到分類；先修正再畫分頁，避免索引超出）
+            if (view == 2 && !settings.locationHints) view = 0
             Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                com.enwei.moneymanager.ui.components.SubTabs(listOf("分類", "分析"), view) { view = it }
+                com.enwei.moneymanager.ui.components.SubTabs(if (settings.locationHints) listOf("分類", "分析", "地點") else listOf("分類", "分析"), view) { view = it }
+            }
+            if (view == 2) {
+                Row(Modifier.fillMaxWidth().clickable { nav.navigate("merchants") }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("店家位置", Modifier.weight(1f), fontSize = AppText.body)
+                    Icon(androidx.compose.material.icons.Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                com.enwei.moneymanager.ui.components.LineDivider()
+                SpendMapScreen(nav, embedded = true)
+                return@Column
             }
             if (view == 1) {
                 val ym = Periods.monthOf(anchor, settings.monthStartDay)

@@ -25,7 +25,8 @@ class RoutesTest {
         assertEquals(RouteTarget("accounts", push = "accountsettings"), r("accountorder"))
         assertEquals(RouteTarget("accounts", push = "accountsettings"), r("accountgroups"))
     }
-    @Test fun merchantsUnderStats() { assertEquals(RouteTarget("stats", push = "merchants"), r("merchants")) }
+    @Test fun merchantsUnderStats() { assertEquals(RouteTarget("stats", section = 2, push = "merchants"), r("merchants")) }
+    @Test fun spendmapOpensStatsPlaces() { assertEquals(RouteTarget("stats", section = 2), r("spendmap")) }
     @Test fun toolsUnderMore() {
         for (x in listOf("settings", "backup", "pending", "notif", "budget", "recurring", "macros", "ai", "ai-hub", "unhide", "fx"))
             assertEquals(x, RouteTarget("more", push = x), r(x))
