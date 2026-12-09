@@ -146,6 +146,8 @@ fun MoreScreen(nav: NavController) {
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("更多") },
                 actions = {
+                    // 設定：右上角齒輪，和清單最上面的「設定」同一個地方
+                    IconButton(onClick = { nav.navigate("config") }) { Icon(Icons.Outlined.Settings, "設定") }
                     // 帳號：Google 頭像（未登入顯示人像圖示）
                     if (com.enwei.moneymanager.net.Cloud.configured) IconButton(onClick = { nav.navigate("account") }) {
                         com.enwei.moneymanager.ui.components.UserAvatar(30.dp)
@@ -156,7 +158,8 @@ fun MoreScreen(nav: NavController) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             sections.forEach { sec ->
-                Text(sec.title, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // 「設定」單獨一列放最上面，不另加標題
+                if (sec.title != "設定") Text(sec.title, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp))
                 androidx.compose.material3.Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
                     Column {
@@ -173,7 +176,7 @@ fun MoreScreen(nav: NavController) {
                                 if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
                                 else Icon(Icons.Outlined.Settings, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
                                 Text(item.label, fontSize = AppText.body, maxLines = 1, modifier = Modifier.padding(start = 16.dp))
-                                Text(summary[item.id].orEmpty(), fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Text(if (item.id == "settings") "外觀、記帳方式、通知與 AI" else summary[item.id].orEmpty(), fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                                     modifier = Modifier.weight(1f).padding(start = 12.dp, end = 6.dp))
                                 Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -183,44 +186,6 @@ fun MoreScreen(nav: NavController) {
                 }
             }
             Spacer(Modifier.height(24.dp))
-        }
-    }
-}
-
-/** 一格工具：小格是圖示＋名稱；寬格多一行摘要。編輯時下方出現移動、寬窄、隱藏按鈕。 */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun ToolTile(
-    t: ToolItem, wide: Boolean, summary: String?, editing: Boolean, modifier: Modifier,
-    onOpen: () -> Unit, onLongPress: () -> Unit, onLeft: () -> Unit, onRight: () -> Unit, onToggleWide: () -> Unit, onHide: () -> Unit,
-) {
-    androidx.compose.material3.Surface(
-        shape = RoundedCornerShape(com.enwei.moneymanager.ui.AppearancePrefs.cardRadius), color = MaterialTheme.colorScheme.surface,
-        border = if (editing) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
-        modifier = modifier.heightIn(min = 96.dp).combinedClickable(onClick = onOpen, onLongClick = onLongPress),
-    ) {
-        // 內容上下、左右置中（寬格的圖示＋名稱＋摘要整組置中）
-        Column(
-            Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(30.dp))
-                Column(Modifier.padding(start = 10.dp).weight(1f, fill = false)) {
-                    Text(t.label, fontSize = AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-                    if (!summary.isNullOrBlank()) Text(summary, fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                }
-            } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(t.label, fontSize = AppText.body, lineHeight = 19.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-            if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("◀" to onLeft, (if (wide) "窄" else "寬") to onToggleWide, "▶" to onRight, "✕" to onHide).forEach { (l, f) ->
-                    Text(l, fontSize = AppText.secondary, color = if (l == "✕") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(onClick = f).padding(horizontal = 4.dp, vertical = 2.dp))
-                }
-            }
         }
     }
 }

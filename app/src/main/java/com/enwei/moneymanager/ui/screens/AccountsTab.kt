@@ -212,7 +212,6 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                     IconButton(onClick = { nav.navigate("assistant") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolAi, "股票助理") }
                     IconButton(onClick = { nav.navigate("stocksearch") }) { Icon(Icons.Outlined.Search, "搜尋股票") }
                     IconButton(onClick = { refreshTick++ }) { Icon(Icons.Filled.Refresh, "更新股價") }
-                    IconButton(onClick = { nav.navigate("stockfees") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolReceipt, "手續費與月退") }
                     IconButton(onClick = { nav.navigate("trade/0") }) { Icon(Icons.Filled.Add, "新增股票交易") }
                   } else {
                     IconButton(onClick = { nav.navigate("totalstats") }) { Icon(Icons.Outlined.BarChart, "總資產統計") }
@@ -221,7 +220,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text("新增") }, onClick = { menu = false; nav.navigate("account/0") })
                             DropdownMenuItem(text = { Text(if (showHidden) "隱藏已隱藏帳戶" else "顯示已隱藏帳戶") }, onClick = { menu = false; showHidden = !showHidden })
-                            DropdownMenuItem(text = { Text("修改順序") }, onClick = { menu = false; nav.navigate("accountorder") })
+                            DropdownMenuItem(text = { Text("帳戶管理") }, onClick = { menu = false; nav.navigate("accountsettings") })
                         }
                     }
                   }
