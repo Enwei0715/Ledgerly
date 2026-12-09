@@ -551,7 +551,7 @@ private fun AppScaffold(nav: NavHostController) {
             composable("stockfees") { StockFeeScreen(nav) }
             composable("review") { ReviewScreen(nav) }
             composable("advisor") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav, showBack = true) }
-            composable("assistant") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav) }
+            composable("assistant") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav, showBack = true) }
             composable("stock/{symbol}") { e -> StockDetailScreen(nav, e.arguments?.getString("symbol").orEmpty()) }
         }
     }
