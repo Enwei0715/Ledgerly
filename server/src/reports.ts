@@ -20,15 +20,15 @@ export class D1Reports implements ReportStore {
   constructor(private db: D1Database) {}
   async add(r: Omit<Report, "id" | "count" | "status" | "created">, now: number): Promise<void> {
     await this.db.prepare(
-      "INSERT INTO reports (pkg, title, text, direction, count, status, created) VALUES (?1, ?2, ?3, ?4, 1, 'pending', ?5) " +
+      "INSERT INTO format_reports (pkg, title, text, direction, count, status, created) VALUES (?1, ?2, ?3, ?4, 1, 'pending', ?5) " +
       "ON CONFLICT(pkg, title, text, direction) DO UPDATE SET count = count + 1").bind(r.pkg, r.title, r.text, r.direction, now).run();
   }
   async list(status: string): Promise<Report[]> {
-    const r = await this.db.prepare("SELECT * FROM reports WHERE status = ?1 ORDER BY count DESC, id LIMIT 200").bind(status).all<Report>();
+    const r = await this.db.prepare("SELECT * FROM format_reports WHERE status = ?1 ORDER BY count DESC, id LIMIT 200").bind(status).all<Report>();
     return r.results ?? [];
   }
   async setStatus(id: number, status: string): Promise<boolean> {
-    const r = await this.db.prepare("UPDATE reports SET status = ?1 WHERE id = ?2").bind(status, id).run();
+    const r = await this.db.prepare("UPDATE format_reports SET status = ?1 WHERE id = ?2").bind(status, id).run();
     return (r.meta?.changes ?? 0) > 0;
   }
 }
