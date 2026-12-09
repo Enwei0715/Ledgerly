@@ -3917,3 +3917,5 @@ AI 暫時無法使用，請稍後再試。	AI is unavailable right now. Please t
 輸入金額	Enter amount
 不是消費	Not a payment
 通知內容被系統隱藏・若是消費請輸入金額	Content hidden by Android · If this was a payment, enter the amount
+被隱藏的通知	Hidden notifications
+Android 15 起部分付款通知內容會被系統隱藏：帳理會放入待確認，可直接在通知上輸入金額。	From Android 15, some payment notifications are hidden by the system. Ledgerly adds them to Pending, and you can enter the amount right on the notification.
