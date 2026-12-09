@@ -148,12 +148,12 @@ object WelcomeCoin {
                 }
                 Spacer(Modifier.height(40.dp))
                 Column(Modifier.alpha(title.value), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("歡迎使用", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFF8A8A8E))
-                    Spacer(Modifier.height(6.dp))
-                    Text(if (settings.language == 2) "Ledgerly" else "帳理 Ledgerly", fontSize = 30.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, color = Color(0xFFF2F2F2))
+                    Text("歡迎使用", fontSize = 20.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC))
+                    Spacer(Modifier.height(10.dp))
+                    Text(if (settings.language == 2) "Ledgerly" else "帳理 Ledgerly", fontSize = 40.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, color = Color(0xFFF2F2F2))
                 }
                 Spacer(Modifier.weight(1f))
-                Text("帳務資料只存在你的手機", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC),
+                Text("帳務資料只存在你的手機", fontSize = 16.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC),
                     modifier = Modifier.alpha(glow.value))
                 Spacer(Modifier.height(20.dp))
                 Button(
