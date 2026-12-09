@@ -151,8 +151,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MoneyTheme(dark = dark, uiScale = settings.uiScale, preset = settings.themePreset, font = settings.fontChoice,
-                textScale = settings.textScale, corner = settings.cornerStyle, tabular = settings.tabularNums, cards = settings.cardStyle, icons = settings.rowStyle == 0) {
+            MoneyTheme(dark = dark, uiScale = settings.uiScale, textScale = settings.textScale, icons = settings.rowStyle == 0) {
                 if (locked.value && settings.passcodeOn) {
                     LockScreen(settings.passcodeHash, biometric = settings.biometric) { locked.value = false }
                 } else {

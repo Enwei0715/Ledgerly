@@ -33,45 +33,43 @@ val SundayColor = Color(0xFFF0605A)
 val StockUp = Color(0xFFE53935)
 val StockDown = Color(0xFF2E9E57)
 
-private val Light = lightColorScheme(
-    primary = Color(0xFFF0605A),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE3E1),
-    onPrimaryContainer = Color(0xFF5A1310),
-    secondary = Color(0xFF3C82E6),
-    secondaryContainer = Color(0xFFE3EEFD),
-    tertiary = Color(0xFF6D6D6D),
-    tertiaryContainer = Color(0xFFFFF2D6),
-    background = Color(0xFFF7F7F7),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF1F1F1),
-    surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFF4F4F4),
-    surfaceContainerHighest = Color(0xFFFFFFFF),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFF6B6B6B),
-    outlineVariant = Color(0xFFE6E6E6),
-)
+private fun c(v: Long) = Color(v.toInt())
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFFFF7A73),
-    onPrimary = Color(0xFF3B0907),
-    primaryContainer = Color(0xFF5A1D1A),
-    secondary = Color(0xFF7FB0F5),
-    secondaryContainer = Color(0xFF1E3350),
-    tertiaryContainer = Color(0xFF4A3B1A),
-    background = Color(0xFF121212),
-    surface = Color(0xFF1C1C1C),
-    surfaceVariant = Color(0xFF262626),
-    surfaceContainer = Color(0xFF1C1C1C),
-    surfaceContainerLow = Color(0xFF1C1C1C),
-    surfaceContainerHigh = Color(0xFF242424),
-    surfaceContainerHighest = Color(0xFF1C1C1C),
-    surfaceContainerLowest = Color(0xFF1C1C1C),
-    onSurfaceVariant = Color(0xFF9E9E9E),
-    outlineVariant = Color(0xFF333333),
-)
+/** Vault 深色（預設）：炭黑底、單一金色。色值見 core Vault。 */
+private val Dark = com.enwei.moneymanager.core.Vault.dark.let { p ->
+    darkColorScheme(
+        primary = c(p.primary), onPrimary = c(p.onPrimary),
+        primaryContainer = Color(0xFF3A2F17), onPrimaryContainer = Color(0xFFF5D28A),
+        secondary = c(p.primary), onSecondary = c(p.onPrimary),
+        secondaryContainer = c(p.surfaceVariant), onSecondaryContainer = c(p.onSurface),
+        tertiary = c(p.onSurfaceVariant), tertiaryContainer = Color(0xFF4A3B1A),
+        background = c(p.background), onBackground = c(p.onSurface),
+        surface = c(p.surface), onSurface = c(p.onSurface),
+        surfaceVariant = c(p.surfaceVariant), onSurfaceVariant = c(p.onSurfaceVariant),
+        surfaceContainerLowest = c(p.background), surfaceContainerLow = c(p.surface), surfaceContainer = c(p.surface),
+        surfaceContainerHigh = Color(0xFF232327), surfaceContainerHighest = c(p.surfaceVariant),
+        outline = c(p.onSurfaceVariant), outlineVariant = c(p.surfaceVariant),
+        error = c(p.error),
+    )
+}
+
+/** Vault 淺色：暖米白底、深金色。 */
+private val Light = com.enwei.moneymanager.core.Vault.light.let { p ->
+    lightColorScheme(
+        primary = c(p.primary), onPrimary = c(p.onPrimary),
+        primaryContainer = Color(0xFFF3E6C8), onPrimaryContainer = Color(0xFF3A2800),
+        secondary = c(p.primary), onSecondary = c(p.onPrimary),
+        secondaryContainer = c(p.surfaceVariant), onSecondaryContainer = c(p.onSurface),
+        tertiary = c(p.onSurfaceVariant), tertiaryContainer = Color(0xFFFFF2D6),
+        background = c(p.background), onBackground = c(p.onSurface),
+        surface = c(p.surface), onSurface = c(p.onSurface),
+        surfaceVariant = c(p.surfaceVariant), onSurfaceVariant = c(p.onSurfaceVariant),
+        surfaceContainerLowest = c(p.surface), surfaceContainerLow = c(p.surface), surfaceContainer = c(p.surface),
+        surfaceContainerHigh = Color(0xFFEFECE5), surfaceContainerHighest = c(p.surface),
+        outline = c(p.onSurfaceVariant), outlineVariant = c(p.surfaceVariant),
+        error = c(p.error),
+    )
+}
 
 /**
  * 主題色組：每組有淺色與深色兩套。
@@ -164,7 +162,7 @@ object AppearancePrefs {
     /** 列表圖示：交易列、帳戶列左邊的圓形圖示（外觀 → 圖示） */
     var icons by mutableStateOf(true)
     /** 卡片圓角（依圓角設定） */
-    val cardRadius get() = when (corner) { 1 -> 6.dp; 2 -> 0.dp; else -> 12.dp }
+    val cardRadius get() = when (corner) { 1 -> 6.dp; 2 -> 0.dp; else -> 16.dp }
 }
 
 /** themeMode：0 跟隨系統、1 淺色、2 深色 */
@@ -185,38 +183,20 @@ const val BASE_UI_SCALE = 0.93f
 @Composable
 fun MoneyTheme(
     dark: Boolean = isSystemInDarkTheme(), uiScale: Float = 1f,
-    /** 主題色組（Themes.all 的 key） */
-    preset: String = "coral",
-    /** 字體：0 系統、1 黑體、2 明體 */
-    font: Int = 0,
     /** 字體大小（和介面大小分開，只放大文字） */
     textScale: Float = 1f,
-    /** 圓角：0 圓潤、1 細緻、2 直角 */
-    corner: Int = 0,
-    /** 數字等寬（金額上下對齊） */
-    tabular: Boolean = true,
-    /** 區塊樣式：false 線條、true 卡片 */
-    cards: Boolean = false,
     /** 列表圖示 */
     icons: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    AppearancePrefs.cards = cards
+    AppearancePrefs.cards = false
     AppearancePrefs.icons = icons
+    AppearancePrefs.corner = 0
+    AppTypeface.current = null
     val base = LocalDensity.current
-    val p = Themes.of(preset)
-    AppearancePrefs.corner = corner
-    val typo = androidx.compose.runtime.remember(font, tabular) { typographyOf(Themes.family(font), tabular) }
-    // K 線等用 Android 畫布寫字的圖表也要用設定的字型：把字型家族解析成 Typeface（下載中的字型載入後會自動更新）
-    val fam = Themes.family(font)
-    val resolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
-    val tfState = androidx.compose.runtime.remember(fam) { fam?.let { runCatching { resolver.resolve(it) }.getOrNull() } }
-    val tf = tfState?.value as? android.graphics.Typeface
-    androidx.compose.runtime.SideEffect { AppTypeface.current = tf }
-    // 系統字級照實套用（最大 200%，Android 14 起的上限），弱視或長輩放大字體時內文一定跟著變大；
-    // 高度固定的工具列另用 [ChromeScale] 限制，不會被撐變形
+    // 系統字級照實套用（最大 200%），高度固定的工具列另用 [ChromeScale] 限制
     CompositionLocalProvider(LocalDensity provides Density(base.density * uiScale * BASE_UI_SCALE, base.fontScale.coerceIn(0.85f, 2f) * textScale)) {
-        MaterialTheme(colorScheme = if (dark) p.dark else p.light, typography = typo, shapes = Themes.shapes(corner)) {
+        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = VaultTypography, shapes = VaultShapes) {
             // 全 App 不使用點擊波紋（使用者偏好簡潔、不要點擊特效）
             @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
             CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null, content = content)
@@ -224,9 +204,18 @@ fun MoneyTheme(
     }
 }
 
+/** Vault 圓角：卡片 16、大面板 28。 */
+private val VaultShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+)
+
 /** 套上字體與等寬數字後的字級表。 */
-private fun typographyOf(family: androidx.compose.ui.text.font.FontFamily?, tabular: Boolean): androidx.compose.material3.Typography {
-    fun androidx.compose.ui.text.TextStyle.f() = copy(fontFamily = family ?: fontFamily, fontFeatureSettings = if (tabular) "tnum" else null)
+private val VaultTypography by lazy { typographyOf() }
+
+private fun typographyOf(): androidx.compose.material3.Typography {
+    fun androidx.compose.ui.text.TextStyle.f() = copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontFeatureSettings = "tnum")
     val t = AppTypography
     return t.copy(
         displayLarge = t.displayLarge.f(), displayMedium = t.displayMedium.f(), displaySmall = t.displaySmall.f(),
@@ -247,15 +236,16 @@ private val AppTypography = androidx.compose.material3.Typography().let { t ->
         copy(fontSize = androidx.compose.ui.unit.TextUnit(size.toFloat(), androidx.compose.ui.unit.TextUnitType.Sp),
             lineHeight = androidx.compose.ui.unit.TextUnit(line.toFloat(), androidx.compose.ui.unit.TextUnitType.Sp))
     t.copy(
-        headlineSmall = t.headlineSmall.sized(20, 26),
-        titleLarge = t.titleLarge.sized(18, 24),
-        titleMedium = t.titleMedium.sized(15, 21),
-        titleSmall = t.titleSmall.sized(14, 20),
-        bodyLarge = t.bodyLarge.sized(14, 20),
+        displaySmall = t.displaySmall.sized(34, 40),
+        headlineSmall = t.headlineSmall.sized(22, 28),
+        titleLarge = t.titleLarge.sized(20, 26),
+        titleMedium = t.titleMedium.sized(16, 22),
+        titleSmall = t.titleSmall.sized(15, 21),
+        bodyLarge = t.bodyLarge.sized(15, 21),
         bodyMedium = t.bodyMedium.sized(13, 18),
-        bodySmall = t.bodySmall.sized(13, 17),
-        labelLarge = t.labelLarge.sized(13, 18),
-        labelMedium = t.labelMedium.sized(13, 17),
+        bodySmall = t.bodySmall.sized(12, 16),
+        labelLarge = t.labelLarge.sized(14, 20),
+        labelMedium = t.labelMedium.sized(12, 16),
         labelSmall = t.labelSmall.sized(11, 14),
     )
 }
@@ -263,17 +253,19 @@ private val AppTypography = androidx.compose.material3.Typography().let { t ->
 
 /**
  * 全 App 的字級（文字大小一律從這裡取，不再各頁自訂）：
- * 大數字 26／大標 18／區塊標題 15（粗）／內文 14／次要 13／說明 12／標籤 11／徽章 10。
+ * 主數字 34／大標 20／區塊標題 16（粗）／內文 15／次要 13／說明 12／標籤 12／徽章 11。
  */
 object AppText {
-    val display = androidx.compose.ui.unit.TextUnit(26f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val title = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val section = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val body = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val secondary = androidx.compose.ui.unit.TextUnit(13.5f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val caption = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val hero = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)
+    /** 舊名，等同 [hero] */
+    val display = hero
+    val title = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val section = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val body = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val secondary = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val caption = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
     val label = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val badge = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val badge = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
 }
 
 

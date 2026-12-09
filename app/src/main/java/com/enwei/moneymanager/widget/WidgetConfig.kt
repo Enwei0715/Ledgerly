@@ -90,7 +90,7 @@ class WidgetConfigActivity : ComponentActivity() {
         val start = WidgetConfig.load(this, id)
         setContent {
             val s = com.enwei.moneymanager.MoneyApp.repo.settings.value
-            com.enwei.moneymanager.ui.MoneyTheme(dark = com.enwei.moneymanager.ui.isDarkTheme(s.themeMode), preset = s.themePreset) {
+            com.enwei.moneymanager.ui.MoneyTheme(dark = com.enwei.moneymanager.ui.isDarkTheme(s.themeMode)) {
                 ConfigPage(start, onCancel = { finish() }) { cfg ->
                     WidgetConfig.save(this, id, cfg)
                     SummaryWidget.refresh(this)
