@@ -242,6 +242,11 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
     val carry = 0L
     val base = totalsOf(inPeriod, lk.fx)
     val totals = base
+    // 本期每天的支出（主數字旁的小長條圖）
+    val dailyExpense = remember(inPeriod, range) {
+        val byDay = inPeriod.filter { it.type == TxnType.EXPENSE }.groupBy { it.date.toLocalDate() }
+        range.first.datesUntil(range.second.plusDays(1)).toList().map { d -> byDay[d].orEmpty().sumOf { lk.fx.convert(it.amount, it.currency) } }
+    }
 
     // 多選只在「每日」使用；離開這頁或換分頁時清除
     DisposableEffect(tab) {
@@ -338,7 +343,7 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
             // 已開啟的功能少了必要設定（例如通知存取被關掉）：提醒一行，點一下補設定
             SetupBanner(nav)
             UnhideBanner(nav)
-            if (tab < 2) androidx.compose.foundation.layout.Box(Modifier.coachTarget("txns.summary")) { SummaryBar(totals, lk.base) }
+            if (tab < 2) androidx.compose.foundation.layout.Box(Modifier.coachTarget("txns.summary")) { SummaryBar(totals, lk.base, dailyExpense, range.first.datesUntil(range.second.plusDays(1)).toList().indexOf(LocalDate.now()).takeIf { it >= 0 }) }
             // 每日：這個月的總預算進度（有設定總預算、看的是這個月時）
             val budget = settings.budgets[0L]
             if (tab == 0 && budget != null && month == Periods.monthOf(LocalDate.now(), startDay)) {
@@ -451,8 +456,10 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
 
 /** Vault 本月總覽：本月支出為主數字，下方收入與結餘。 */
 @Composable
-fun SummaryBar(t: Totals, base: String) {
-    com.enwei.moneymanager.ui.components.HeroFigure("本月支出", Money.withSymbol(t.expense, base), listOf(
+fun SummaryBar(t: Totals, base: String, daily: List<Long> = emptyList(), today: Int? = null) {
+    com.enwei.moneymanager.ui.components.HeroFigure("本月支出", Money.withSymbol(t.expense, base), trailing = if (daily.isEmpty()) null else {
+        { com.enwei.moneymanager.ui.components.DailyBars(daily, today) }
+    }, parts = listOf(
         com.enwei.moneymanager.ui.components.HeroPart("收入", Money.full(t.income), IncomeColor),
         com.enwei.moneymanager.ui.components.HeroPart("結餘", Money.full(t.total), if (t.total < 0) ExpenseColor else null),
     ))

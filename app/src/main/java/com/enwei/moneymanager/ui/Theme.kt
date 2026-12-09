@@ -133,27 +133,10 @@ private val VaultShapes = androidx.compose.material3.Shapes(
 /** 套上字體與等寬數字後的字級表。 */
 private val VaultTypography by lazy { typographyOf() }
 
-/** Vault 字體：標題與大數字用明體（Noto Serif TC，從 Google Fonts 下載，下載前暫用系統字體），其餘用無襯線。 */
-object VaultFonts {
-    private val provider by lazy {
-        androidx.compose.ui.text.googlefonts.GoogleFont.Provider(
-            providerAuthority = "com.google.android.gms.fonts",
-            providerPackage = "com.google.android.gms",
-            certificates = com.enwei.moneymanager.R.array.com_google_android_gms_fonts_certs,
-        )
-    }
-    val serif: androidx.compose.ui.text.font.FontFamily by lazy {
-        val g = androidx.compose.ui.text.googlefonts.GoogleFont("Noto Serif TC")
-        androidx.compose.ui.text.font.FontFamily(listOf(
-            androidx.compose.ui.text.font.FontWeight.Normal, androidx.compose.ui.text.font.FontWeight.Medium, androidx.compose.ui.text.font.FontWeight.SemiBold,
-        ).map { w -> androidx.compose.ui.text.googlefonts.Font(googleFont = g, fontProvider = provider, weight = w) })
-    }
-    val sans = androidx.compose.ui.text.font.FontFamily.SansSerif
-}
-
 private fun typographyOf(): androidx.compose.material3.Typography {
-    fun androidx.compose.ui.text.TextStyle.serif() = copy(fontFamily = VaultFonts.serif, fontFeatureSettings = "tnum")
-    fun androidx.compose.ui.text.TextStyle.sans() = copy(fontFamily = VaultFonts.sans, fontFeatureSettings = "tnum")
+    // 全 App 單一無襯線字體（規格 3.2），金額用等寬數字
+    fun androidx.compose.ui.text.TextStyle.serif() = copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontFeatureSettings = "tnum")
+    fun androidx.compose.ui.text.TextStyle.sans() = serif()
     val t = AppTypography
     return t.copy(
         displayLarge = t.displayLarge.serif(), displayMedium = t.displayMedium.serif(), displaySmall = t.displaySmall.serif(),
@@ -173,16 +156,16 @@ private val AppTypography = androidx.compose.material3.Typography().let { t ->
         copy(fontSize = androidx.compose.ui.unit.TextUnit(size.toFloat(), androidx.compose.ui.unit.TextUnitType.Sp),
             lineHeight = androidx.compose.ui.unit.TextUnit(line.toFloat(), androidx.compose.ui.unit.TextUnitType.Sp))
     t.copy(
-        displaySmall = t.displaySmall.sized(34, 40),
-        headlineSmall = t.headlineSmall.sized(22, 28),
-        titleLarge = t.titleLarge.sized(20, 26),
-        titleMedium = t.titleMedium.sized(16, 22),
-        titleSmall = t.titleSmall.sized(15, 21),
-        bodyLarge = t.bodyLarge.sized(15, 21),
-        bodyMedium = t.bodyMedium.sized(13, 18),
-        bodySmall = t.bodySmall.sized(12, 16),
-        labelLarge = t.labelLarge.sized(14, 20),
-        labelMedium = t.labelMedium.sized(12, 16),
+        displaySmall = t.displaySmall.sized(44, 52),
+        headlineSmall = t.headlineSmall.sized(24, 30),
+        titleLarge = t.titleLarge.sized(22, 28),
+        titleMedium = t.titleMedium.sized(18, 24),
+        titleSmall = t.titleSmall.sized(16, 22),
+        bodyLarge = t.bodyLarge.sized(17, 24),
+        bodyMedium = t.bodyMedium.sized(14, 20),
+        bodySmall = t.bodySmall.sized(13, 18),
+        labelLarge = t.labelLarge.sized(15, 20),
+        labelMedium = t.labelMedium.sized(13, 18),
         labelSmall = t.labelSmall.sized(11, 14),
     )
 }
@@ -193,16 +176,16 @@ private val AppTypography = androidx.compose.material3.Typography().let { t ->
  * 主數字 34／大標 20／區塊標題 16（粗）／內文 15／次要 13／說明 12／標籤 12／徽章 11。
  */
 object AppText {
-    val hero = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val hero = androidx.compose.ui.unit.TextUnit(44f, androidx.compose.ui.unit.TextUnitType.Sp)
     /** 舊名，等同 [hero] */
     val display = hero
-    val title = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val section = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val body = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val secondary = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val caption = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val label = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
-    val badge = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val title = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val section = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val body = androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val secondary = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val caption = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val label = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+    val badge = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
 }
 
 

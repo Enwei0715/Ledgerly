@@ -147,7 +147,9 @@ fun AccountEditScreen(nav: NavController, id: Long, initType: String? = null) {
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        // 欄位可捲動，「儲存」固定在底部，不在按鈕下方留一大片空白
+        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(12.dp))
             FormLine("群組", onClick = { typeMenu = true }) {
                 Box {
@@ -371,7 +373,12 @@ fun AccountEditScreen(nav: NavController, id: Long, initType: String? = null) {
                 Icon(if (archived) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (archived) "已隱藏" else "顯示中",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalDivider(thickness = 10.dp, color = MaterialTheme.colorScheme.background)
+            if (original != null && name.isNotBlank()) Text(
+                "修改「目前餘額」會自動調整期初餘額，不會新增或改動任何交易。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
             Button(
                 onClick = {
                     val entered = (Money.parseMinor(initial) ?: 0).let { if (isCard || (type == AccountType.LOAN && !loanLent)) -kotlin.math.abs(it) else it }
@@ -421,11 +428,6 @@ fun AccountEditScreen(nav: NavController, id: Long, initType: String? = null) {
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) { Text("儲存", fontSize = AppText.body) }
-            if (original != null && name.isNotBlank()) Text(
-                "修改「目前餘額」會自動調整期初餘額，不會新增或改動任何交易。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp).background(MaterialTheme.colorScheme.surface),
-            )
         }
     }
     if (confirmDelete) AlertDialog(
