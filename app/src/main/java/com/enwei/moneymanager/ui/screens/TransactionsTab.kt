@@ -540,6 +540,7 @@ private fun DailyView(
     memos: List<Memo> = emptyList(),
     onMemo: (Memo) -> Unit = {},
 ) {
+    val anyTxn by androidx.compose.runtime.produceState(true) { com.enwei.moneymanager.MoneyApp.repo.db.txns().observeAny().collect { value = it } }
     val days = remember(list) { list.groupBy { it.date.toLocalDate() }.toSortedMap(Comparator.reverseOrder()) }
     // 股票交易顯示在當天（不計入收支）
     val tradeDays = remember(trades) { trades.groupBy { LocalDate.ofEpochDay(it.date) } }
@@ -589,7 +590,7 @@ private fun DailyView(
             Spacer(Modifier.height(8.dp))
         }
         if (allDays.isEmpty() && carry == 0L) item {
-            NoData("這個月還沒有交易", action = "記一筆" to { nav.navigate("txn/0") })
+            NoData("這個月還沒有交易", action = (if (anyTxn) "記一筆" else "記第一筆") to { nav.navigate("txn/0") })
         }
         allDays.forEach { day -> item(key = "d$day") { DayBlock(day, days[day].orEmpty(), lk, nav, trades = tradeDays[day].orEmpty(), memos = memoDays[day].orEmpty(), onMemo = onMemo) } }
         if (carry != 0L) item {

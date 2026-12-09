@@ -111,7 +111,8 @@ object Coach {
     fun resetPages() = seen.edit().clear().apply()
 
     /** 開始整體導覽：只介紹基本功能與 [picks]（問卷勾選的功能；null 時依目前設定） */
-    fun start(s: com.enwei.moneymanager.data.AppSettings? = null, picks: Set<String>? = null) {
+    /** [short]：新安裝完成新手設定後只介紹各分頁與新增交易（完整導覽可於設定重看） */
+    fun start(s: com.enwei.moneymanager.data.AppSettings? = null, picks: Set<String>? = null, short: Boolean = false) {
         pageMode = false
         resetPages()
         val w = picks ?: buildSet {
@@ -134,6 +135,7 @@ object Coach {
         active = all("stocks" in on, "ai" in on, "split" in on).filter { it.need == null || it.need in on }
             .filter { x -> val t = x.step.target; t == null || !t.startsWith("tool.") || toolsShown == null || t.removePrefix("tool.") in toolsShown }
             .map { it.step }
+            .filter { !short || it.target in setOf("fab.add", "tab.stats", "tab.accounts", "tab.more") || (it.target == null && it.title == "通知自動記帳") }
         step = 0
     }
     fun stop() { step = -1 }
