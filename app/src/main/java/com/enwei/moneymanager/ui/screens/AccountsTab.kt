@@ -209,6 +209,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                 },
                 actions = {
                   if (section == 1) {
+                    IconButton(onClick = { nav.navigate("assistant") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolAi, "股票助理") }
                     IconButton(onClick = { nav.navigate("stocksearch") }) { Icon(Icons.Outlined.Search, "搜尋股票") }
                     IconButton(onClick = { refreshTick++ }) { Icon(Icons.Filled.Refresh, "更新股價") }
                     IconButton(onClick = { nav.navigate("stockfees") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolReceipt, "手續費與月退") }

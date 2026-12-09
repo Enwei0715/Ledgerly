@@ -303,15 +303,6 @@ fun TransactionsTab(nav: NavController, initialTab: Int = 0) {
                 },
             ) }
         },
-        floatingActionButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 日曆不放＋按鈕（會擋住日期格）：改成長按日期記帳
-                if (tab == 0) com.enwei.moneymanager.ui.components.ScrollAwareFab { FloatingActionButton(
-                    onClick = { nav.navigate("txn/0") }, shape = CircleShape, modifier = Modifier.size(64.dp).coachTarget("fab.add"),
-                    containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White,
-                ) { Icon(Icons.Filled.Add, "記一筆", modifier = Modifier.size(32.dp)) } }
-            }
-        },
     ) { pad ->
         var dragX by remember { mutableStateOf(0f) }
         val swipeModifier = if (settings.swipe == 1 && tab < 2) Modifier.pointerInput(yearly, tab, calSpan) {
