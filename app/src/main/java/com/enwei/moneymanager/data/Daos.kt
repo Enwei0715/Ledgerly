@@ -73,6 +73,10 @@ interface CategoryDao {
 
 @Dao
 interface TxnDao {
+    /** 有沒有任何一筆交易（空白狀態決定顯示「記第一筆」或「記一筆」） */
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions)")
+    fun observeAny(): Flow<Boolean>
+
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TxnEntity>>
 

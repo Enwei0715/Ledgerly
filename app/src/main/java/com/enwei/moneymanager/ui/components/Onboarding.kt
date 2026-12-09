@@ -105,95 +105,30 @@ object Onboarding {
             "點選各項即可前往設定，完成後會自動標示。日後可於「設定 → 功能設定檢查」查看。", kind = 3))
     }
 
-    /** 第一次開啟（還沒看過導覽）時顯示；[onOpen] 開啟某個畫面。整頁蓋在 App 上（不用對話框，底部按鈕不會被導覽列擋住）。 */
+    /**
+     * 新安裝第一次開啟：歡迎畫面 → 新手設定（最多三步）→ 首頁與聚光燈導覽。
+     * 從設定重看導覽（[show]）時略過歡迎畫面。整頁蓋在 App 上。
+     */
     @Composable
     fun Host(onOpen: (String) -> Unit) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
         val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
-        androidx.compose.runtime.LaunchedEffect(settings.onboarded) { if (!settings.onboarded) show.value = true }
         // 尚未完成導覽時第一個畫面就蓋上（不等 LaunchedEffect，避免先閃過首頁）
         if (!show.value && settings.onboarded) return
-        // 新安裝第一次開啟：先播放歡迎畫面，按「開始使用」才進入導覽
-        var welcomed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(settings.onboarded) }
-        if (!welcomed) { WelcomeCoin.Screen { welcomed = true }; return }
-        // 問卷預設：依目前的設定
-        val w = picked.value ?: buildSet {
-            if (settings.featureNotif) add("notif"); if (settings.locationHints) add("map")
-            if (settings.featureStocks) add("stocks"); if (settings.aiEnabled) add("ai"); if (settings.featureSplit) add("split")
-        }.also { picked.value = it }
-        val pages = pagesFor(w)
-        fun finish(tour: Boolean = false) {
+        val newInstall = !settings.onboarded
+        var welcomed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!newInstall) }
+        fun finish(picked: Set<String>?) {
             show.value = false
             MoneyApp.repo.settings.update { it.copy(onboarded = true) }
             // 新手導覽已介紹全部功能：更新內容不再另外跳出
             WhatsNew.markAll()
-            if (tour) Coach.start(MoneyApp.repo.settings.value, w)
-            picked.value = null
+            // 歡迎畫面選的語言：導覽結束才套用到系統（桌面 App 名稱跟著切換）
+            com.enwei.moneymanager.ui.applyAppLocale(ctx, MoneyApp.repo.settings.value.language)
+            if (picked != null) Coach.start(MoneyApp.repo.settings.value, picked)
         }
-        val pager = rememberPagerState { pages.size }
-        val scope = rememberCoroutineScope()
-        androidx.activity.compose.BackHandler {
-            if (pager.currentPage > 0) scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } else finish()
-        }
-        Surface(Modifier.fillMaxSize().clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
-            color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.weight(1f))
-                        // 略過：還沒到「完成功能設定」時先跳到那一頁（設定很重要，不直接離開）；已在設定頁才結束
-                        val setupPage = pages.indexOfFirst { it.kind == 3 }
-                        if (pager.currentPage < pages.size - 1) TextButton(onClick = {
-                            if (setupPage > pager.currentPage) scope.launch { pager.animateScrollToPage(setupPage) } else finish()
-                        }) { Text("略過") }
-                    }
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { (pager.currentPage + 1f) / pages.size }, modifier = Modifier.fillMaxWidth().height(3.dp),
-                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { i ->
-                        val p = pages.getOrNull(i) ?: return@HorizontalPager
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 28.dp)) {
-                            Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(p.icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Spacer(Modifier.height(20.dp))
-                            Text(p.title, fontSize = AppText.display, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(8.dp))
-                            Text(p.body, fontSize = AppText.body, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp))
-                            when (p.kind) {
-                                1 -> { Spacer(Modifier.height(16.dp)); Survey(w) }
-                                2 -> { Spacer(Modifier.height(20.dp)); AppearanceQuick() }
-                                3 -> { Spacer(Modifier.height(12.dp)); com.enwei.moneymanager.ui.screens.SetupList(w.intersect(setOf("notif", "map", "ai"))) { r -> finish(); onOpen(r) } }
-                            }
-                            if (p.steps.isNotEmpty()) {
-                                Spacer(Modifier.height(20.dp))
-                                com.enwei.moneymanager.ui.components.LineDivider()
-                                p.steps.forEachIndexed { n, st ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
-                                        Text("${n + 1}", fontSize = AppText.body, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.widthIn(min = 28.dp))
-                                        Text(st, fontSize = AppText.body)
-                                    }
-                                    com.enwei.moneymanager.ui.components.LineDivider()
-                                }
-                            }
-                            if (p.action != null && p.route != null) {
-                                Spacer(Modifier.height(20.dp))
-                                OutlinedButton(onClick = { finish(); onOpen(p.route) }) { Text(p.action) }
-                            }
-                            Spacer(Modifier.height(24.dp))
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (pager.currentPage > 0) OutlinedButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                            modifier = Modifier.height(48.dp)) { Text("上一步") }
-                        val last = pager.currentPage >= pages.size - 1
-                        Button(onClick = {
-                            if (!last) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } else finish(tour = true)
-                        }, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text(if (!last) "下一步（${pager.currentPage + 1}/${pages.size}）" else "開始導覽", fontSize = AppText.section)
-                        }
-                    }
-                }
+        Box(Modifier.fillMaxSize().clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }) {
+            if (!welcomed) WelcomeCoin.Screen(onStart = { welcomed = true }, onRestore = { finish(null); onOpen("backup") })
+            else BeginnerSetup.Screen(newInstall) { picked -> finish(picked) }
         }
     }
 

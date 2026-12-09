@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.enwei.moneymanager.core.CoinSim
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -71,8 +72,14 @@ object WelcomeCoin {
     private val symbol = android.graphics.Color.parseColor("#FFF7E6")
 
     @Composable
-    fun Screen(onStart: () -> Unit) {
+    fun Screen(onStart: () -> Unit, onRestore: () -> Unit) {
         val ctx = LocalContext.current
+        val settings by com.enwei.moneymanager.MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
+        // 新安裝：介面語言跟著手機（中文 → 繁中，其他 → English）；系統語系等導覽結束才套用，避免畫面重建打斷動畫
+        remember {
+            val lang = com.enwei.moneymanager.core.FirstRun.languageFor(java.util.Locale.getDefault().language)
+            if (!settings.onboarded && settings.language != lang) setLanguage(ctx, lang)
+        }
         val view = LocalView.current
         val noMotion = remember {
             Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -126,14 +133,26 @@ object WelcomeCoin {
                 @Suppress("UNUSED_EXPRESSION") frame
                 drawCoin(sim, look, glow.value)
             }
+            androidx.compose.runtime.key(settings.language) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(96.dp))
+                Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.CenterEnd) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { setLanguage(ctx, if (settings.language == 2) 1 else 2) },
+                        modifier = Modifier.alpha(title.value),
+                    ) {
+                        Text(if (settings.language == 2) "中文" else "EN", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC))
+                    }
+                }
+                Spacer(Modifier.height(40.dp))
                 Column(Modifier.alpha(title.value), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("歡迎使用", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFF8A8A8E))
                     Spacer(Modifier.height(6.dp))
-                    Text("帳理 Ledgerly", fontSize = 30.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, color = Color(0xFFF2F2F2))
+                    Text(if (settings.language == 2) "Ledgerly" else "帳理 Ledgerly", fontSize = 30.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, color = Color(0xFFF2F2F2))
                 }
                 Spacer(Modifier.weight(1f))
+                Text("帳務資料只存在你的手機", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC),
+                    modifier = Modifier.alpha(glow.value))
+                Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { if (button.value > .5f) onStart() },
                     enabled = button.value > 0f,
@@ -144,9 +163,21 @@ object WelcomeCoin {
                         disabledContainerColor = Color(0xFFF2F2F2), disabledContentColor = Color(0xFF111111),
                     ),
                 ) { Text("開始使用", fontSize = 16.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, color = Color(0xFF111111)) }
-                Spacer(Modifier.height(36.dp))
+                Box(Modifier.fillMaxWidth().height(52.dp).alpha(button.value), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.TextButton(onClick = { if (button.value > .5f) onRestore() }, enabled = button.value > 0f) {
+                        Text("從備份還原", fontSize = 14.sp, fontFamily = FontFamily.SansSerif, color = Color(0xFFB8B8BC))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             }
         }
+    }
+
+    /** 只改設定與翻譯表（立即重繪文字）；系統的 App 語系在導覽結束時才套用。 */
+    private fun setLanguage(ctx: android.content.Context, lang: Int) {
+        com.enwei.moneymanager.MoneyApp.repo.settings.update { it.copy(language = lang) }
+        com.enwei.moneymanager.ui.I18n.init(ctx.applicationContext, lang)
     }
 
     // ── 繪製：透視相機 (0, 6.2, 13.5) 看向 (0, .6, 0)，垂直視角 30° ──
