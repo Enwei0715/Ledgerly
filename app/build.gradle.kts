@@ -90,6 +90,8 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // BouncyCastle 只用來產生配對憑證：不需要它附帶的訊息檔與後量子演算法資料
+        resources.excludes += "/org/bouncycastle/**"
     }
 }
 
@@ -128,6 +130,10 @@ dependencies {
     // Shizuku：不用電腦取得 adb 權限（一鍵開啟讀取敏感通知）
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // 試驗：用手機自己的無線偵錯解除通知隱藏（spike/adb-unlock）
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)

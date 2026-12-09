@@ -43,6 +43,8 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("unhide1", "解除通知隱藏", "Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定即可恢復自動記帳，無須電腦或其他 App。",
+            "unhide", "前往設定", need = { it.featureNotif && android.os.Build.VERSION.SDK_INT >= 35 }),
         Item("hidden-notice-1", "被隱藏的通知", "Android 15 起部分付款通知內容會被系統隱藏：帳理會放入待確認，可直接在通知上輸入金額。",
             "pending", "前往待確認", need = { it.featureNotif }),
         Item("ask-server-1", "問 AI", "沒有金鑰也能問 AI：送出前確認內容，只送出股票代號與問題。",

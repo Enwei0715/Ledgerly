@@ -261,6 +261,10 @@ const val SCREEN_LOG_PKG: String = com.enwei.moneymanager.core.DupRule.SCREEN
 
 @Dao
 interface NotificationLogDao {
+    /** 曾收到被系統隱藏內容的通知 */
+    @Query("SELECT EXISTS(SELECT 1 FROM notification_log WHERE result = 'HIDDEN')")
+    fun observeAnyHidden(): Flow<Boolean>
+
     @Query("SELECT * FROM notification_log WHERE packageName != '$SCREEN_LOG_PKG' ORDER BY postedAt DESC LIMIT 200")
     fun observeRecent(): Flow<List<NotificationLogEntity>>
 

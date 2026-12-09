@@ -524,6 +524,7 @@ private fun AppScaffold(nav: NavHostController) {
                 HoldingScreen(nav, e.arguments!!.getString("market")!!, e.arguments!!.getString("symbol")!!)
             }
             composable("pending") { PendingScreen(nav) }
+            composable("unhide") { com.enwei.moneymanager.ui.screens.UnhideScreen(nav) }
             composable("notif") { NotificationSettingsScreen(nav) }
             composable("notices") { com.enwei.moneymanager.ui.screens.NoticeSettingsScreen(nav) }
             composable("ai") { AiSettingsScreen(nav) }

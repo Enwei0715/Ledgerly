@@ -122,7 +122,7 @@ object Setup {
 
 /** 從其他 App（系統設定、Shizuku）回來時，[content] 會重新讀狀態 */
 @Composable
-private fun rememberResumeTick(): Int {
+internal fun rememberResumeTick(): Int {
     var tick by remember { mutableIntStateOf(0) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {

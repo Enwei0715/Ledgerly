@@ -39,7 +39,10 @@ enum class NoticeKind(
     BACKUP("backup", "備份", "自動備份失敗時通知", GROUP_SYSTEM,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_ERROR),
     UPDATE("updates", "App 更新", "有新版本時通知", GROUP_SYSTEM,
-        NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_RECOMMENDATION);
+        NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_RECOMMENDATION),
+    // 解除通知隱藏時輸入配對碼：要在系統設定畫面上方跳出，使用者不必離開配對視窗
+    SETUP("setup_steps", "設定步驟", "解除通知隱藏時輸入配對碼", GROUP_SYSTEM,
+        NotificationManager.IMPORTANCE_HIGH, NotificationCompat.CATEGORY_STATUS);
 
     /** 上層功能有沒有開（關閉時這種通知不發、設定頁也不顯示） */
     fun available(s: AppSettings): Boolean = when (this) {
@@ -51,6 +54,8 @@ enum class NoticeKind(
         SHARED -> s.featureSplit
         BUDGET, BILLS, BACKUP -> true
         UPDATE -> com.enwei.moneymanager.BuildConfig.SELF_UPDATE
+        // 只在使用者自己開始設定時發出，不列在通知設定裡
+        SETUP -> false
     }
 
     /** App 內的開關（股價提醒沿用原本的「股價提醒」開關，關掉時連檢查都不做） */
