@@ -560,6 +560,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         repo.saveFeeFor(t, mainId, feeMinor, feeCat)
     }
 
+    val fxView = androidx.compose.ui.platform.LocalView.current
     fun save(again: Boolean) {
         val t0 = build() ?: return
         // 巨集的一步：不記帳，寫回巨集
@@ -598,7 +599,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 com.enwei.moneymanager.data.Friends.afterSave(mid, t0.amount)
                 saveFee(t0.copy(accountId = accountId ?: pid), mid)
                 TxnScroll.focusDay = date
-                com.enwei.moneymanager.ui.components.CoinDrop.play()
+                com.enwei.moneymanager.ui.components.CoinDrop.play(fxView)
                 if (again) {
                     expr = ""; merchant = ""; note = ""; splitRaw = ""; paidBy = false; feeExpr = ""; showFee = false
                     snack.showSnackbar(com.enwei.moneymanager.ui.tr("已儲存，繼續記下一筆"))
@@ -614,7 +615,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 val rid = repo.saveTxn(t.copy(type = TxnType.TRANSFER, accountId = pid, toAccountId = t.accountId, categoryId = null,
                     merchant = if (merchantAuto) null else t.merchant?.takeIf { it.isNotBlank() }))
                 com.enwei.moneymanager.data.Friends.afterSave(rid)
-                com.enwei.moneymanager.ui.components.CoinDrop.play()
+                com.enwei.moneymanager.ui.components.CoinDrop.play(fxView)
                 if (again) {
                     expr = ""; merchant = ""; note = ""; repayPerson = null; repayName = ""
                     snack.showSnackbar(com.enwei.moneymanager.ui.tr("已儲存，繼續記下一筆"))
@@ -629,7 +630,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 com.enwei.moneymanager.data.Friends.afterSave(mid, t.amount, shares)
                 saveFee(t, mid)
                 TxnScroll.focusDay = date
-                com.enwei.moneymanager.ui.components.CoinDrop.play()
+                com.enwei.moneymanager.ui.components.CoinDrop.play(fxView)
                 if (again) {
                     // 繼續記下一筆（例如市場買好幾樣）：店家、分類、帳戶與分帳對象都保留，金額照樣自動平分
                     expr = ""; note = ""
@@ -663,7 +664,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
             com.enwei.moneymanager.data.Friends.afterSave(newId)
             // 手續費另記一筆支出
             saveFee(t, newId)
-            com.enwei.moneymanager.ui.components.CoinDrop.play()
+            com.enwei.moneymanager.ui.components.CoinDrop.play(fxView)
             if (again) {
                 // 店家與分類保留（同一家店連續記好幾樣），金額、說明清空
                 expr = ""; note = ""; toExpr = ""; feeExpr = ""; showFee = false
