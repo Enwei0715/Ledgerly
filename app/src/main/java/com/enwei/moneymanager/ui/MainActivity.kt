@@ -117,8 +117,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // 只在第一次建立時處理（切換語言、主題重建畫面時不要再開一次），讀完就清掉
         if (savedInstanceState == null) pendingRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
         intent?.removeExtra(EXTRA_ROUTE)
-        // 新安裝先播放歡迎畫面與導覽，不在一開啟就跳出通知權限；導覽完成後下次開啟才詢問
-        if (Build.VERSION.SDK_INT >= 33 && MoneyApp.repo.settings.value.onboarded) {
+        // 新安裝先播放歡迎畫面與導覽，不在一開啟就跳出通知權限；導覽完成後下次開啟才詢問（語系切換造成的畫面重建也不詢問，以免蓋住導覽）
+        if (Build.VERSION.SDK_INT >= 33 && MoneyApp.repo.settings.value.onboarded && savedInstanceState == null) {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {

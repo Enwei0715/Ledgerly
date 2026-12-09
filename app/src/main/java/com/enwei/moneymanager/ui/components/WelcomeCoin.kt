@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.enwei.moneymanager.core.CoinSim
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -76,9 +77,11 @@ object WelcomeCoin {
         val ctx = LocalContext.current
         val settings by com.enwei.moneymanager.MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
         // 新安裝：介面語言跟著手機（中文 → 繁中，其他 → English）；系統語系等導覽結束才套用，避免畫面重建打斷動畫
-        remember {
+        // 只有完全沒有資料的新安裝才依手機語言設定（之前裝過、導覽沒走完的人保留原本的語言）
+        LaunchedEffect(Unit) {
             val lang = com.enwei.moneymanager.core.FirstRun.languageFor(java.util.Locale.getDefault().language)
-            if (!settings.onboarded && settings.language != lang) setLanguage(ctx, lang)
+            val fresh = !com.enwei.moneymanager.MoneyApp.repo.db.txns().observeAny().first()
+            if (fresh && !settings.onboarded && settings.language != lang) setLanguage(ctx, lang)
         }
         val view = LocalView.current
         val noMotion = remember {
@@ -127,7 +130,7 @@ object WelcomeCoin {
 
         Box(
             Modifier.fillMaxSize().background(bg)
-                .clickable(MutableInteractionSource(), null) { if (!sim.atRest) skip = true },
+                .clickable(remember { MutableInteractionSource() }, null) { if (!sim.atRest) skip = true },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 @Suppress("UNUSED_EXPRESSION") frame

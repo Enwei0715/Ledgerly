@@ -267,7 +267,7 @@ fun SetupBanner(nav: NavController) {
         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         // 備份資料夾設定過但權限失效：說明是權限失效，不是沒設定
         val msg = if (item.id == "backup.folder" && s.autoBackupUri.isNotBlank()) "自動備份：資料夾權限已失效，請重新選擇"
-            else "${Setup.featureName[item.feature]}：尚未設定${item.title}"
+            else "${Setup.featureName[item.feature]}：${item.title}（尚未設定）"
         Text(msg, fontSize = AppText.secondary, maxLines = 1, modifier = Modifier.weight(1f))
         TextButton(onClick = { Setup.act(ctx, item.id) { nav.navigate(it) } }) { Text(item.action) }
         Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant,
