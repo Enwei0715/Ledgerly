@@ -33,6 +33,9 @@
         android:networkSecurityConfig="@xml/network_security">
 
         <receiver
+            android:name=".net.AdbUnlock$CodeReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".notify.QuickActions$TxnActionReceiver"
             android:exported="false" />
 

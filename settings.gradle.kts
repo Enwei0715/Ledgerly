@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // libadb-android 只發布在 JitPack
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

@@ -379,7 +379,7 @@ fun NotificationSettingsScreen(nav: NavController) {
                     }
                     Row {
                         // 不用電腦：用 Shizuku 一鍵開啟
-                        TextButton(onClick = { nav.navigate("setup") }) { Text("一鍵開啟（無須電腦）") }
+                        TextButton(onClick = { nav.navigate("unhide") }) { Text("解除通知隱藏") }
                         TextButton(onClick = {
                             clip.setText(androidx.compose.ui.text.AnnotatedString(repo.SENSITIVE_ADB))
                             testMsg = "已複製指令"

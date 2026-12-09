@@ -3919,3 +3919,38 @@ AI 暫時無法使用，請稍後再試。	AI is unavailable right now. Please t
 通知內容被系統隱藏・若是消費請輸入金額	Content hidden by Android · If this was a payment, enter the amount
 被隱藏的通知	Hidden notifications
 Android 15 起部分付款通知內容會被系統隱藏：帳理會放入待確認，可直接在通知上輸入金額。	From Android 15, some payment notifications are hidden by the system. Ledgerly adds them to Pending, and you can enter the amount right on the notification.
+解除通知隱藏	Unhide notifications
+Android 15 起，部分付款通知的內容會被系統隱藏。完成以下設定一次，帳理即可讀取並自動記帳。	From Android 15, the system hides the content of some payment notifications. Complete this setup once and Ledgerly can read them again.
+開發人員選項	Developer options
+在「關於手機」連點「版本號碼」7 次	In About phone, tap Build number 7 times
+開啟關於手機	Open About phone
+無線偵錯	Wireless debugging
+請先連上 Wi-Fi	Connect to Wi-Fi first
+在「開發人員選項」開啟「無線偵錯」	Turn on Wireless debugging in Developer options
+開啟開發人員選項	Open Developer options
+配對	Pair
+點「使用配對碼配對裝置」，在帳理的通知輸入配對碼	Tap Pair device with pairing code, then enter the code in Ledgerly's notification
+開始配對	Start pairing
+已完成，可關閉無線偵錯與開發人員選項	Done. You can turn off Wireless debugging and Developer options.
+其他方式 ▾	Other ways ▾
+其他方式 ▴	Other ways ▴
+使用 Shizuku	Use Shizuku
+或在電腦執行：	Or run on a computer:
+複製指令	Copy command
+重新檢查	Check again
+已複製指令	Command copied
+部分付款通知被 Android 隱藏	Android is hiding some payment notifications
+輸入 6 位數配對碼	Enter the 6-digit pairing code
+輸入配對碼	Enter code
+配對中…	Pairing…
+配對碼是 6 位數字	The pairing code has 6 digits
+找不到配對視窗：請在無線偵錯點「使用配對碼配對裝置」，視窗開著時輸入	Pairing window not found. Tap Pair device with pairing code and enter the code while it is open
+配對失敗：請確認配對碼	Pairing failed. Check the code
+無法連上無線偵錯：請確認無線偵錯仍開著	Can't connect. Make sure Wireless debugging is still on
+授權沒有生效，請再試一次	The permission didn't take effect. Try again
+配對失敗：	Pairing failed: 
+授權失敗：	Grant failed: 
+設定步驟	Setup steps
+解除通知隱藏時輸入配對碼	Enter the pairing code when unhiding notifications
+Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定即可恢復自動記帳，無須電腦或其他 App。	From Android 15, some payment notifications are hidden by the system. A one-time setup inside Ledgerly restores automatic bookkeeping, with no computer or other app.
+選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可在「解除通知隱藏」一次設定。	Choose which apps' notifications to read, check the log and test recognition. Android 15 hides some payment notifications; set up Unhide notifications once to read them.

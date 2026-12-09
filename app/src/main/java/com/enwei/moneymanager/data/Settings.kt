@@ -397,6 +397,8 @@ data class AppSettings(
     val autoBackupUri: String = "",
     val autoBackupDays: Int = 1,
     val lastAutoBackup: Long = 0,
+    /** 「通知被隱藏」提示按 ✕ 後，到這個時間前不再顯示 */
+    val unhideBannerHiddenUntil: Long = 0,
     val lastAutoBackupError: String = "",
     /** 下載的國定假日（年|月日:名稱;…|補班月日;…，一年一行） */
     val holidayCache: String = "",
@@ -705,6 +707,7 @@ class SettingsStore(context: Context) {
         autoBackupUri = prefs.getString("autoBackupUri", "")!!,
         autoBackupDays = prefs.getInt("autoBackupDays", 1),
         lastAutoBackup = prefs.getLong("lastAutoBackup", 0),
+        unhideBannerHiddenUntil = prefs.getLong("unhideBannerHiddenUntil", 0),
         lastAutoBackupError = prefs.getString("lastAutoBackupError", "")!!,
         holidayCache = prefs.getString("holidayCache", "")!!,
         typhoonDays = prefs.getString("typhoonDays", "")!!,
@@ -928,6 +931,7 @@ class SettingsStore(context: Context) {
             .putString("autoBackupUri", s.autoBackupUri)
             .putInt("autoBackupDays", s.autoBackupDays)
             .putLong("lastAutoBackup", s.lastAutoBackup)
+            .putLong("unhideBannerHiddenUntil", s.unhideBannerHiddenUntil)
             .putString("lastAutoBackupError", s.lastAutoBackupError)
             .putString("holidayCache", s.holidayCache)
             .putString("typhoonDays", s.typhoonDays)
