@@ -4020,3 +4020,7 @@ Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定
 記轉帳	Add transfer
 小工具設定	Widget settings
 在「設定 › 桌面小工具」可隱藏金額、調整背景透明度、支出期間、點擊動作與記一筆預設類型。	In Settings › Home screen widgets you can hide amounts and set the background opacity, spending period, tap action and default entry type.
+記帳音效與動畫	Sound and animation
+儲存或確認一筆時播放提示音與金幣動畫	Play a chime and coin animation when you save or confirm an entry
+記帳完成音效	Entry saved sound
+儲存或確認一筆時播放柔和的提示音，並有一枚金幣落入＋按鈕；可在「設定 › 一般」關閉。	Saving or confirming an entry now plays a soft chime and drops a coin into the + button. Turn it off in Settings › General.

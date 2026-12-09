@@ -113,11 +113,11 @@ object WelcomeCoin {
                         val i = sim.impacts[heard++]
                         val s = sim.strength(i).toFloat()
                         if (i.big) {
-                            Clink.play(s, 1f + heard * .07f, false)
+                            SoundFx.coin(s, .9f + heard * .05f, false)
                             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         } else {
                             val m = min(1f, (i.speed / 1.2).toFloat())
-                            Clink.play(.12f + .6f * m, 1.4f + (1 - m) * .7f, true)
+                            SoundFx.coin(.10f + .45f * m, 1.15f + (1 - m) * .3f, true)
                         }
                     }
                     frame++
@@ -281,45 +281,4 @@ object WelcomeCoin {
         }
     }
 
-    /** 合成的金屬清脆聲：幾個模態泛音加上短促的敲擊雜訊。 */
-    private object Clink {
-        private const val RATE = 44100
-        private val pool = Executors.newFixedThreadPool(3)
-        private var lastAt = 0L
-
-        fun play(gain: Float, pitch: Float, soft: Boolean) {
-            val now = System.nanoTime()
-            if (now - lastAt < 30_000_000L) return
-            lastAt = now
-            pool.execute { runCatching { render(gain.coerceIn(0f, 1f), pitch, soft) } }
-        }
-
-        private fun render(gain: Float, pitch: Float, soft: Boolean) {
-            val len = (RATE * (if (soft) .18 else .45)).toInt()
-            val pcm = ShortArray(len)
-            val f0 = 2350.0 * pitch
-            val modes = doubleArrayOf(1.0, 2.76, 5.40, 8.93)
-            val amps = doubleArrayOf(1.0, .55, .32, .18)
-            val decay = doubleArrayOf(9.0, 14.0, 22.0, 30.0)
-            var seed = 12345L
-            for (n in 0 until len) {
-                val t = n.toDouble() / RATE
-                var s = 0.0
-                for (m in modes.indices) s += amps[m] * sin(2 * PI * f0 * modes[m] * t) * exp(-decay[m] * (if (soft) 2.2 else 1.0) * t)
-                seed = (seed * 1103515245 + 12345) and 0x7fffffff
-                s += ((seed / 1073741824.0) - 1) * .6 * exp(-t * 420)
-                pcm[n] = (s * .22 * gain * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
-            }
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(len * 2).setTransferMode(AudioTrack.MODE_STATIC).build()
-            track.write(pcm, 0, len)
-            track.play()
-            Thread.sleep((len * 1000L / RATE) + 50)
-            track.release()
-        }
-    }
 }

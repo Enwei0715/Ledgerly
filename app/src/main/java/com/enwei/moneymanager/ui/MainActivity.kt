@@ -183,6 +183,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     com.enwei.moneymanager.ui.components.CoachOverlay { r -> runCatching { nav.openRoute(r) } }
                     // 開啟 App 時檢查新版，有的話跳出更新視窗（可略過這版）
                     com.enwei.moneymanager.ui.screens.UpdatePrompt()
+                    // 記帳完成的金幣動畫（疊在最上層、不攔截點擊）
+                    com.enwei.moneymanager.ui.components.CoinDrop.Host()
                     CrashReportDialog()
                 }
             }
