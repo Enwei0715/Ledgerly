@@ -79,9 +79,12 @@ object Onboarding {
             MoneyApp.repo.settings.update { it.copy(onboarded = true) }
             // 新手導覽已介紹全部功能：更新內容不再另外跳出
             WhatsNew.markAll()
-            // 歡迎畫面選的語言：導覽結束才套用到系統（桌面 App 名稱跟著切換）
-            com.enwei.moneymanager.ui.applyAppLocale(ctx, MoneyApp.repo.settings.value.language)
-            if (picked != null) Coach.start(MoneyApp.repo.settings.value, picked, short = true)
+            // 歡迎畫面選的語言：導覽結束才套用到系統（桌面 App 名稱跟著切換）。
+            // 選「從備份還原」時不套用：套用會重建畫面而失去前往備份頁；下次開啟 App 時會自動套用。
+            if (picked != null) {
+                com.enwei.moneymanager.ui.applyAppLocale(ctx, MoneyApp.repo.settings.value.language)
+                Coach.start(MoneyApp.repo.settings.value, picked, short = true)
+            }
         }
         Box(Modifier.fillMaxSize().clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }) {
             if (!welcomed) WelcomeCoin.Screen(onStart = { welcomed = true }, onRestore = { finish(null); onOpen("backup") })
