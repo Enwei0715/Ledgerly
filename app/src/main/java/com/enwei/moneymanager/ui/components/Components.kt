@@ -242,8 +242,8 @@ fun formatNum(v: Double, digits: Int = 2): String =
  */
 @Composable
 fun LineDivider(modifier: Modifier = Modifier) =
-    androidx.compose.material3.HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant)
+    androidx.compose.material3.HorizontalDivider(modifier, thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 fun RowDivider(modifier: Modifier = Modifier) =
-    androidx.compose.material3.HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    androidx.compose.material3.HorizontalDivider(modifier, thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

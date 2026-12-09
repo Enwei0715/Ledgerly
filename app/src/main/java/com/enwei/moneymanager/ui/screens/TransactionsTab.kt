@@ -577,7 +577,7 @@ private fun DailyView(
 @Composable
 fun NoData(text: String = "沒有資料", action: Pair<String, () -> Unit>? = null) {
     // 空白狀態：一句說明＋（有的話）一個下一步按鈕
-    Column(Modifier.fillMaxWidth().padding(top = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(com.enwei.moneymanager.ui.components.LineIcons.Inbox, null, tint = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.size(64.dp))
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = AppText.body, modifier = Modifier.padding(top = 12.dp))
         action?.let { (label, go) ->
