@@ -97,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.onFocusChanged
@@ -734,7 +735,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
         applyDebt(p, debtKind)
     }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(when {
                 macroMode -> "巨集步驟"
@@ -793,9 +794,6 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                 Column(
                     Modifier.fillMaxWidth().clickable { focusManager.clearFocus(); panel = Panel.AMOUNT; amountFresh = true }.coachTarget("ed.amount").padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("金額", fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    }
                     // 金額＋右邊空白處放手續費（不另外佔一列）：沒填時是「＋ 手續費」，填了顯示金額；點了用下方鍵盤輸入，清空即刪除
                     // 正在輸入哪一個：那一個後面有閃爍的游標，另一個變淡
                     val caretAlpha by androidx.compose.animation.core.rememberInfiniteTransition(label = "caret").animateFloat(
@@ -809,7 +807,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                             Text(
                                 (if (currency != lk.base) Money.symbolOf(currency) else "$ ") + expr.ifEmpty { "0" },
                                 modifier = Modifier.background(if (amountTyping && amountFresh && expr.isNotEmpty()) color.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(4.dp)),
-                                fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = FontWeight.SemiBold,
+                                fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = FontWeight.Medium,
                                 color = if (feeTyping) amtColor.copy(alpha = 0.45f) else amtColor, maxLines = 1,
                             )
                             if (amountTyping) Box(Modifier.padding(start = 2.dp).size(width = 2.dp, height = 32.dp).background(color.copy(alpha = caretAlpha)))
@@ -853,9 +851,9 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                             }
                         }
                     }
-                    HorizontalDivider(Modifier.padding(top = 8.dp), thickness = if (panel == Panel.AMOUNT) 2.dp else 1.dp,
-                        color = if (panel == Panel.AMOUNT) color else MaterialTheme.colorScheme.outlineVariant)
                 }
+                // 欄位放在同一張卡片裡（Vault）
+                com.enwei.moneymanager.ui.components.AppCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 if (!macroMode) FormRow("日期", color, active = false, onClick = { panel = Panel.NONE; showDate = true }, trailing = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1081,6 +1079,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                     }
                 }
                 }
+                }
                 // 往來（分帳、別人先付、還款）：放在表單最後，主要欄位一路填下來不被打斷
                 // 往來功能關閉時不顯示（編輯原本就有往來資料的交易仍保留，避免無法修改）
                 if (type != TxnType.TRANSFER && (settings.featureSplit || splitRows.isNotEmpty() || paidBy)) {
@@ -1097,23 +1096,22 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                         onPick = { id, name -> repayPerson = id; repayName = name }, onKind = { repayKind = it },
                         onFieldFocus = { panel = Panel.NONE })
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(thickness = 8.dp, color = MaterialTheme.colorScheme.background)
+                Spacer(Modifier.height(4.dp))
                 if (original == null) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { trySave(again = false) }, modifier = Modifier.weight(2f).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(14.dp),
                         ) { Text("儲存") }
                         if (!macroMode) OutlinedButton(
                             onClick = { trySave(again = true) }, modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(14.dp),
                         ) { Text("繼續", color = MaterialTheme.colorScheme.onSurface) }
                     }
                 } else {
                     Button(
                         onClick = { trySave(again = false) }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(14.dp),
                     ) { Text(if (original?.status == TxnStatus.PENDING) "確認入帳" else "儲存") }
                     val smallPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1125,7 +1123,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                                 nav.popBackStack()
                                 if (gone != null) com.enwei.moneymanager.ui.components.Undo.show(com.enwei.moneymanager.ui.tr("已刪除一筆交易")) { repo.restoreTxn(gone) }
                             }
-                        }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(6.dp), contentPadding = smallPad) {
+                        }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = smallPad) {
                             Text("刪除", color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = {
@@ -1135,7 +1133,7 @@ fun TxnEditScreen(nav: NavController, id: Long, initialType: String?, initialEpo
                                 repo.saveTxn(t.copy(id = 0, date = now, externalKey = null, rawText = null, source = TxnSource.MANUAL))
                                 snack.showSnackbar(com.enwei.moneymanager.ui.tr("已複製為今天的新交易"))
                             }
-                        }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(6.dp), contentPadding = smallPad) {
+                        }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = smallPad) {
                             Text("複製", color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
                         }
                     }
@@ -1271,7 +1269,7 @@ private fun FormRow(
                 Box(Modifier.weight(1f)) { content() }
                 trailing?.invoke()
             }
-            HorizontalDivider(thickness = if (active) 2.dp else 1.dp, color = if (active) color else MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(thickness = 1.dp, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -1322,8 +1320,11 @@ private fun BottomPanel(
     val onHeader = MaterialTheme.colorScheme.onSurfaceVariant
     val barBg = MaterialTheme.colorScheme.primaryContainer
     val onBar = MaterialTheme.colorScheme.onPrimaryContainer
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().background(headerBg).height(46.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val numeric = panel == Panel.AMOUNT || panel == Panel.FEE || panel == Panel.SPLIT
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        // 數字鍵盤不另加標題列（金額就在上方）；分類、帳戶選單才有標題、編輯與關閉
+        if (!numeric) Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when (panel) {
                     Panel.AMOUNT -> "金額"; Panel.FEE -> "手續費"; Panel.SPLIT -> splitTitle ?: "分帳"; Panel.CATEGORY -> "分類"; Panel.TO_ACCOUNT -> "轉入帳戶"; else -> "帳戶"
@@ -1331,12 +1332,7 @@ private fun BottomPanel(
                 color = onHeader, fontSize = AppText.body, modifier = Modifier.weight(1f),
             )
             when (panel) {
-                Panel.AMOUNT, Panel.FEE, Panel.SPLIT -> Box {
-                    IconButton(onClick = { currencyMenu = true }) { Icon(Icons.Outlined.Language, "幣別", tint = onHeader) }
-                    DropdownMenu(currencyMenu, { currencyMenu = false }) {
-                        allCurrencies.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { onCurrency(c); currencyMenu = false }) }
-                    }
-                }
+                Panel.AMOUNT, Panel.FEE, Panel.SPLIT -> {}
                 Panel.CATEGORY -> IconButton(onClick = onEditCategories) { Icon(Icons.Outlined.Edit, "編輯分類", tint = onHeader) }
                 else -> IconButton(onClick = onEditAccounts) { Icon(Icons.Outlined.Edit, "編輯帳戶", tint = onHeader) }
             }
@@ -1344,13 +1340,25 @@ private fun BottomPanel(
         }
         when (panel) {
             Panel.AMOUNT, Panel.FEE, Panel.SPLIT -> {
-                Row(Modifier.fillMaxWidth().background(barBg).height(48.dp).horizontalScroll(rememberScrollState())) {
+                // 幣別：小圓角標籤＋其他幣別選單（不再是整條色帶）
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     (currencies + listOfNotNull(currency.takeIf { it !in currencies })).forEach { c ->
+                        val sel = c == currency
                         Box(
-                            Modifier.width(64.dp).fillMaxHeight().background(if (c == currency) onBar.copy(alpha = 0.16f) else Color.Transparent)
-                                .clickable { onCurrency(c) },
+                            Modifier.heightIn(min = 32.dp).border(1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                                .clickable { onCurrency(c) }.padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Text(Money.symbolOf(c).trim().ifEmpty { c }, color = onBar, fontWeight = if (c == currency) androidx.compose.ui.text.font.FontWeight.Bold else null) }
+                        ) { Text(c, fontSize = AppText.secondary, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    Box {
+                        Box(Modifier.heightIn(min = 32.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .clickable { currencyMenu = true }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("其他幣別", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(currencyMenu, { currencyMenu = false }) {
+                            allCurrencies.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { onCurrency(c); currencyMenu = false }) }
+                        }
                     }
                 }
                 Keypad(expr, calcMode, onExpr, onToggleCalc, onDoneAmount)
@@ -1467,12 +1475,14 @@ private fun BottomPanel(
 }
 
 @Composable
-private fun Keypad(expr: String, calcMode: Boolean, onExpr: (String) -> Unit, onToggleCalc: () -> Unit, onDone: () -> Unit) {
-    val keyHeight = 62.dp
+private fun Keypad(expr: String, @Suppress("UNUSED_PARAMETER") calcMode: Boolean, onExpr: (String) -> Unit, @Suppress("UNUSED_PARAMETER") onToggleCalc: () -> Unit, onDone: () -> Unit) {
+    // Vault 固定鍵盤：圓角按鍵、按鍵間留縫；＋ − 直接在鍵盤上，不必切換計算機
+    val keyHeight = 56.dp
+    val shape = RoundedCornerShape(12.dp)
     @Composable
     fun Key(modifier: Modifier, bg: Color = MaterialTheme.colorScheme.surface, onClick: () -> Unit, content: @Composable () -> Unit) {
         Box(
-            modifier.height(keyHeight).background(bg).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant).clickable(onClick = onClick),
+            modifier.height(keyHeight).then(Modifier.clip(shape)).background(bg, shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { content() }
     }
@@ -1481,34 +1491,25 @@ private fun Keypad(expr: String, calcMode: Boolean, onExpr: (String) -> Unit, on
         var e = expr
         value.forEach { e = Calculator.append(e, it) }
         onExpr(e)
-    }) { Text(label, fontSize = AppText.display, textAlign = TextAlign.Center) }
+    }) { Text(label, fontSize = AppText.title * 1.2f, textAlign = TextAlign.Center) }
+    @Composable
+    fun Op(modifier: Modifier, label: String, k: Char) = Key(modifier, onClick = { onExpr(Calculator.append(expr, k)) }) {
+        Text(label, fontSize = AppText.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
-    Column {
-        if (calcMode) Row(Modifier.fillMaxWidth()) {
-            listOf("+" to '+', "−" to '-', "×" to '×', "÷" to '÷').forEach { (l, k) ->
-                Key(Modifier.weight(1f), MaterialTheme.colorScheme.surfaceVariant, onClick = { onExpr(Calculator.append(expr, k)) }) {
-                    Text(l, fontSize = AppText.title)
-                }
-            }
-            Key(Modifier.weight(1f), MaterialTheme.colorScheme.surfaceVariant, onClick = {
-                Calculator.evaluate(expr)?.let { onExpr(Calculator.format(it)) }
-            }) { Text("=", fontSize = AppText.title) }
-        }
-        Row(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val gap = Arrangement.spacedBy(6.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
             Digit(Modifier.weight(1f), "1"); Digit(Modifier.weight(1f), "2"); Digit(Modifier.weight(1f), "3")
-            Key(Modifier.weight(1f), onClick = { onExpr(expr.dropLast(1)) }) { Icon(Icons.AutoMirrored.Outlined.Backspace, "刪除") }
+            Key(Modifier.weight(1f), onClick = { onExpr(expr.dropLast(1)) }) { Icon(Icons.AutoMirrored.Outlined.Backspace, "刪除", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Row(Modifier.fillMaxWidth()) {
-            Digit(Modifier.weight(1f), "4"); Digit(Modifier.weight(1f), "5"); Digit(Modifier.weight(1f), "6")
-            Key(Modifier.weight(1f), onClick = { onExpr(Calculator.append(expr, '-')) }) { Text("-", fontSize = AppText.display) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
+            Digit(Modifier.weight(1f), "4"); Digit(Modifier.weight(1f), "5"); Digit(Modifier.weight(1f), "6"); Op(Modifier.weight(1f), "+", '+')
         }
-        Row(Modifier.fillMaxWidth()) {
-            Digit(Modifier.weight(1f), "7"); Digit(Modifier.weight(1f), "8"); Digit(Modifier.weight(1f), "9")
-            Key(Modifier.weight(1f), if (calcMode) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface, onClick = onToggleCalc) {
-                Icon(Icons.Outlined.Calculate, "計算機")
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
+            Digit(Modifier.weight(1f), "7"); Digit(Modifier.weight(1f), "8"); Digit(Modifier.weight(1f), "9"); Op(Modifier.weight(1f), "−", '-')
         }
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
             Digit(Modifier.weight(1f), "00"); Digit(Modifier.weight(1f), "0"); Digit(Modifier.weight(1f), ".")
             Key(Modifier.weight(1f), MaterialTheme.colorScheme.primary, onClick = onDone) {
                 Text(if (Calculator.hasOperator(expr)) "=" else "完成", color = MaterialTheme.colorScheme.onPrimary, fontSize = AppText.title)

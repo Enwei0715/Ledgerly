@@ -72,7 +72,7 @@ fun StockFeeScreen(nav: NavController) {
     }
     val brokers = lk.accounts.filter { it.type == AccountType.BROKERAGE && !it.archived }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = { BackTopBar("股票手續費與月退", { nav.popBackStack() }) }) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { BackTopBar("股票手續費與月退", { nav.popBackStack() }) }) { pad ->
         Column(
             Modifier.padding(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
