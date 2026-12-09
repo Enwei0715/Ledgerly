@@ -16,9 +16,9 @@ data class Palette(
 
 object Vault {
     val dark = Palette(
-        background = 0xFF121214, surface = 0xFF1C1C1F, surfaceVariant = 0xFF2A2A2E,
+        background = 0xFF0E0F11, surface = 0xFF1A1B1F, surfaceVariant = 0xFF26272C,
         onSurface = 0xFFF2F2F2, onSurfaceVariant = 0xFF8A8A8E,
-        primary = 0xFFE8B23A, onPrimary = 0xFF121214, error = 0xFFE5484D,
+        primary = 0xFFE8B23A, onPrimary = 0xFF0E0F11, error = 0xFFE5484D,
     )
     val light = Palette(
         background = 0xFFF6F4EF, surface = 0xFFFFFFFF, surfaceVariant = 0xFFE6E2D9,

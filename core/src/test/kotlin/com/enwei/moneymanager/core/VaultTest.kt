@@ -6,7 +6,9 @@ import org.junit.Test
 
 class VaultTest {
     @Test fun valuesMatchSpec() {
-        assertEquals(0xFF121214, Vault.dark.background)
+        assertEquals(0xFF0E0F11, Vault.dark.background)
+        assertEquals(0xFF1A1B1F, Vault.dark.surface)
+        assertEquals(0xFF26272C, Vault.dark.surfaceVariant)
         assertEquals(0xFFE8B23A, Vault.dark.primary)
         assertEquals(0xFF9A6B00, Vault.light.primary)
     }
