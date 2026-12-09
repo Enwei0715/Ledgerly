@@ -60,7 +60,7 @@ fun UpdatePrompt() {
                 val res = runCatching { Updater.latest(s.githubToken) }
                 val r = res.getOrNull()
                 val log = when {
-                    r == null -> "$time 檢查失敗：" + (res.exceptionOrNull()?.message ?: "找不到可下載的版本")
+                    r == null -> "$time " + (res.exceptionOrNull()?.let { com.enwei.moneymanager.core.UpdateCheck.errorText(it.message, s.githubToken.isBlank()) } ?: "找不到可下載的版本")
                     !Updater.isNewer(r) -> "$time 已是最新版本"
                     r.versionCode == s.updateSkipped -> "$time 有新版本 ${r.display}（已略過）"
                     else -> "$time 有新版本 ${r.display}"

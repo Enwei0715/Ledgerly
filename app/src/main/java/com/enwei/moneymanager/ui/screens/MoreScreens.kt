@@ -1217,12 +1217,10 @@ fun SettingsScreen(nav: NavController) {
         }.onFailure {
             val msg = it.message.orEmpty()
             updateStatus = when {
-                token.isBlank() -> "檢查失敗：私人儲存庫需要填入 GitHub Token"
-                "401" in msg -> "Token 無效或已過期，請重新建立"
-                "404" in msg -> "Token 看不到這個儲存庫（GitHub 對無權限的私人儲存庫回傳 404）。\n" +
+                token.isNotBlank() && "404" in msg -> "Token 看不到這個儲存庫（GitHub 對無權限的私人儲存庫回傳 404）。\n" +
                     "請確認 Token 的 Repository access 選了「Only select repositories → ${BuildConfig.UPDATE_REPO.substringAfter('/')}」，" +
                     "並在 Permissions → Repository permissions 把 Contents 設為 Read-only。"
-                else -> "檢查失敗：$msg"
+                else -> com.enwei.moneymanager.core.UpdateCheck.errorText(msg, token.isBlank())
             }
         }
     }

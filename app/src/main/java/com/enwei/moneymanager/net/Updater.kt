@@ -40,8 +40,18 @@ object Updater {
     /**
      * 最新版。帶 Token 失敗（Token 過期、被撤銷時 GitHub 會回 401，連公開儲存庫也查不到）就改成不帶 Token 再查一次。
      */
-    suspend fun latest(token: String): ReleaseInfo? =
+    suspend fun latest(token: String): ReleaseInfo? = runCatching {
         if (token.isBlank()) latestWith("") else runCatching { latestWith(token) }.getOrElse { latestWith("") }
+    }.getOrElse { e -> fromReleasePage() ?: throw e }
+
+    /** API 被限流（未登入每小時 60 次，行動網路常共用 IP）時，改看發布頁的轉址取得最新版本。 */
+    private suspend fun fromReleasePage(): ReleaseInfo? = withContext(Dispatchers.IO) {
+        val repo = BuildConfig.UPDATE_REPO
+        val req = Request.Builder().url("https://github.com/$repo/releases/latest").header("User-Agent", Http.USER_AGENT).build()
+        val finalUrl = runCatching { Http.client.newCall(req).execute().use { if (it.isSuccessful) it.request.url.toString() else null } }.getOrNull()
+        val p = finalUrl?.let { com.enwei.moneymanager.core.UpdateCheck.fromReleasePage(it, repo) } ?: return@withContext null
+        ReleaseInfo(tag = p.tag, versionCode = VersionUtil.codeFromTag(p.tag) ?: 0, notes = "", assetApiUrl = "", assetBrowserUrl = p.apkUrl, sizeBytes = 0)
+    }
 
     private suspend fun latestWith(token: String): ReleaseInfo? {
         val root = Http.getJson("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest", authHeaders(token))
@@ -85,7 +95,7 @@ object Updater {
         val target = File(dir, "MoneyManager-${r.tag}.apk")
 
         // 私人庫：先以 API 取得簽名下載網址（302），再不帶 Token 下載，避免 S3 拒絕
-        val url = if (token.isNotBlank()) {
+        val url = if (token.isNotBlank() && r.assetApiUrl.isNotBlank()) {
             val noRedirect = Http.client.newBuilder().followRedirects(false).followSslRedirects(false).build()
             val req = Request.Builder().url(r.assetApiUrl)
                 .header("Authorization", "Bearer ${token.trim()}")
