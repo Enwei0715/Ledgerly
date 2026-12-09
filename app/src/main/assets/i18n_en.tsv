@@ -4024,3 +4024,4 @@ Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定
 儲存或確認一筆時播放提示音與金幣動畫	Play a chime and coin animation when you save or confirm an entry
 記帳完成音效	Entry saved sound
 儲存或確認一筆時播放柔和的提示音，並有一枚金幣落入＋按鈕；可在「設定 › 一般」關閉。	Saving or confirming an entry now plays a soft chime and drops a coin into the + button. Turn it off in Settings › General.
+儲存一筆時，記帳畫面縮成一枚金幣並輕震，伴隨柔和提示音落入＋按鈕；可在「設定 › 一般」關閉。	When you save an entry, the screen shrinks into a coin with a light buzz and a soft chime, then drops into the + button. Turn it off in Settings › General.
