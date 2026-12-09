@@ -33,7 +33,7 @@ Three steps at most, a progress line at the top, 「略過」 on every step.
    - three lines: 讀取銀行與支付 App 的付款通知 / 只在手機上辨識，不會上傳 / 可指定要讀取哪些 App;
    - buttons 「開啟通知存取」 (system listener settings) and 「稍後」;
    - when the user returns with access granted, request `POST_NOTIFICATIONS` (needed for 補記, §3.1) and continue.
-3. **Home**, with the empty state 「記第一筆」. Saving it plays the coin drop. The short Coach tour starts with the picked features.
+3. **Home**, with the empty state 「記第一筆」 instead of a row of zeros. No currency or opening-balance questions: TWD and a cash account are the defaults, editable later in 資產. Saving it plays the coin drop. The short Coach tour starts with the picked features.
 
 Removed from first run:
 - the repeated 「歡迎使用帳理」 page;
