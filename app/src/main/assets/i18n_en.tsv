@@ -3955,3 +3955,28 @@ Android 15 起，部分付款通知的內容會被系統隱藏。完成以下設
 Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定即可恢復自動記帳，無須電腦或其他 App。	From Android 15, some payment notifications are hidden by the system. A one-time setup inside Ledgerly restores automatic bookkeeping, with no computer or other app.
 選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可在「解除通知隱藏」一次設定。	Choose which apps' notifications to read, check the log and test recognition. Android 15 hides some payment notifications; set up Unhide notifications once to read them.
 授權沒有生效：	The permission did not take effect: 
+明暗與大小	Theme and size
+帳本	Ledger
+自動化	Automation
+分析與帳戶	Analysis and accounts
+全新外觀	New look
+深色金色外觀；四個分頁，中央金色按鈕隨時記一筆；工具整理為「更多」中的分組清單。	A dark and gold look; four tabs with a gold centre button to add an entry anytime; tools are now a grouped list in More.
+下方中央的金色按鈕，在任何分頁都能記帳。	The gold button at the bottom centre adds an entry from any tab. 
+於「資產 → 股票」右上角開啟。	Open it from the top right of Assets → Stocks. 
+待確認、週期交易、預算、通知記帳與備份等功能依用途分組列於此。	Pending, recurring, budget, notification recording, backup and more, grouped by purpose.
+位於「統計 → 分析」：依期間整理	In Stats → Analysis: by period, see 
+金色與白色	Gold and white
+收入藍	Blue income
+收入紅	Red income
+外觀、記帳方式、通知與 AI	Appearance, entry options, notifications and AI
+帳戶管理	Manage accounts
+位於「統計 › 地點」：支出地圖與店家位置。	In Stats › Places: the spending map and store locations. 
+位於「更多」最上方與右上角齒輪：	At the top of More and the gear at the top right: 
+地點	Places
+店家位置	Store locations
+更大的字與新的收支顏色	Larger text and new amount colours
+字體放大；支出以白色、收入以金色顯示，可於「明暗與大小」改回藍紅。「設定」移到「更多」最上方。	Larger text; expenses in white and income in gold (switch back to blue and red in Theme and size). Settings is now at the top of More.
+前往明暗與大小	Open Theme and size
+金紅	Gold and red
+字體放大；收入金色、支出紅色、轉帳灰藍色，可於「明暗與大小」改回藍紅。「設定」移到「更多」最上方。	Larger text; income in gold, expenses in red, transfers in slate blue. Switch back to blue and red in Theme and size. Settings is now at the top of More.
+手機拒絕授權：請到「開發人員選項」開啟「停用權限監控」（小米為「USB 偵錯（安全性設定）」），重新開機後再試一次	Your phone refused the grant. In Developer options, turn on "Disable permission monitoring" (on Xiaomi: "USB debugging (Security settings)"), restart, and try again.

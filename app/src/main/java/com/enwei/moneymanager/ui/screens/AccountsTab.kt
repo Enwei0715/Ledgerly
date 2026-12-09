@@ -202,16 +202,16 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         topBar = {
             com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
                 scrollBehavior = topScroll,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
                 title = { Text("資產") },
                 navigationIcon = {
                     if (showBack) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                 },
                 actions = {
                   if (section == 1) {
+                    IconButton(onClick = { nav.navigate("assistant") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolAi, "股票助理") }
                     IconButton(onClick = { nav.navigate("stocksearch") }) { Icon(Icons.Outlined.Search, "搜尋股票") }
                     IconButton(onClick = { refreshTick++ }) { Icon(Icons.Filled.Refresh, "更新股價") }
-                    IconButton(onClick = { nav.navigate("stockfees") }) { Icon(com.enwei.moneymanager.ui.components.LineIcons.ToolReceipt, "手續費與月退") }
                     IconButton(onClick = { nav.navigate("trade/0") }) { Icon(Icons.Filled.Add, "新增股票交易") }
                   } else {
                     IconButton(onClick = { nav.navigate("totalstats") }) { Icon(Icons.Outlined.BarChart, "總資產統計") }
@@ -220,7 +220,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text("新增") }, onClick = { menu = false; nav.navigate("account/0") })
                             DropdownMenuItem(text = { Text(if (showHidden) "隱藏已隱藏帳戶" else "顯示已隱藏帳戶") }, onClick = { menu = false; showHidden = !showHidden })
-                            DropdownMenuItem(text = { Text("修改順序") }, onClick = { menu = false; nav.navigate("accountorder") })
+                            DropdownMenuItem(text = { Text("帳戶管理") }, onClick = { menu = false; nav.navigate("accountsettings") })
                         }
                     }
                   }
@@ -238,7 +238,7 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         if (section > 1) section = 1
         com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = {
         if (stocksOn) com.enwei.moneymanager.ui.ChromeScale { TabRow(
-            selectedTabIndex = section, containerColor = MaterialTheme.colorScheme.surface,
+            selectedTabIndex = section, containerColor = MaterialTheme.colorScheme.background,
             indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[section]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
         ) {
             (if (stocksOn) listOf("帳戶", "股票") else listOf("帳戶")).forEachIndexed { i, t ->
@@ -251,11 +251,11 @@ fun AccountsTab(nav: NavController, showBack: Boolean = false, initialTab: Int =
         else LazyColumn(Modifier.fillMaxSize()) {
             item {
                 com.enwei.moneymanager.ui.components.LineDivider()
-                // 資產、負債、淨資產同一列三欄（不另外佔一行，避免中間留大片空白）
-                SummaryBarCustom(
-                    listOf("資產" to (Money.full(assets) to IncomeColor), "負債" to (Money.full(debts) to ExpenseColor),
-                        "淨資產" to (Money.full(assets - debts) to MaterialTheme.colorScheme.onSurface)),
-                )
+                // 淨資產為主數字，下方資產與負債
+                com.enwei.moneymanager.ui.components.HeroFigure("淨資產", Money.withSymbol(assets - debts, lk.base), listOf(
+                    com.enwei.moneymanager.ui.components.HeroPart("資產", Money.full(assets), IncomeColor),
+                    com.enwei.moneymanager.ui.components.HeroPart("負債", Money.full(debts), ExpenseColor),
+                ))
             }
             // 往來：別人欠我、我欠別人（借貸與代墊），點進去看每個人
             if (st.featureSplit) item(key = "debts") {
@@ -537,7 +537,7 @@ fun AccountDetailScreen(nav: NavController, id: Long) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 title = { Text(acc?.name ?: "", maxLines = 1) },
                 actions = {
@@ -554,7 +554,7 @@ fun AccountDetailScreen(nav: NavController, id: Long) {
             item {
                 val fitGroup2 = com.enwei.moneymanager.ui.components.rememberFitGroup()
                 com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                    selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface,
+                    selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
                     indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
                 ) {
                     detailTabs.forEachIndexed { i, t ->

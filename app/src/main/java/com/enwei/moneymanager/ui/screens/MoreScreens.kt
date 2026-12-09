@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -127,32 +128,26 @@ private val timeFmt = SimpleDateFormat("M/d HH:mm", Locale.TAIWAN)
 @Composable
 fun MoreScreen(nav: NavController) {
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
-    // 設定裡關掉的功能，對應的工具也不顯示
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val off = settings.offTools()
-    val shown = ToolCatalog.shown(settings.toolOrder, settings.hiddenTools).filter { it.id !in off }
-    val available = ToolCatalog.available(settings.toolOrder, settings.hiddenTools).filter { it.id !in off }
-    // 編輯模式：長按任一格或按右上「編輯」進入；可以移動、切換寬窄、隱藏、從清單加入
-    var editing by remember { mutableStateOf(false) }
+    val unhideNeeded = remember(settings.featureNotif) { !com.enwei.moneymanager.net.AdbUnlock.granted(ctx) }
+    val sections = com.enwei.moneymanager.core.MoreMenu.sections(
+        notif = settings.featureNotif, unhideNeeded = unhideNeeded, ai = settings.aiEnabled, stocks = settings.featureStocks,
+    ).map { sec -> sec.copy(items = sec.items.filter { it.id !in off }) }.filter { it.items.isNotEmpty() }
     val summary = rememberToolSummaries()
-    // 關掉的功能的工具保留在順序裡，重新打開功能時回到原位
-    fun setOrder(ids: List<String>) = repo.settings.update { it.copy(toolOrder = (ids + it.toolOrder.filter { t -> t in off }).distinct(), hiddenTools = it.hiddenTools - ids.toSet()) }
-    fun move(id: String, by: Int) {
-        val ids = shown.map { it.id }.toMutableList()
-        val i = ids.indexOf(id); val j = (i + by).coerceIn(0, ids.lastIndex)
-        if (i < 0 || i == j) return
-        ids.add(j, ids.removeAt(i)); setOrder(ids)
-    }
-    // 編輯中按返回：先結束編輯，不直接離開頁面
-    androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
+    val icons = ToolCatalog.items.associate { it.id to it.icon } + mapOf(
+        "accountsettings" to com.enwei.moneymanager.ui.components.LineIcons.IcWallet,
+        "unhide" to com.enwei.moneymanager.ui.components.LineIcons.ToolBell,
+    )
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             androidx.compose.material3.TopAppBar(
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                title = { Text("工具") },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                title = { Text("更多") },
                 actions = {
-                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "編輯") }
-                    IconButton(onClick = { nav.navigate("config") }, modifier = Modifier.coachTarget("more.settings")) { Icon(Icons.Outlined.Settings, "設定") }
+                    // 設定：右上角齒輪，和清單最上面的「設定」同一個地方
+                    IconButton(onClick = { nav.navigate("config") }) { Icon(Icons.Outlined.Settings, "設定") }
                     // 帳號：Google 頭像（未登入顯示人像圖示）
                     if (com.enwei.moneymanager.net.Cloud.configured) IconButton(onClick = { nav.navigate("account") }) {
                         com.enwei.moneymanager.ui.components.UserAvatar(30.dp)
@@ -161,77 +156,36 @@ fun MoreScreen(nav: NavController) {
             )
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (shown.isEmpty()) Text("還沒有工具", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(14.dp))
-            if (editing) Text("長按工具後拖曳可移動，拖曳右下角可改大小；上下滑動可捲動頁面", fontSize = AppText.caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-            // 三欄網格：每格可以是 1×1、2×1、3×1、1×2、2×2；編輯時拖動移動、拖角落改大小
-            ToolGrid(
-                shown,
-                shown.associate { t -> t.id to (parseSize(settings.toolSizes[t.id]) ?: if (t.id in settings.wideTools) 2 to 1 else 1 to 1) },
-                settings.toolPos.mapNotNull { (k, v) -> v.split(',').takeIf { it.size == 2 }?.let { a -> a[0].toIntOrNull()?.let { r -> a[1].toIntOrNull()?.let { c -> k to (r to c) } } } }.toMap(),
-                summary, editing,
-                // 股票助理、收支檢討這類其實是分頁的工具：切到那個分頁，不另外疊一層（底部分頁列不會消失）
-                onOpen = { t -> com.enwei.moneymanager.ui.openRouteFrom(nav, t.route) },
-                onLongPress = { editing = true },
-                onMove = { pos -> repo.settings.update { st -> st.copy(toolPos = pos.mapValues { "${it.value.first},${it.value.second}" }) } },
-                onResize = { id, w, h, pos -> repo.settings.update { st -> st.copy(toolSizes = st.toolSizes + (id to "${w}x$h"),
-                    toolPos = pos.mapValues { "${it.value.first},${it.value.second}" }) } },
-                onRemove = { id -> setOrder(shown.map { it.id } - id) },
-            )
-            // 可加入的工具：編輯時才顯示
-            if (editing && available.isNotEmpty()) {
-                Text("可加入的工具", fontSize = AppText.body, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 12.dp))
-                available.forEach { t ->
-                    Row(
-                        Modifier.fillMaxWidth().listRow(MaterialTheme.colorScheme.surface)
-                            .clickable { setOrder(shown.map { it.id } + t.id) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                        Text(t.label, fontSize = AppText.body, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                        Text("＋ 加入", fontSize = AppText.body, color = MaterialTheme.colorScheme.primary)
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            sections.forEach { sec ->
+                // 「設定」單獨一列放最上面，不另加標題
+                if (sec.title != "設定") Text(sec.title, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp))
+                androidx.compose.material3.Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                    Column {
+                        sec.items.forEachIndexed { i, item ->
+                            if (i > 0) com.enwei.moneymanager.ui.components.LineDivider(Modifier.padding(start = 52.dp))
+                            val target = Modifier.coachTarget(if (item.id == "settings") "more.settings" else "tool.${item.id}")
+                            Row(
+                                target.fillMaxWidth().clickable {
+                                    if (item.id == "settings") nav.navigate("config") else com.enwei.moneymanager.ui.openRouteFrom(nav, item.route)
+                                }.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val icon = icons[item.id]
+                                if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                                else Icon(Icons.Outlined.Settings, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                                Text(item.label, fontSize = AppText.body, maxLines = 1, modifier = Modifier.padding(start = 16.dp))
+                                Text(if (item.id == "settings") "外觀、記帳方式、通知與 AI" else summary[item.id].orEmpty(), fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    modifier = Modifier.weight(1f).padding(start = 12.dp, end = 6.dp))
+                                Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-}
-
-/** 一格工具：小格是圖示＋名稱；寬格多一行摘要。編輯時下方出現移動、寬窄、隱藏按鈕。 */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun ToolTile(
-    t: ToolItem, wide: Boolean, summary: String?, editing: Boolean, modifier: Modifier,
-    onOpen: () -> Unit, onLongPress: () -> Unit, onLeft: () -> Unit, onRight: () -> Unit, onToggleWide: () -> Unit, onHide: () -> Unit,
-) {
-    androidx.compose.material3.Surface(
-        shape = RoundedCornerShape(com.enwei.moneymanager.ui.AppearancePrefs.cardRadius), color = MaterialTheme.colorScheme.surface,
-        border = if (editing) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
-        modifier = modifier.heightIn(min = 96.dp).combinedClickable(onClick = onOpen, onLongClick = onLongPress),
-    ) {
-        // 內容上下、左右置中（寬格的圖示＋名稱＋摘要整組置中）
-        Column(
-            Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(30.dp))
-                Column(Modifier.padding(start = 10.dp).weight(1f, fill = false)) {
-                    Text(t.label, fontSize = AppText.body, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-                    if (!summary.isNullOrBlank()) Text(summary, fontSize = AppText.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                }
-            } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(t.label, fontSize = AppText.body, lineHeight = 19.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-            if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("◀" to onLeft, (if (wide) "窄" else "寬") to onToggleWide, "▶" to onRight, "✕" to onHide).forEach { (l, f) ->
-                    Text(l, fontSize = AppText.secondary, color = if (l == "✕") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(onClick = f).padding(horizontal = 4.dp, vertical = 2.dp))
-                }
-            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

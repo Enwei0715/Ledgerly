@@ -43,6 +43,10 @@ object WhatsNew {
 
     /** 新的在前 */
     val items = listOf(
+        Item("vault2", "更大的字與新的收支顏色", "字體放大；收入金色、支出紅色、轉帳灰藍色，可於「明暗與大小」改回藍紅。「設定」移到「更多」最上方。",
+            "appearance", "前往明暗與大小"),
+        Item("vault1", "全新外觀", "深色金色外觀；四個分頁，中央金色按鈕隨時記一筆；工具整理為「更多」中的分組清單。",
+            "txns", "開始使用"),
         Item("unhide1", "解除通知隱藏", "Android 15 起部分付款通知內容被系統隱藏：在帳理內一次設定即可恢復自動記帳，無須電腦或其他 App。",
             "unhide", "前往設定", need = { it.featureNotif && android.os.Build.VERSION.SDK_INT >= 35 }),
         Item("hidden-notice-1", "被隱藏的通知", "Android 15 起部分付款通知內容會被系統隱藏：帳理會放入待確認，可直接在通知上輸入金額。",
@@ -93,42 +97,32 @@ object WhatsNew {
     /** 「設定 → 關於 → 更新內容」：列出目前可用的全部項目 */
     fun showAll() { open.value = items.filter { it.need(MoneyApp.repo.settings.value) } }
 
+    /** 在「有新版本」畫面按了立即更新：記下那版，更新後不再重複說明 */
+    fun notesSeen(versionCode: Int) = prefs.edit().putInt("notesSeen", versionCode).apply()
+
     @Composable
     fun Host(onOpen: (String) -> Unit) {
         val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
         LaunchedEffect(settings.onboarded) {
             kotlinx.coroutines.delay(800)
-            if (settings.onboarded && !Onboarding.show.value && Coach.step < 0 && open.value == null)
-                unseen(settings).takeIf { it.isNotEmpty() }?.let { open.value = it }
+            if (!settings.onboarded || !Popups.quiet()) return@LaunchedEffect
+            val list = unseen(settings).takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+            // 更新前已在「有新版本」看過這版說明：不再出現第二個畫面（仍可在 設定 → 關於 → 更新內容 查看）
+            if (!com.enwei.moneymanager.core.UpdateCheck.showWhatsNew(BuildConfig.VERSION_CODE, prefs.getInt("notesSeen", 0))) { mark(list); return@LaunchedEffect }
+            open.value = list
         }
         val list = open.value ?: return
         fun close() { mark(list); open.value = null }
-        androidx.activity.compose.BackHandler { close() }
-        Surface(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
-            color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                        Text("更新內容", fontSize = AppText.display, fontWeight = FontWeight.SemiBold)
-                        Text("帳理 ${BuildConfig.VERSION_NAME}", fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { close() }) { Text("略過") }
-                }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    list.forEach { item ->
-                        AppCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(item.title, fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
-                                Text(item.body, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                item.route?.let { r -> CardMore(item.action) { close(); onOpen(r) } }
-                            }
-                        }
+        UpdateSheet("更新內容", "帳理 ${BuildConfig.VERSION_NAME}", ::close, cards = {
+            list.forEach { item ->
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.title, fontSize = AppText.section, fontWeight = FontWeight.SemiBold)
+                        Text(item.body, fontSize = AppText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        item.route?.let { r -> CardMore(item.action) { close(); onOpen(r) } }
                     }
                 }
-                Spacer(Modifier.padding(top = 8.dp))
-                Button(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("知道了") }
             }
-        }
+        }) { Button(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("知道了") } }
     }
 }

@@ -187,7 +187,7 @@ fun StatsTab(nav: NavController) {
     Scaffold(modifier = Modifier.nestedScroll(topScroll.nestedScrollConnection), containerColor = MaterialTheme.colorScheme.background, topBar = {
         com.enwei.moneymanager.ui.ChromeScale { TopAppBar(
             scrollBehavior = topScroll,
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surface),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = (-12).dp).coachTarget("st.period")) {
                     if (period != Period.CUSTOM || view == 1) IconButton(onClick = { step(-1) }) { Icon(Icons.Filled.ChevronLeft, "上一期") }
@@ -222,8 +222,20 @@ fun StatsTab(nav: NavController) {
         ) }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            // 地點：支出地圖（定位功能關閉時回到分類；先修正再畫分頁，避免索引超出）
+            if (view == 2 && !settings.locationHints) view = 0
             Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                com.enwei.moneymanager.ui.components.SubTabs(listOf("分類", "分析"), view) { view = it }
+                com.enwei.moneymanager.ui.components.SubTabs(if (settings.locationHints) listOf("分類", "分析", "地點") else listOf("分類", "分析"), view) { view = it }
+            }
+            if (view == 2) {
+                Row(Modifier.fillMaxWidth().clickable { nav.navigate("merchants") }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("店家位置", Modifier.weight(1f), fontSize = AppText.body)
+                    Icon(androidx.compose.material.icons.Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                com.enwei.moneymanager.ui.components.LineDivider()
+                SpendMapScreen(nav, embedded = true)
+                return@Column
             }
             if (view == 1) {
                 val ym = Periods.monthOf(anchor, settings.monthStartDay)
@@ -235,7 +247,7 @@ fun StatsTab(nav: NavController) {
             val fitGroup1 = com.enwei.moneymanager.ui.components.rememberFitGroup()
             com.enwei.moneymanager.ui.components.CollapsingTop(Modifier.fillMaxSize(), header = {
             com.enwei.moneymanager.ui.ChromeScale { TabRow(
-                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.surface,
+                selectedTabIndex = idx, containerColor = MaterialTheme.colorScheme.background,
                 indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[idx]), height = 3.dp, color = MaterialTheme.colorScheme.primary) },
             ) {
                 tabs.forEach { (t, v) ->
@@ -246,8 +258,13 @@ fun StatsTab(nav: NavController) {
             }) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    Column(Modifier.background(MaterialTheme.colorScheme.surface).coachTarget("st.pie")) {
-                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }, "${kind.label}合計", Money.withSymbol(sum, lk.base)) { i ->
+                    val other = tabs.first { it.first != kind }
+                    com.enwei.moneymanager.ui.components.HeroFigure("${kind.label}合計", Money.withSymbol(sum, lk.base), listOf(
+                        com.enwei.moneymanager.ui.components.HeroPart(other.first.label, Money.full(other.second)),
+                        com.enwei.moneymanager.ui.components.HeroPart("分類", "${byCat.size}"),
+                    ))
+                    if (byCat.isNotEmpty()) Column(Modifier.background(MaterialTheme.colorScheme.background).coachTarget("st.pie")) {
+                        PieChart(byCat.map { (cid, v) -> (lk.category(cid)?.name ?: "未分類") to v }) { i ->
                             // 點圓餅的某一塊：和點下方分類列一樣，打開那個分類的明細
                             byCat.getOrNull(i)?.let { (cid, _) ->
                                 val p = if (period == Period.CUSTOM) Period.MONTH else period

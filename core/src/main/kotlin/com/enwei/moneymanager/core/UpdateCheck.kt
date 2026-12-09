@@ -2,6 +2,9 @@ package com.enwei.moneymanager.core
 
 /** 檢查更新的純邏輯：GitHub API 受限時改看發布頁的轉址，錯誤訊息不外露網址。 */
 object UpdateCheck {
+    /** 更新只說明一次：在更新視窗按「立即更新」時已看過這版（[notesSeen]＝那版的 versionCode）說明，更新後就不再顯示「更新內容」。 */
+    fun showWhatsNew(current: Int, notesSeen: Int): Boolean = notesSeen != current
+
     data class PageRelease(val tag: String, val apkUrl: String)
 
     /** `https://github.com/{repo}/releases/latest` 轉址後的網址 → 版本標籤與 APK 下載網址（CI 產生的檔名是 Ledgerly-主.次.修.apk）。 */

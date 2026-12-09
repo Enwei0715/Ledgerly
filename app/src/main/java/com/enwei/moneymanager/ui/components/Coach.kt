@@ -64,9 +64,9 @@ object Coach {
 
     private fun all(stocks: Boolean, ai: Boolean, split: Boolean) = listOf(
         S(null, Step(null, "功能導覽", "接下來依序介紹各頁面，以及你在設定中選擇開啟的功能。可隨時點選「略過全部」，日後於「設定 → 關於 → 新手導覽」重新查看。")),
-        S(null, Step("tab.txns", "交易", "每日的收入與支出依日期排列；點選交易可查看與修改。", tab = "txns")),
+        S(null, Step("tab.txns", "帳本", "每日的收入與支出依日期排列；點選交易可查看與修改。", tab = "txns")),
         S(null, Step("txns.summary", "本月總覽", "本月的收入、支出與結餘；設定預算後，可在此查看使用比例與每日可用金額。", tab = "txns")),
-        S(null, Step("fab.add", "新增交易", "輸入金額，選擇分類與帳戶即可儲存；上方可切換支出、收入、轉帳" + (if (split) "、借貸" else "") + (if (stocks) "與股票" else "") + "。" +
+        S(null, Step("fab.add", "記一筆", "下方中央的金色按鈕，在任何分頁都能記帳。輸入金額，選擇分類與帳戶即可儲存；上方可切換支出、收入、轉帳" + (if (split) "、借貸" else "") + (if (stocks) "與股票" else "") + "。" +
             (if (split) "分帳與代墊使用支出表單下方的「往來」；借出、借入與還款選「借貸」。" else ""), tab = "txns")),
         S("notif", Step(null, "通知自動記帳", "銀行、信用卡與行動支付的付款通知會自動記為交易，帳戶與分類依通知內容與過去的紀錄判斷。無法確定的交易會列為「待確認」，交易頁上方出現鈴鐺圖示並顯示筆數，點選即可逐筆確認或修改。", tab = "txns")),
         S("map", Step("txns.map", "定位與支出地圖", "付款時記錄所在位置：記帳時推薦附近店家，並可在地圖上依日、週、月檢視消費地點。點選下方清單中的店家可導航或修正位置。", tab = "txns")),
@@ -75,17 +75,17 @@ object Coach {
         S(null, Step("tab.accounts", "資產", "所有帳戶依群組列出，頂端為資產、負債與合計；信用卡依帳單週期計算本期應繳與未出帳金額。", tab = "accounts")),
         S("split", Step("ac.debts", "往來", "與他人分攤費用、代墊與借還款的紀錄集中於此，列出每位對象的應收與應付；點選對象可收款、付款或傳送對帳單。右上角可前往好友，與好友共用分帳。", tab = "accounts")),
         S("stocks", Step("ac.tab1", "股票", "分為「持股」與「觀察」：持股為實際買入、計入資產的股票，顯示市值與損益；觀察僅追蹤報價。右上角可新增交易與更新股價。", tab = "accounts")),
-        S("stocks", Step("tab.assistant", "投資", if (ai) "今日報告、問 AI、新聞整理與紀律四個分頁：AI 依你的持股與新聞產生每日報告，紀律分頁依你設定的門檻提示停損與停利。"
-            else "「新聞」依題材整理財經新聞，「問 AI」經帳理伺服器回答（需登入），「紀律」依你設定的門檻提示停損與停利；完成 AI 設定後，另有每日報告。", tab = "assistant")),
-        S(null, Step("tab.more", "工具", "常用工具集中於此；點選右上角「編輯」或長按任一格，可調整排列、大小或隱藏。", tab = "more")),
+        S("stocks", Step(null, "股票助理", "於「資產 → 股票」右上角開啟。" + if (ai) "今日報告、問 AI、新聞整理與紀律四個分頁：AI 依你的持股與新聞產生每日報告，紀律分頁依你設定的門檻提示停損與停利。"
+            else "「新聞」依題材整理財經新聞，「問 AI」經帳理伺服器回答（需登入），「紀律」依你設定的門檻提示停損與停利；完成 AI 設定後，另有每日報告。", tab = "accounts")),
+        S(null, Step("tab.more", "更多", "待確認、週期交易、預算、通知記帳與備份等功能依用途分組列於此。", tab = "more")),
+        S(null, Step("more.settings", "設定", "位於「更多」最上方與右上角齒輪：外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。右上角頭像為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。", tab = "more")),
         S(null, Step("tool.budget", "預算", "設定每月總預算與各分類預算；接近或超過上限時提醒，交易頁的本月總覽也會顯示使用比例。", tab = "more")),
         S(null, Step("tool.recurring", "週期交易", "房租、訂閱、薪資等固定收支，設定週期後於到期日自動記錄，或放入待確認。", tab = "more")),
         S("notif", Step("tool.notif", "通知記帳設定", "選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可在「解除通知隱藏」一次設定。", tab = "more")),
         S("ai", Step("tool.ai-hub", "AI 中心", "設定 AI 金鑰或自架伺服器並測試連線；AI 用於判讀規則無法辨識的通知、收支分析與每日投資報告。", tab = "more")),
-        S(null, Step("tool.review", "收支分析", "依期間整理支出總覽、與前期的變化及消費習慣" + (if (ai) "；AI 建議分頁會指出可調整之處。" else "。"), tab = "more")),
-        S("map", Step("tool.merchants", "店家位置", "管理已記錄的店家位置；未設定金鑰時使用內建商店地圖（OpenStreetMap），設定 Google Places 或 Mapbox 金鑰可提高準確度。", tab = "more")),
+        S(null, Step(null, "收支分析", "位於「統計 → 分析」：依期間整理支出總覽、與前期的變化及消費習慣" + (if (ai) "；AI 建議分頁會指出可調整之處。" else "。"), tab = "stats")),
+        S("map", Step(null, "地點", "位於「統計 › 地點」：支出地圖與店家位置。管理已記錄的店家位置；未設定金鑰時使用內建商店地圖（OpenStreetMap），設定 Google Places 或 Mapbox 金鑰可提高準確度。", tab = "stats")),
         S(null, Step("tool.backup", "備份", "資料保存在這支手機；登入帳號後可開啟 Google 雲端每日自動備份，換手機時登入同一帳號即可還原。", tab = "more")),
-        S(null, Step("more.settings", "設定", "外觀、記帳方式、通知與 AI 等設定；「關於」可重看新手導覽與更新內容。右上角頭像為「帳號」，以 Google 帳號登入後可使用好友、共用帳與雲端備份。", tab = "more")),
         S(null, Step(null, "導覽完成", "第一次進入各頁面時，還會有該頁的詳細說明。如需再次查看，請至「設定 → 關於 → 新手導覽」。", tab = "txns")),
     )
 
@@ -104,6 +104,8 @@ object Coach {
     fun page(id: String, steps: List<Step>) {
         // __all__：自動化介面檢查時關掉所有頁面介紹
         if (step >= 0 || seen.getBoolean(id, false) || seen.getBoolean("__all__", false) || steps.isEmpty()) return
+        // 其他全畫面提示（更新內容、有新版本、新手導覽）顯示中：這次不介紹，下次來到這頁再介紹
+        if (WhatsNew.open.value != null || Popups.update || Onboarding.show.value) return
         seen.edit().putBoolean(id, true).apply()
         active = steps; pageMode = true; step = 0
     }
@@ -130,10 +132,7 @@ object Coach {
                 else -> true
             }
         }.toSet()
-        // 工具格的步驟只介紹實際放在工具格上的工具（照著導覽一定找得到）
-        val toolsShown = s?.let { st -> st.toolOrder.toSet() - st.hiddenTools }
         active = all("stocks" in on, "ai" in on, "split" in on).filter { it.need == null || it.need in on }
-            .filter { x -> val t = x.step.target; t == null || !t.startsWith("tool.") || toolsShown == null || t.removePrefix("tool.") in toolsShown }
             .map { it.step }
             .filter { !short || it.target in setOf("fab.add", "tab.stats", "tab.accounts", "tab.more") || (it.target == null && it.title == "通知自動記帳") }
         step = 0

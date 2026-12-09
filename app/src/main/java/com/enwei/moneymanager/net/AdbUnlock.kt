@@ -161,6 +161,9 @@ object AdbUnlock {
         // 系統更新權限狀態可能稍有延遲：最多等 3 秒
         repeat(6) { if (granted(ctx)) return@withContext null; kotlinx.coroutines.delay(500) }
         android.util.Log.w("AdbUnlock", "grant not effective: $output")
+        // 部分手機（如 Xiaomi、OPPO、realme、OnePlus）預設不允許無線偵錯變更權限（SecurityException: uid 2000）
+        if (output.contains("SecurityException") || output.contains("uid 2000") || output.contains("MANAGE_APP_OPS_MODES"))
+            return@withContext tr("手機拒絕授權：請到「開發人員選項」開啟「停用權限監控」（小米為「USB 偵錯（安全性設定）」），重新開機後再試一次")
         tr("授權沒有生效：") + output.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("／").take(80).ifEmpty { "系統沒有回應" }
     }
 

@@ -1,5 +1,6 @@
 package com.enwei.moneymanager.ui
 
+import androidx.compose.material.icons.filled.Add
 import com.enwei.moneymanager.ui.components.coachTarget
 import android.Manifest
 import android.content.Intent
@@ -125,7 +126,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val settings by MoneyApp.repo.settings.flow.collectAsStateWithLifecycle()
             // 沒指定幣別的金額（總額、圖表）依基準幣別決定要不要顯示小數
             com.enwei.moneymanager.core.Money.displayBase = settings.baseCurrency
-            ColorPrefs.setB = settings.colorSetB
+            ColorPrefs.mode = settings.colorMode
             val dark = isDarkTheme(settings.themeMode)
             androidx.compose.runtime.remember(settings.language) { I18n.init(applicationContext, settings.language) }
             // 狀態列、導覽列的圖示顏色跟著 App 主題（不是系統主題）切換
@@ -151,8 +152,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MoneyTheme(dark = dark, uiScale = settings.uiScale, preset = settings.themePreset, font = settings.fontChoice,
-                textScale = settings.textScale, corner = settings.cornerStyle, tabular = settings.tabularNums, cards = settings.cardStyle, icons = settings.rowStyle == 0) {
+            MoneyTheme(dark = dark, uiScale = settings.uiScale, textScale = settings.textScale, icons = settings.rowStyle == 0) {
                 if (locked.value && settings.passcodeOn) {
                     LockScreen(settings.passcodeHash, biometric = settings.biometric) { locked.value = false }
                 } else {
@@ -257,62 +257,69 @@ object TabRequest {
 fun openRouteFrom(nav: NavController, r: String) = nav.openRoute(r)
 
 fun NavController.openRoute(r: String) {
-    when {
-        r == "advisor" || r.startsWith("advisor:") -> {
-            TabRequest.advisorSub = r.substringAfter(':', "").toIntOrNull()
-            openTab("assistant")
-        }
-        r == "review" -> { TabRequest.statsView = 1; openTab("stats") }
-        tabs.any { it.route == r } -> openTab(r)
-        // 小工具的「股票」：切到資產分頁的股票區塊，不另外疊一層
-        r == "invest" -> { TabRequest.accountsSection = 1; openTab("accounts") }
-        // 從通知或小工具打開的設定類頁面：先回到工具分頁首頁再開，按返回回到工具，不會回到不相干的舊畫面
-        r.substringBefore('?').substringBefore('/') in TOOL_OWNED -> { openTab("more"); popBackStack("more", inclusive = false); navigate(r) }
-        else -> navigate(r)
-    }
+    val stocksOn = MoneyApp.repo.settings.flow.value.featureStocks
+    val t = com.enwei.moneymanager.core.Routes.resolve(r, stocksOn)
+    t.advisorSub?.let { TabRequest.advisorSub = it }
+    if (t.tab == "stats" && t.section != null) TabRequest.statsView = t.section
+    if (t.tab == "accounts" && t.section != null) TabRequest.accountsSection = t.section
+    val tab = t.tab; val push = t.push
+    if (tab != null) {
+        openTab(tab)
+        // 疊開的頁面：先回到該分頁首頁再開，按返回回到分頁，不會回到不相干的舊畫面
+        if (push != null) { popBackStack(tab, inclusive = false); navigate(push) }
+    } else if (push != null) navigate(push)
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
-
-/** 屬於「工具」分頁的頁面（從通知、小工具打開時先回到工具首頁） */
-private val TOOL_OWNED = setOf("settings", "backup", "pending", "config", "notif", "budget", "recurring", "macros", "ai", "ai-hub")
 
 /** 編輯畫面：不顯示底部分頁列（避免按到分頁丟掉正在輸入的內容） */
 private val EDITOR_PREFIXES = listOf("txn/", "account/", "trade/", "recurring/{", "search")
 
 private val tabs = listOf(
-    Tab("txns", "交易", com.enwei.moneymanager.ui.components.LineIcons.IcLedger),
+    Tab("txns", "帳本", com.enwei.moneymanager.ui.components.LineIcons.IcLedger),
     Tab("stats", "統計", com.enwei.moneymanager.ui.components.LineIcons.ToolBars),
     Tab("accounts", "資產", com.enwei.moneymanager.ui.components.LineIcons.IcWallet),
-    // 股票助理獨立成一個分頁（不再放在帳戶裡）；股票功能關閉時不顯示
-    Tab("assistant", "投資", com.enwei.moneymanager.ui.components.LineIcons.ToolAi),
-    Tab("more", "工具", com.enwei.moneymanager.ui.components.LineIcons.IcGrid),
+    Tab("more", "更多", com.enwei.moneymanager.ui.components.LineIcons.IcGrid),
 )
 
 @Composable
-private fun BottomTabs(current: String?, onSelect: (String) -> Unit) = ChromeScale {
+private fun BottomTabs(current: String?, onSelect: (String) -> Unit, onAdd: () -> Unit) = ChromeScale {
     Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         com.enwei.moneymanager.ui.components.LineDivider()
-        val stocksOn = MoneyApp.repo.settings.flow.collectAsStateWithLifecycle().value.featureStocks
-        Row(Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).navigationBarsPadding().height(56.dp)) {
-            tabs.filter { it.route != "assistant" || stocksOn }.forEach { t ->
+        Row(
+            Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).navigationBarsPadding().height(64.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            @Composable
+            fun TabItem(t: Tab) {
                 val sel = current == t.route
                 val color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
-                    Modifier.weight(1f).height(56.dp).coachTarget("tab.${t.route}").clickable(
+                    Modifier.weight(1f).height(64.dp).coachTarget("tab.${t.route}").clickable(
                         interactionSource = remember { MutableInteractionSource() }, indication = null,
                     ) { onSelect(t.route) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                 ) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier.background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(50))
-                            .padding(horizontal = 16.dp, vertical = 3.dp),
-                    ) { Icon(t.icon, t.label, tint = color, modifier = Modifier.size(24.dp)) }
-                    Text(t.label, color = color, fontSize = AppText.label, maxLines = 1,
+                    Icon(t.icon, t.label, tint = color, modifier = Modifier.size(24.dp))
+                    Text(t.label, color = color, fontSize = AppText.label, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
                         fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal)
                 }
             }
+            TabItem(tabs[0]); TabItem(tabs[1])
+            // 中央記帳鍵：金色圓形，按下有觸感回饋
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(48.dp).coachTarget("fab.add")
+                        .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onAdd()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(androidx.compose.material.icons.Icons.Filled.Add, "記一筆", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp)) }
+            }
+            TabItem(tabs[2]); TabItem(tabs[3])
         }
     }
 }
@@ -384,7 +391,7 @@ private fun AppScaffold(nav: NavHostController) {
                 Column {
                     // AI 狀態列：進行中只留一條細進度線（投資頁上方已有完整進度，不重複佔兩行、不擋內容）；暫停與錯誤才顯示文字
                     com.enwei.moneymanager.ui.components.AiStatusBar(nav, compact = true) { r -> nav.openRoute(r) }
-                    BottomTabs(tabShown) { route -> nav.openTab(route) }
+                    BottomTabs(tabShown, { route -> nav.openTab(route) }, onAdd = { nav.navigate("txn/0") })
                 }
             }
             // 分頁列收起時仍保留手機導覽列的高度
@@ -544,7 +551,7 @@ private fun AppScaffold(nav: NavHostController) {
             composable("stockfees") { StockFeeScreen(nav) }
             composable("review") { ReviewScreen(nav) }
             composable("advisor") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav, showBack = true) }
-            composable("assistant") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav) }
+            composable("assistant") { com.enwei.moneymanager.ui.screens.AssistantScreen(nav, showBack = true) }
             composable("stock/{symbol}") { e -> StockDetailScreen(nav, e.arguments?.getString("symbol").orEmpty()) }
         }
     }

@@ -93,7 +93,9 @@ private data class SpendSpot(
  * 位置來自記帳當下記下的位置；同一家店在別處記過位置的也套用；還沒有位置的店可用店名在 OpenStreetMap 找。
  */
 @Composable
-fun SpendMapScreen(nav: NavController, startMonth: java.time.YearMonth? = null) {
+fun SpendMapScreen(nav: NavController, startMonth: java.time.YearMonth? = null,
+    /** 放在 統計 › 地點 分頁裡：不顯示標題列 */
+    embedded: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lk = rememberLookups()
     val all by repo.transactions.collectAsStateWithLifecycle(emptyList())
@@ -193,7 +195,7 @@ fun SpendMapScreen(nav: NavController, startMonth: java.time.YearMonth? = null) 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    Scaffold(topBar = { BackTopBar("支出地圖", { nav.popBackStack() }) }) { pad ->
+    Scaffold(topBar = { if (!embedded) BackTopBar("支出地圖", { nav.popBackStack() }) }) { pad ->
         // 上方（期間、摘要、地圖）固定不動，只有下方的地點清單捲動；地圖高度約螢幕的三分之一，清單有足夠空間
         val mapH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.34f).coerceAtLeast(220f).dp
         Column(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.background)) {

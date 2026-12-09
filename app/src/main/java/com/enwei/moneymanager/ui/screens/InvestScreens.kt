@@ -629,7 +629,7 @@ fun TradeEditScreen(
     val taxV = tax.toDoubleOrNull() ?: 0.0
     val settle = when (side) { StockSide.BUY -> amount + feeV + taxV; StockSide.SELL -> amount - feeV - taxV; else -> 0.0 }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         BackTopBar(if (id == 0L) "新增股票交易" else "編輯股票交易", { nav.popBackStack() }) {
             if (original != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "刪除") }
         }

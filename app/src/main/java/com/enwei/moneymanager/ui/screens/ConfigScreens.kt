@@ -362,7 +362,7 @@ fun ConfigScreen(nav: NavController, group: String? = null) {
                 cfg("即時匯率") { nav.navigate("fx") }
 
                 sec("外觀")
-                cfg("主題、字體與版面", com.enwei.moneymanager.ui.Themes.of(s.themePreset).label + "・" + com.enwei.moneymanager.ui.Themes.fonts.getOrElse(s.fontChoice) { "系統字體" }) { nav.navigate("appearance") }
+                cfg("明暗與大小", listOf("跟隨系統", "淺色", "深色")[s.themeMode.coerceIn(0, 2)]) { nav.navigate("appearance") }
                 cfg("語言", listOf("跟隨系統", "繁體中文", "English")[s.language.coerceIn(0, 2)]) {
                     ask("語言", listOf(0 to "跟隨系統", 1 to "繁體中文", 2 to "English"), s.language) { v ->
                         repo.settings.update { it.copy(language = v) }
