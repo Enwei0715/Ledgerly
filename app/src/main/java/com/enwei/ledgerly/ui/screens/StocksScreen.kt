@@ -114,7 +114,9 @@ import com.enwei.ledgerly.data.NewsItem
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.UiStock
 import com.enwei.ledgerly.ui.components.AnimatedMoneyText
+import com.enwei.ledgerly.ui.components.AppIconFlowLoader
 import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
@@ -874,20 +876,13 @@ fun StocksScreen(
                                 .padding(6.dp),
                         ) {
                             if (isSearchingRemote && mergedSearchResults.isEmpty()) {
-                                Row(
+                                AppIconFlowLoader(
+                                    caption = if (isZh) "搜尋台 / 美 / 日 / 韓股市場中…" else "Searching TW / US / JP / KR…",
+                                    compact = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accentPrimary)
-                                    Text(
-                                        text = if (isZh) "搜尋台 / 美 / 日 / 韓股市場中…" else "Searching TW / US / JP / KR…",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
                             }
                             mergedSearchResults.forEach { (meta, existing) ->
                                 val (code, name, mkt) = meta
@@ -1059,7 +1054,13 @@ fun StocksScreen(
                     ) {
                         when (selectedTab) {
                             0 -> {
-                                if (state.holdings.isEmpty()) {
+                                if (!state.isLoaded || (state.isSyncing && state.holdings.isEmpty())) {
+                                    item {
+                                        FrostedFlowLoadingCard(
+                                            caption = if (isZh) "同步持股報價與走勢中…" else "Syncing holdings & market prices…",
+                                        )
+                                    }
+                                } else if (state.holdings.isEmpty()) {
                                     item {
                                         LedgerlyEmptyState(
                                             icon = Icons.AutoMirrored.Rounded.ShowChart,
@@ -1295,7 +1296,13 @@ fun StocksScreen(
                                     okFilter && okQ
                                 }
 
-                                if (filteredNews.isEmpty()) {
+                                if (!state.isLoaded || (state.isSyncing && state.newsData.items.isEmpty())) {
+                                    item {
+                                        FrostedFlowLoadingCard(
+                                            caption = if (isZh) "彙整台／美／日／韓市場新聞中…" else "Syncing market & holding news…",
+                                        )
+                                    }
+                                } else if (filteredNews.isEmpty()) {
                                     item {
                                         LedgerlyEmptyState(
                                             icon = Icons.Rounded.Newspaper,

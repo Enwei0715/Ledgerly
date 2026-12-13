@@ -85,14 +85,14 @@ fun PeriodPickerDrawer(
     ) {
         LiquidGlassSurface(
             shape = RoundedCornerShape(22.dp),
-            tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.54f) else Color(0xFFF3F6F3).copy(alpha = 0.66f),
+            tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
             blurRadius = 26.dp,
             borderOverride = BorderStroke(
-                0.75.dp,
-                Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+                0.8.dp,
+                Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.72f),
             ),
             shadowElevation = 10.dp,
-            showGlossyHighlight = false,
+            showGlossyHighlight = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),

@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
@@ -649,12 +650,15 @@ fun CalendarScreen(
                 }
             }
 
-            // Selected Day Ledger (Compact Empty State flush under heading when no overflow, or Scrollbar Transaction List)
-            if (selectedDayTx.isEmpty()) {
+            // Selected Day Ledger (Balanced compact empty card matching side margins, or Scrollbar Transaction List)
+            if (!state.isLoaded) {
+                FrostedFlowLoadingCard(
+                    caption = if (strings.locale.name.startsWith("ZH")) "載入日曆明細中…" else "Loading calendar entries…",
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            } else if (selectedDayTx.isEmpty()) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
@@ -675,11 +679,10 @@ fun CalendarScreen(
                         title = if (strings.locale.name.startsWith("ZH")) "當日尚無紀錄" else "No entries on this day",
                         description = if (strings.locale.name.startsWith("ZH")) "點選右下角 + 即可快速記帳，或點選上方有紀錄的日期檢視明細。" else "Tap + to record a transaction, or pick a highlighted day above.",
                         shimmerHint = if (strings.locale.name.startsWith("ZH")) "點選其他高亮日期可切換檢視" else "Select any marked date above",
-                        fillHeight = true,
+                        fillHeight = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = 14.dp),
                     )
                 }
             } else {

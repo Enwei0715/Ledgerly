@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.net.Cloud
 import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.components.AppIconFlowLoader
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
@@ -537,9 +539,10 @@ fun AiStockReportScreen(
                         }
 
                         if (state.aiChat.isLoading) {
-                            ShimmerText(
-                                text = if (isZh) "AI 正在結合即時新聞分析推演中…" else "Analyzing news & holdings context…",
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            AppIconFlowLoader(
+                                caption = if (isZh) "AI 正在結合即時新聞分析推演中…" else "Analyzing news & holdings context…",
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             )
                         }
 
@@ -623,7 +626,13 @@ fun AiStockReportScreen(
                 }
             }
 
-            if (visibleNews.isEmpty()) {
+            if (!state.isLoaded || (state.isSyncing && visibleNews.isEmpty())) {
+                item {
+                    FrostedFlowLoadingCard(
+                        caption = if (isZh) "同步即時市場報告與新聞中…" else "Syncing market report & news…",
+                    )
+                }
+            } else if (visibleNews.isEmpty()) {
                 item {
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.Newspaper,

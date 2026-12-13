@@ -228,11 +228,11 @@ fun FilterSearchScreen(
             ) {
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
-                    tint = if (ext.isDark) Color(0xFF151E19).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f),
-                    blurRadius = 24.dp,
+                    tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.54f) else Color(0xFFF3F6F3).copy(alpha = 0.68f),
+                    blurRadius = 26.dp,
                     borderHighlightAlpha = glassBorderAlpha,
-                    shadowElevation = 14.dp,
-                    showGlossyHighlight = false,
+                    shadowElevation = 12.dp,
+                    showGlossyHighlight = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -244,11 +244,13 @@ fun FilterSearchScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -277,19 +279,19 @@ fun FilterSearchScreen(
                             }
                         }
 
-                        // Type Filter Pills inside crisp Filters overlay + counts
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Type Filter Pills: full 5-item proportional single row without clipping
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = if (isZh) "交易類型" else "Type",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 2.dp),
                             )
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalEdgeFeather(rightFade = 24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val types = listOf(
                                     "ALL" to strings.allLabel,
@@ -298,37 +300,41 @@ fun FilterSearchScreen(
                                     "TRANSFER" to strings.transfer,
                                     "IOU" to strings.iou,
                                 )
-                                items(types) { (typeKey, label) ->
+                                types.forEach { (typeKey, label) ->
                                     val cnt = if (typeKey == "ALL") mergedSource.size else mergedSource.count { it.kind == typeKey }
                                     GlassFilterPill(
-                                        label = "$label ($cnt)",
+                                        label = "$label $cnt",
                                         selected = selectedType == typeKey,
                                         onClick = { selectedType = typeKey },
+                                        horizontalPadding = 4.dp,
+                                        centerText = true,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Time Range Pills: balanced 4-item proportional single row
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = if (isZh) "時段篩選" else "Time Period",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 2.dp),
                             )
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalEdgeFeather(rightFade = 24.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val timeRanges = listOf(
                                     "ALL" to (if (isZh) "全部" else "All"),
                                     "MONTH" to (if (isZh) "本月" else "Month"),
-                                    "3M" to (if (isZh) "近3月" else "3 Months"),
-                                    "YEAR" to (if (isZh) "今年" else "This Year"),
+                                    "3M" to (if (isZh) "近3月" else "3M"),
+                                    "YEAR" to (if (isZh) "今年" else "Year"),
                                 )
-                                items(timeRanges) { (key, lbl) ->
+                                timeRanges.forEach { (key, lbl) ->
                                     val cnt = when (key) {
                                         "MONTH" -> mergedSource.count { it.dateIso.startsWith(selectedYmPrefix) }
                                         "3M" -> mergedSource.count { it.dateIso >= threeMonthCutoff }
@@ -336,34 +342,39 @@ fun FilterSearchScreen(
                                         else -> mergedSource.size
                                     }
                                     GlassFilterPill(
-                                        label = "$lbl ($cnt)",
+                                        label = "$lbl $cnt",
                                         selected = selectedTimeRange == key,
                                         onClick = { selectedTimeRange = key },
+                                        horizontalPadding = 4.dp,
+                                        centerText = true,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
 
                         if (availableCategories.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = strings.tabCategories,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 2.dp),
                                 )
                                 LazyRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalEdgeFeather(rightFade = 24.dp),
+                                        .horizontalEdgeFeather(rightFade = 18.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     items(availableCategories) { cat ->
                                         val cnt = mergedSource.count { it.categoryMain == cat }
                                         GlassFilterPill(
-                                            label = "$cat ($cnt)",
+                                            label = "$cat $cnt",
                                             selected = selectedCategory == cat,
                                             onClick = { selectedCategory = if (selectedCategory == cat) "" else cat },
+                                            horizontalPadding = 11.dp,
                                         )
                                     }
                                 }
@@ -371,25 +382,27 @@ fun FilterSearchScreen(
                         }
 
                         if (availableAccounts.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = strings.navAssets,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 2.dp),
                                 )
                                 LazyRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalEdgeFeather(rightFade = 24.dp),
+                                        .horizontalEdgeFeather(rightFade = 18.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     items(availableAccounts) { acc ->
                                         val cnt = mergedSource.count { it.accountName == acc }
                                         GlassFilterPill(
-                                            label = "$acc ($cnt)",
+                                            label = "$acc $cnt",
                                             selected = selectedAccount == acc,
                                             onClick = { selectedAccount = if (selectedAccount == acc) "" else acc },
+                                            horizontalPadding = 11.dp,
                                         )
                                     }
                                 }

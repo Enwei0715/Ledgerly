@@ -32,6 +32,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -1420,6 +1421,36 @@ private fun MainRoot(
                 biometricEnabled = state.settings.biometric,
                 onUnlocked = onUnlocked,
             )
+        }
+
+        // Full-screen LiquidLogoLoadingView blocking overlay until main DB/home data finishes loading
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !state.isLoaded,
+            enter = androidx.compose.animation.EnterTransition.None,
+            exit = fadeOut(tween(420, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 1.03f, animationSpec = tween(420, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .ambientGlassCanvas(isDark)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { viewCtx ->
+                        com.enwei.ledgerly.ui.components.LiquidLogoLoadingView(viewCtx).apply {
+                            trackAlpha = if (isDark) 0.14f else 0.12f
+                        }
+                    },
+                    modifier = Modifier.size(164.dp),
+                )
+            }
         }
     }
 }

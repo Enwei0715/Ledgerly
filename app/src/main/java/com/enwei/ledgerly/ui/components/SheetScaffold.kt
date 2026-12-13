@@ -659,93 +659,174 @@ fun SheetScaffold(
         }
 
         val sheetInner: @Composable () -> Unit = {
+            val outerGlassCtx = LocalLiquidGlassContext.current
             Box(
                 modifier = if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize(),
             ) {
-                Column(
-                    modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
-                        .then(if (isPushScreen) Modifier.padding(top = topSafe) else Modifier.padding(top = 12.dp)),
-                ) {
-                    // Header Row (only non-scrollable strip binds direct downward pull-to-dismiss)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = hPad)
-                            .height(48.dp)
-                            .then(
-                                if (!isPushScreen) {
-                                    Modifier.pointerInput(dismissThresholdPx) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(requireUnconsumed = false)
-                                            val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                                                if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
-                                                    change.consume()
-                                                    isDragging = true
-                                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
-                                                }
-                                            }
-                                            if (dragStart != null && isDragging) {
-                                                verticalDrag(dragStart.id) { change ->
-                                                    if (!change.isConsumed) {
-                                                        val dy = change.positionChange().y
+                LiquidGlassBackdrop(
+                    modifier = if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize(),
+                ) { overlayBackdropMod ->
+                    // Full-bleed blurred background + body layer (starts at y = 0 behind Header so
+                    // RenderEffect TileMode.CLAMP never paints a white edge band under the Header Row).
+                    // Preserve outerGlassCtx inside body so child glass cards never create a self-referential RenderNode cycle!
+                    Box(
+                        modifier = (if (useWrapHeight) {
+                            Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight()
+                        } else {
+                            Modifier.fillMaxSize()
+                        })
+                            .then(overlayBackdropMod)
+                            .gestureFocusBlur(
+                                blurFraction = overlayBlurFraction * 0.78f,
+                                maxBlur = 14.dp,
+                                minScale = 1f,
+                            ),
+                    ) {
+                        Column(
+                            modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
+                                .then(if (isPushScreen) Modifier.padding(top = topSafe) else Modifier.padding(top = 12.dp))
+                                .padding(top = 48.dp + 6.dp)
+                                .padding(horizontal = hPad)
+                                .navigationBarsPadding()
+                                .padding(bottom = if (isPushScreen) 0.dp else 14.dp),
+                        ) {
+                            CompositionLocalProvider(
+                                LocalSheetEdgeInset provides hPad,
+                                LocalLiquidGlassContext provides outerGlassCtx,
+                            ) {
+                                content()
+                            }
+                        }
+                    }
+
+                    // Full-bleed uniform dim scrim covering BOTH header & body (zero horizontal brightness seam!)
+                    if (overlayBlurFraction > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(Color.Black.copy(alpha = (if (ext.isDark) 0.36f else 0.16f) * overlayBlurFraction))
+                                .then(
+                                    if (overlayActive && onOverlayDismiss != null) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = onOverlayDismiss,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
+
+                    // Foreground Header Row + Floating Overlay Content
+                    Column(
+                        modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
+                            .then(if (isPushScreen) Modifier.padding(top = topSafe) else Modifier.padding(top = 12.dp)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = hPad)
+                                .height(48.dp)
+                                .then(
+                                    if (!isPushScreen) {
+                                        Modifier.pointerInput(dismissThresholdPx) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                                    if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                                         change.consume()
-                                                        dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                                        isDragging = true
+                                                        dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
                                                     }
                                                 }
-                                                isDragging = false
-                                                if (dragOffsetY > dismissThresholdPx) {
-                                                    dismissNow(fromDrag = true)
-                                                } else {
-                                                    dragOffsetY = 0f
+                                                if (dragStart != null && isDragging) {
+                                                    verticalDrag(dragStart.id) { change ->
+                                                        if (!change.isConsumed) {
+                                                            val dy = change.positionChange().y
+                                                            change.consume()
+                                                            dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                                        }
+                                                    }
+                                                    isDragging = false
+                                                    if (dragOffsetY > dismissThresholdPx) {
+                                                        dismissNow(fromDrag = true)
+                                                    } else {
+                                                        dragOffsetY = 0f
+                                                    }
                                                 }
                                             }
                                         }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showBackButton && !isLeftHandMode) {
+                                SlimIconCircle(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = backLabel,
+                                    onClick = { dismissNow() },
+                                    visualSize = 36.dp,
+                                    iconSize = 18.dp,
+                                    containerColor = colors.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .padding(end = 4.dp)
+                                        .testTag("sheet_back_button"),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = if (isLeftHandMode) Arrangement.End else Arrangement.Start,
+                            ) {
+                                if (onTitleClick != null) {
+                                    val titleChevronRotation by animateFloatAsState(
+                                        targetValue = if (titleExpanded) 180f else 0f,
+                                        animationSpec = tween(durationMillis = 220),
+                                        label = "sheet_title_chevron",
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .pressableScale(
+                                                pressedScale = 0.96f,
+                                                shape = RoundedCornerShape(14.dp),
+                                                haptic = HapticStyle.NONE,
+                                                onClick = onTitleClick,
+                                            )
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.headlineLarge.copy(
+                                                fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
+                                                lineHeight = if (isCompact) 26.sp else 30.sp,
+                                            ),
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .graphicsLayer { rotationZ = titleChevronRotation },
+                                        )
                                     }
                                 } else {
-                                    Modifier
-                                },
-                            ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showBackButton && !isLeftHandMode) {
-                            SlimIconCircle(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = backLabel,
-                                onClick = { dismissNow() },
-                                visualSize = 36.dp,
-                                iconSize = 18.dp,
-                                containerColor = colors.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .testTag("sheet_back_button"),
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = if (isLeftHandMode) Arrangement.End else Arrangement.Start,
-                        ) {
-                            if (onTitleClick != null) {
-                                val titleChevronRotation by animateFloatAsState(
-                                    targetValue = if (titleExpanded) 180f else 0f,
-                                    animationSpec = tween(durationMillis = 220),
-                                    label = "sheet_title_chevron",
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .pressableScale(
-                                            pressedScale = 0.96f,
-                                            shape = RoundedCornerShape(14.dp),
-                                            haptic = HapticStyle.NONE,
-                                            onClick = onTitleClick,
-                                        )
-                                        .padding(vertical = 4.dp),
-                                ) {
                                     Text(
                                         text = title,
                                         style = MaterialTheme.typography.headlineLarge.copy(
@@ -758,104 +839,27 @@ fun SheetScaffold(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .graphicsLayer { rotationZ = titleChevronRotation },
-                                    )
                                 }
-                            } else {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
-                                        lineHeight = if (isCompact) 26.sp else 30.sp,
-                                    ),
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                Spacer(Modifier.width(8.dp))
+                                headerExtra()
+                            }
+
+                            if (showBackButton && isLeftHandMode) {
+                                SlimIconCircle(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = backLabel,
+                                    onClick = { dismissNow() },
+                                    visualSize = 36.dp,
+                                    iconSize = 18.dp,
+                                    containerColor = colors.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .padding(start = 4.dp)
+                                        .testTag("sheet_back_button"),
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            headerExtra()
                         }
 
-                        if (showBackButton && isLeftHandMode) {
-                            SlimIconCircle(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = backLabel,
-                                onClick = { dismissNow() },
-                                visualSize = 36.dp,
-                                iconSize = 18.dp,
-                                containerColor = colors.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .padding(start = 4.dp)
-                                    .testTag("sheet_back_button"),
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    Box(
-                        modifier = if (useWrapHeight) {
-                            Modifier
-                                .fillMaxWidth()
-                                .wrapContentHeight()
-                        } else {
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        },
-                    ) {
-                        LiquidGlassBackdrop(
-                            modifier = (if (useWrapHeight) {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .wrapContentHeight()
-                            } else {
-                                Modifier.fillMaxSize()
-                            }).gestureFocusBlur(
-                                blurFraction = overlayBlurFraction * 0.78f,
-                                maxBlur = 14.dp,
-                                minScale = 1f,
-                            ),
-                        ) { _ ->
-                            Column(
-                                modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
-                                    .padding(horizontal = hPad)
-                                    .navigationBarsPadding()
-                                    .padding(bottom = if (isPushScreen) 0.dp else 14.dp),
-                            ) {
-                                CompositionLocalProvider(LocalSheetEdgeInset provides hPad) {
-                                    content()
-                                }
-                            }
-                        }
-
-                        if (overlayBlurFraction > 0.01f) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(Color.Black.copy(alpha = (if (ext.isDark) 0.40f else 0.18f) * overlayBlurFraction))
-                                    .then(
-                                        if (overlayActive && onOverlayDismiss != null) {
-                                            Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                onClick = onOverlayDismiss,
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            )
-                        }
+                        Spacer(Modifier.height(6.dp))
 
                         Box(
                             modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())

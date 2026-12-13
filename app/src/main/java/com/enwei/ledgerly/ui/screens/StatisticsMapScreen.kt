@@ -107,6 +107,7 @@ import com.enwei.ledgerly.data.PlaceHints
 import com.enwei.ledgerly.net.StoreMapClient
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.UiTransaction
+import com.enwei.ledgerly.ui.components.CustomPeriodRangeRow
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.GlassSegmentedControl
@@ -118,6 +119,7 @@ import com.enwei.ledgerly.ui.components.PeriodPickerDrawer
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.ThemedDatePickerDialog
 import com.enwei.ledgerly.ui.components.TransactionRow
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
@@ -173,6 +175,7 @@ fun StatisticsMapScreen(
     var statsRange by remember { mutableStateOf("MONTH") } // MONTH, 3M, YEAR, ALL, CUSTOM
     var customStartDate by remember { mutableStateOf(LocalDate.now().minusMonths(1)) }
     var customEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var pickingDateTarget by remember { mutableIntStateOf(0) } // 1 = start, 2 = end
     var periodPickerOpen by remember { mutableStateOf(false) }
 
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
@@ -416,8 +419,16 @@ fun StatisticsMapScreen(
                     enter = fadeIn(tween(180)) + expandVertically(tween(200)),
                     exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
                 ) {
-                    FrostedGlassCard(
-                        shape = RoundedCornerShape(18.dp),
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+                        blurRadius = 26.dp,
+                        borderOverride = BorderStroke(
+                            0.8.dp,
+                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.72f),
+                        ),
+                        shadowElevation = 10.dp,
+                        showGlossyHighlight = true,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -453,54 +464,13 @@ fun StatisticsMapScreen(
                                 }
                             }
                             if (statsRange == "CUSTOM") {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SlimActionPill(
-                                        onClick = {
-                                            android.app.DatePickerDialog(
-                                                ctx,
-                                                { _, y, m, d -> customStartDate = LocalDate.of(y, m + 1, d) },
-                                                customStartDate.year,
-                                                customStartDate.monthValue - 1,
-                                                customStartDate.dayOfMonth,
-                                            ).show()
-                                        },
-                                        containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                                        horizontalPadding = 12.dp,
-                                        verticalPadding = 7.dp,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = if (isZh) "起 ${customStartDate}" else "From $customStartDate",
-                                            style = MaterialTheme.typography.labelMedium.tabular,
-                                            color = colors.onSurface,
-                                        )
-                                    }
-                                    SlimActionPill(
-                                        onClick = {
-                                            android.app.DatePickerDialog(
-                                                ctx,
-                                                { _, y, m, d -> customEndDate = LocalDate.of(y, m + 1, d) },
-                                                customEndDate.year,
-                                                customEndDate.monthValue - 1,
-                                                customEndDate.dayOfMonth,
-                                            ).show()
-                                        },
-                                        containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                                        horizontalPadding = 12.dp,
-                                        verticalPadding = 7.dp,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = if (isZh) "迄 ${customEndDate}" else "To $customEndDate",
-                                            style = MaterialTheme.typography.labelMedium.tabular,
-                                            color = colors.onSurface,
-                                        )
-                                    }
-                                }
+                                CustomPeriodRangeRow(
+                                    startDate = customStartDate,
+                                    endDate = customEndDate,
+                                    isZh = isZh,
+                                    onPickStart = { pickingDateTarget = 1 },
+                                    onPickEnd = { pickingDateTarget = 2 },
+                                )
                             }
                         }
                     }
@@ -1812,6 +1782,20 @@ fun StatisticsMapScreen(
         }
     }
 }
+
+    if (pickingDateTarget != 0) {
+        val isStart = pickingDateTarget == 1
+        ThemedDatePickerDialog(
+            initialDate = if (isStart) customStartDate else customEndDate,
+            title = if (isStart) (if (isZh) "選擇開始日期" else "Start Date") else (if (isZh) "選擇結束日期" else "End Date"),
+            isZh = isZh,
+            onDismiss = { pickingDateTarget = 0 },
+            onConfirm = { picked ->
+                if (isStart) customStartDate = picked else customEndDate = picked
+                pickingDateTarget = 0
+            },
+        )
+    }
 }
 
 @Composable

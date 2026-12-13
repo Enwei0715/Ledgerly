@@ -110,6 +110,7 @@ import com.enwei.ledgerly.ui.UiAccount
 import com.enwei.ledgerly.ui.components.AccountEditorModal
 import com.enwei.ledgerly.ui.components.AnimatedMoneyText
 import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
@@ -682,7 +683,13 @@ fun AssetsScreen(
                             contentPadding = PaddingValues(start = hPad, end = hPad, top = 8.dp, bottom = bottomClearance),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (state.accounts.isEmpty()) {
+                            if (!state.isLoaded) {
+                                item {
+                                    FrostedFlowLoadingCard(
+                                        caption = if (isZh) "載入帳戶與資產中…" else "Loading accounts & balances…",
+                                    )
+                                }
+                            } else if (state.accounts.isEmpty()) {
                                 item {
                                     LedgerlyEmptyState(
                                         icon = Icons.Rounded.AccountBalanceWallet,

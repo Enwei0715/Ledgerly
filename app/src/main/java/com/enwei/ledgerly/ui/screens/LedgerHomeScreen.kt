@@ -69,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -110,6 +111,7 @@ import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.UiTransaction
 import com.enwei.ledgerly.ui.components.AnimatedMoneyText
 import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.PeriodPickerDrawer
@@ -124,6 +126,7 @@ import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext
 import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
 import com.enwei.ledgerly.ui.effects.gestureFocusBlur
 import com.enwei.ledgerly.ui.effects.pressableScale
@@ -217,257 +220,130 @@ fun LedgerHomeScreen(
                 .fillMaxSize()
                 .ambientGlassCanvas(ext.isDark),
         )
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-        val hPad = adaptiveHorizontalPadding(maxWidth)
-        Column(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxSize()
-                .padding(top = topSafe),
-        ) {
-            // Seamless Sticky Header (blends cleanly onto ambientGlassCanvas with zero color seam)
-            Row(
+        val homeAmbientGlassCtx = LocalLiquidGlassContext.current
+        LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { drawerBackdropMod ->
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = hPad, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxSize()
+                    .then(drawerBackdropMod)
+                    .gestureFocusBlur(blurFraction = drawerBlurFraction, maxBlur = 12.dp, minScale = 1f),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = strings.navLedger,
-                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 26.sp),
-                        color = colors.onSurface,
-                    )
-                    LiquidGlassSurface(
-                        shape = CircleShape,
-                        tint = glassPillTint,
-                        blurRadius = 14.dp,
-                        borderHighlightAlpha = glassBorderAlpha,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .pressableScale(
-                                pressedScale = 0.94f,
-                                shape = CircleShape,
-                                haptic = HapticStyle.NONE,
-                                onClick = { periodDrawerOpen = !periodDrawerOpen },
-                            )
-                            .testTag("month_picker_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = state.selectedPeriodLabel,
-                                style = MaterialTheme.typography.labelMedium.tabular,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentPrimary,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = "Select Month",
-                                tint = accentPrimary,
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .graphicsLayer { rotationZ = chevronRotation },
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LiquidGlassSurface(
-                        shape = CircleShape,
-                        tint = glassPillTint,
-                        blurRadius = 14.dp,
-                        borderHighlightAlpha = glassBorderAlpha,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .pressableScale(
-                                pressedScale = 0.94f,
-                                shape = CircleShape,
-                                haptic = HapticStyle.NONE,
-                                onClick = onOpenStats,
-                            )
-                            .testTag("stats_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BarChart,
-                                contentDescription = strings.stats,
-                                tint = accentPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = strings.stats,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface,
-                            )
-                        }
-                    }
-
-                    LiquidGlassSurface(
-                        shape = CircleShape,
-                        tint = glassPillTint,
-                        blurRadius = 14.dp,
-                        borderHighlightAlpha = glassBorderAlpha,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .onGloballyPositioned { coords ->
-                                onSettingsAnchorBounds(coords.boundsInRoot())
-                            }
-                            .pressableScale(
-                                pressedScale = 0.92f,
-                                shape = CircleShape,
-                                haptic = HapticStyle.NONE,
-                                onClick = onOpenSettings,
-                            )
-                            .testTag("settings_button"),
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = strings.navSettings,
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            val density = LocalDensity.current
-            val listState = rememberLazyListState()
-            val maxCollapsePx = with(density) { 164.dp.toPx() }
-            var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
-            var isNestedDragging by remember { mutableStateOf(false) }
-            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
-
-            val snapHeroState: (Float) -> Unit = remember {
-                { vy ->
-                    isNestedDragging = false
-                    if (vy > 850f &&
-                        heroCollapseRaw > 0f &&
-                        listState.firstVisibleItemIndex == 0 &&
-                        listState.firstVisibleItemScrollOffset == 0
-                    ) {
-                        haptics.selection()
-                        heroCollapseRaw = 0f
-                    } else if (heroCollapseRaw in 0.04f..0.96f) {
-                        val next = when {
-                            vy > 420f -> 0f
-                            vy < -420f -> 1f
-                            heroCollapseRaw >= 0.42f -> 1f
-                            else -> 0f
-                        }
-                        if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
-                            haptics.selection()
-                        }
-                        heroCollapseRaw = next
-                    }
-                }
-            }
-
-            LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
-                if (!listState.isScrollInProgress && !isNestedDragging && heroCollapseRaw in 0.03f..0.97f) {
-                    heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
-                }
-            }
-
-            val heroNestedScroll = remember(listState, maxCollapsePx) {
-                object : NestedScrollConnection {
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                        val dy = available.y
-                        if (dy < 0f && heroCollapseRaw < 1f) {
-                            isNestedDragging = true
-                            val prev = heroCollapseRaw
-                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
-                            val consumedDelta = (heroCollapseRaw - prev) * maxCollapsePx
-                            return Offset(0f, -consumedDelta)
-                        }
-                        if (dy > 0f && heroCollapseRaw > 0f &&
-                            listState.firstVisibleItemIndex == 0 &&
-                            listState.firstVisibleItemScrollOffset == 0
-                        ) {
-                            isNestedDragging = true
-                            val prev = heroCollapseRaw
-                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
-                            val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
-                            return Offset(0f, consumedDelta)
-                        }
-                        return Offset.Zero
-                    }
-
-                    override fun onPostScroll(
-                        consumed: Offset,
-                        available: Offset,
-                        source: NestedScrollSource,
-                    ): Offset {
-                        val dy = available.y
-                        if (dy > 0f && heroCollapseRaw > 0f) {
-                            isNestedDragging = true
-                            val prev = heroCollapseRaw
-                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
-                            val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
-                            return Offset(0f, consumedDelta)
-                        }
-                        return Offset.Zero
-                    }
-
-                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                        snapHeroState(available.y)
-                        return Velocity.Zero
-                    }
-                }
-            }
-
-            val collapseProgress by animateFloatAsState(
-                targetValue = heroCollapseRaw,
-                animationSpec = if (isNestedDragging) {
-                    snap()
-                } else {
-                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                },
-                label = "hero_suction_collapse",
-            )
-            LaunchedEffect(collapseProgress) {
-                if (collapseProgress >= 0.72f) {
-                    onHeroCollapsed()
-                }
-            }
-
-            // Content stage + Floating Overlay Month Picker (does not push list down)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .nestedScroll(heroNestedScroll),
-            ) {
+                CompositionLocalProvider(LocalLiquidGlassContext provides homeAmbientGlassCtx) {
+                val hPad = adaptiveHorizontalPadding(maxWidth)
                 Column(
                     modifier = Modifier
+                        .widthIn(max = 600.dp)
                         .fillMaxSize()
-                        .gestureFocusBlur(blurFraction = drawerBlurFraction, maxBlur = 12.dp, minScale = 0.975f),
+                        .padding(top = topSafe + 56.dp),
                 ) {
+                    val density = LocalDensity.current
+                    val listState = rememberLazyListState()
+                    val maxCollapsePx = with(density) { 164.dp.toPx() }
+                    var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
+                    var isNestedDragging by remember { mutableStateOf(false) }
+                    var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+
+                    val snapHeroState: (Float) -> Unit = remember {
+                        { vy ->
+                            isNestedDragging = false
+                            if (vy > 850f &&
+                                heroCollapseRaw > 0f &&
+                                listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                            ) {
+                                haptics.selection()
+                                heroCollapseRaw = 0f
+                            } else if (heroCollapseRaw in 0.04f..0.96f) {
+                                val next = when {
+                                    vy > 420f -> 0f
+                                    vy < -420f -> 1f
+                                    heroCollapseRaw >= 0.42f -> 1f
+                                    else -> 0f
+                                }
+                                if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
+                                    haptics.selection()
+                                }
+                                heroCollapseRaw = next
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
+                        if (!listState.isScrollInProgress && !isNestedDragging && heroCollapseRaw in 0.03f..0.97f) {
+                            heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
+                        }
+                    }
+
+                    val heroNestedScroll = remember(listState, maxCollapsePx) {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                val dy = available.y
+                                if (dy < 0f && heroCollapseRaw < 1f) {
+                                    isNestedDragging = true
+                                    val prev = heroCollapseRaw
+                                    heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                    val consumedDelta = (heroCollapseRaw - prev) * maxCollapsePx
+                                    return Offset(0f, -consumedDelta)
+                                }
+                                if (dy > 0f && heroCollapseRaw > 0f &&
+                                    listState.firstVisibleItemIndex == 0 &&
+                                    listState.firstVisibleItemScrollOffset == 0
+                                ) {
+                                    isNestedDragging = true
+                                    val prev = heroCollapseRaw
+                                    heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                    val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                                    return Offset(0f, consumedDelta)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                val dy = available.y
+                                if (dy > 0f && heroCollapseRaw > 0f) {
+                                    isNestedDragging = true
+                                    val prev = heroCollapseRaw
+                                    heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                    val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                                    return Offset(0f, consumedDelta)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                                snapHeroState(available.y)
+                                return Velocity.Zero
+                            }
+                        }
+                    }
+
+                    val collapseProgress by animateFloatAsState(
+                        targetValue = heroCollapseRaw,
+                        animationSpec = if (isNestedDragging) {
+                            snap()
+                        } else {
+                            spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                        },
+                        label = "hero_suction_collapse",
+                    )
+                    LaunchedEffect(collapseProgress) {
+                        if (collapseProgress >= 0.72f) {
+                            onHeroCollapsed()
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .nestedScroll(heroNestedScroll),
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
                     val expandedHeightDp = if (expandedHeroHeightPx > 0) {
                         with(density) { expandedHeroHeightPx.toDp() }
                     } else {
@@ -1005,7 +881,13 @@ fun LedgerHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
 
-                    if (groupedByDate.isEmpty()) {
+                    if (!state.isLoaded) {
+                        item {
+                            FrostedFlowLoadingCard(
+                                caption = if (strings.locale == AppLocale.EN_TWD) "Loading ledger cards…" else "正在載入帳本與卡片資料…",
+                            )
+                        }
+                    } else if (groupedByDate.isEmpty()) {
                         item {
                             LedgerlyEmptyState(
                                 icon = Icons.AutoMirrored.Rounded.ReceiptLong,
@@ -1085,47 +967,192 @@ fun LedgerHomeScreen(
                     }
                 }
 
-                // Scrim + Floating Period Picker Overlay (blurred background without jumping list)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = periodDrawerOpen,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(150)),
+                        BottomEdgeFadeScrim(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .zIndex(2f),
+                        )
+                    }
+                }
+                }
+            }
+
+            // Full-bleed Scrim when Period Picker is open (zero horizontal seam under Header Row!)
+            if (drawerBlurFraction > 0.01f) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(4f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { periodDrawerOpen = false },
-                    )
-                }
-
-                PeriodPickerDrawer(
-                    visible = periodDrawerOpen,
-                    year = pickerYear,
-                    selectedMonth = state.selectedMonth,
-                    onYearChange = { pickerYear = it },
-                    onSelectMonth = { m ->
-                        onSelectPeriod(pickerYear, m)
-                        periodDrawerOpen = false
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = hPad, vertical = 2.dp)
-                        .zIndex(5f),
-                )
-
-                BottomEdgeFadeScrim(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .zIndex(2f),
+                        .background(Color.Black.copy(alpha = (if (ext.isDark) 0.34f else 0.14f) * drawerBlurFraction))
+                        .then(
+                            if (periodDrawerOpen) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { periodDrawerOpen = false }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .zIndex(3f),
                 )
             }
-        }
+
+            // Foreground Header Row + Floating Period Picker Overlay inside full-screen BoxWithConstraints
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(5f),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val fgHPad = adaptiveHorizontalPadding(maxWidth)
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxSize()
+                        .padding(top = topSafe),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = fgHPad, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = strings.navLedger,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 26.sp),
+                                color = colors.onSurface,
+                            )
+                            LiquidGlassSurface(
+                                shape = CircleShape,
+                                tint = glassPillTint,
+                                blurRadius = 14.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.NONE,
+                                        onClick = { periodDrawerOpen = !periodDrawerOpen },
+                                    )
+                                    .testTag("month_picker_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = state.selectedPeriodLabel,
+                                        style = MaterialTheme.typography.labelMedium.tabular,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentPrimary,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = "Select Month",
+                                        tint = accentPrimary,
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation },
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LiquidGlassSurface(
+                                shape = CircleShape,
+                                tint = glassPillTint,
+                                blurRadius = 14.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.NONE,
+                                        onClick = onOpenStats,
+                                    )
+                                    .testTag("stats_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BarChart,
+                                        contentDescription = strings.stats,
+                                        tint = accentPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = strings.stats,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                            }
+
+                            LiquidGlassSurface(
+                                shape = CircleShape,
+                                tint = glassPillTint,
+                                blurRadius = 14.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .onGloballyPositioned { coords ->
+                                        onSettingsAnchorBounds(coords.boundsInRoot())
+                                    }
+                                    .pressableScale(
+                                        pressedScale = 0.92f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.NONE,
+                                        onClick = onOpenSettings,
+                                    )
+                                    .testTag("settings_button"),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = strings.navSettings,
+                                        tint = colors.onSurface,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    PeriodPickerDrawer(
+                        visible = periodDrawerOpen,
+                        year = pickerYear,
+                        selectedMonth = state.selectedMonth,
+                        onYearChange = { pickerYear = it },
+                        onSelectMonth = { m ->
+                            onSelectPeriod(pickerYear, m)
+                            periodDrawerOpen = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = fgHPad, vertical = 2.dp),
+                    )
+                }
+            }
         }
     }
 

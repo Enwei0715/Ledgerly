@@ -100,6 +100,7 @@ import com.enwei.ledgerly.core.Market
 import com.enwei.ledgerly.core.marketOf
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.UiStock
+import com.enwei.ledgerly.ui.components.AppIconFlowLoader
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.GlassSegmentedControl
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
@@ -1155,11 +1156,19 @@ fun StockDetailScreen(
                                         .height(130.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = if (isZh) "尚無足夠歷史價位點，請先同步市場報價" else "Sync quotes for price history",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
+                                    if (barsLoading) {
+                                        AppIconFlowLoader(
+                                            caption = if (isZh) "載入歷史 K 線走勢中…" else "Loading historical K-line…",
+                                            compact = true,
+                                            modifier = Modifier.fillMaxWidth(0.8f),
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (isZh) "尚無足夠歷史價位點，請先同步市場報價" else "Sync quotes for price history",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             } else {
                                 val upColor = ext.candleUp

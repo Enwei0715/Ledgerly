@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.data.Friends
 import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.components.CustomPeriodRangeRow
+import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
@@ -95,6 +97,7 @@ import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.ThemedDatePickerDialog
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.iconForKey
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
@@ -147,6 +150,7 @@ fun SplitLedgerScreen(
     var splitRange by remember { mutableStateOf("1M") } // 1M, 3M, YEAR, ALL, CUSTOM
     var customStartDate by remember { mutableStateOf(LocalDate.now().minusMonths(1)) }
     var customEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var pickingDateTarget by remember { mutableStateOf(0) } // 1 = start, 2 = end
     var periodPickerOpen by remember { mutableStateOf(false) }
     var showNewSplitSheet by remember { mutableStateOf(false) }
     var showFriendQrSheet by remember { mutableStateOf(false) }
@@ -271,8 +275,16 @@ fun SplitLedgerScreen(
                 enter = fadeIn(tween(180)) + expandVertically(tween(200)),
                 exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
             ) {
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(18.dp),
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+                    blurRadius = 26.dp,
+                    borderOverride = BorderStroke(
+                        0.8.dp,
+                        Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.72f),
+                    ),
+                    shadowElevation = 10.dp,
+                    showGlossyHighlight = true,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -308,54 +320,13 @@ fun SplitLedgerScreen(
                             }
                         }
                         if (splitRange == "CUSTOM") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SlimActionPill(
-                                    onClick = {
-                                        android.app.DatePickerDialog(
-                                            ctx,
-                                            { _, y, m, d -> customStartDate = LocalDate.of(y, m + 1, d) },
-                                            customStartDate.year,
-                                            customStartDate.monthValue - 1,
-                                            customStartDate.dayOfMonth,
-                                        ).show()
-                                    },
-                                    containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                                    horizontalPadding = 12.dp,
-                                    verticalPadding = 7.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = if (isZh) "起 $customStartDate" else "From $customStartDate",
-                                        style = MaterialTheme.typography.labelMedium.tabular,
-                                        color = colors.onSurface,
-                                    )
-                                }
-                                SlimActionPill(
-                                    onClick = {
-                                        android.app.DatePickerDialog(
-                                            ctx,
-                                            { _, y, m, d -> customEndDate = LocalDate.of(y, m + 1, d) },
-                                            customEndDate.year,
-                                            customEndDate.monthValue - 1,
-                                            customEndDate.dayOfMonth,
-                                        ).show()
-                                    },
-                                    containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                                    horizontalPadding = 12.dp,
-                                    verticalPadding = 7.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = if (isZh) "迄 $customEndDate" else "To $customEndDate",
-                                        style = MaterialTheme.typography.labelMedium.tabular,
-                                        color = colors.onSurface,
-                                    )
-                                }
-                            }
+                            CustomPeriodRangeRow(
+                                startDate = customStartDate,
+                                endDate = customEndDate,
+                                isZh = isZh,
+                                onPickStart = { pickingDateTarget = 1 },
+                                onPickEnd = { pickingDateTarget = 2 },
+                            )
                         }
                     }
                 }
@@ -755,7 +726,13 @@ fun SplitLedgerScreen(
                 )
             }
 
-            if (visibleSplits.isEmpty()) {
+            if (!state.isLoaded || (state.friendSyncBusy && visibleSplits.isEmpty())) {
+                item {
+                    FrostedFlowLoadingCard(
+                        caption = if (isZh) "同步好友與往來明細中…" else "Syncing friends & split ledger…",
+                    )
+                }
+            } else if (visibleSplits.isEmpty()) {
                 item {
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.Group,
@@ -1291,6 +1268,20 @@ fun SplitLedgerScreen(
                 Spacer(Modifier.height(10.dp))
             }
         }
+    }
+
+    if (pickingDateTarget != 0) {
+        val isStart = pickingDateTarget == 1
+        ThemedDatePickerDialog(
+            initialDate = if (isStart) customStartDate else customEndDate,
+            title = if (isStart) (if (isZh) "選擇開始日期" else "Start Date") else (if (isZh) "選擇結束日期" else "End Date"),
+            isZh = isZh,
+            onDismiss = { pickingDateTarget = 0 },
+            onConfirm = { picked ->
+                if (isStart) customStartDate = picked else customEndDate = picked
+                pickingDateTarget = 0
+            },
+        )
     }
 }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="LiquidLogoLoadingView">
+        <attr name="lll_drawDuration" format="integer" />
+        <attr name="lll_holdDuration" format="integer" />
+        <attr name="lll_retractDuration" format="integer" />
+        <attr name="lll_restDuration" format="integer" />
+        <attr name="lll_liquidAmount" format="float" />
+        <attr name="lll_trackAlpha" format="float" />
+    </declare-styleable>
+</resources>
