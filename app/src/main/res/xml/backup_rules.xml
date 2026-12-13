@@ -7,7 +7,10 @@
     <exclude domain="sharedpref" path="api_budget.xml" />
     <exclude domain="sharedpref" path="local_ai.xml" />
     <exclude domain="sharedpref" path="lock_state.xml" />
-        <exclude domain="sharedpref" path="backup_key.xml" />
+    <exclude domain="sharedpref" path="backup_key.xml" />
+    <exclude domain="sharedpref" path="cloud_auth.xml" />
+    <exclude domain="sharedpref" path="db_vault.xml" />
+    <exclude domain="sharedpref" path="adb_key_meta.xml" />
     <exclude domain="file" path="pre_restore.lgbak" />
     <exclude domain="file" path="places/" />
 </full-backup-content>

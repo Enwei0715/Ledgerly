@@ -40,3 +40,9 @@ it("收進的新聞只寫入新的或有變動的", async () => {
   expect(out[0].tagged).toBe(true);
   expect(out[0].content).toBe("比較長的內容");
 });
+
+it("prune cleans up ask_usage alongside items and reports", async () => {
+  const { db, sqls } = fakeD1();
+  await new D1Store(db).prune(1000, "2026-11-01");
+  expect(sqls.some(s => s.includes("DELETE FROM ask_usage"))).toBe(true);
+});

@@ -1,0 +1,1520 @@
+package com.enwei.ledgerly.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.enwei.ledgerly.BuildConfig
+import com.enwei.ledgerly.LedgerlyApp
+import com.enwei.ledgerly.core.AskPayload
+import com.enwei.ledgerly.core.Market
+import com.enwei.ledgerly.core.Money
+import com.enwei.ledgerly.core.StockCalc
+import com.enwei.ledgerly.core.StockSide
+import com.enwei.ledgerly.core.marketOf
+import com.enwei.ledgerly.data.AccountEntity
+import com.enwei.ledgerly.data.AccountType
+import com.enwei.ledgerly.data.AppSettings
+import com.enwei.ledgerly.data.CategoryEntity
+import com.enwei.ledgerly.data.DailyReport
+import com.enwei.ledgerly.data.FeedImport
+import com.enwei.ledgerly.data.Friends
+import com.enwei.ledgerly.data.FullBackupIO
+import com.enwei.ledgerly.data.KeyNews
+import com.enwei.ledgerly.data.NewsItem
+import com.enwei.ledgerly.data.PlaceHints
+import com.enwei.ledgerly.data.PriceAlert
+import com.enwei.ledgerly.data.StockTradeEntity
+import com.enwei.ledgerly.data.ThemeDigest
+import com.enwei.ledgerly.data.TxnEntity
+import com.enwei.ledgerly.data.TxnSource
+import com.enwei.ledgerly.data.TxnStatus
+import com.enwei.ledgerly.data.TxnType
+import com.enwei.ledgerly.data.debtPerson
+import com.enwei.ledgerly.data.recordDebtMove
+import com.enwei.ledgerly.data.refreshNews
+import com.enwei.ledgerly.data.saveWithSplits
+import com.enwei.ledgerly.data.toLocalDate
+import com.enwei.ledgerly.data.toMillis
+import com.enwei.ledgerly.net.Cloud
+import com.enwei.ledgerly.net.FeedClient
+import com.enwei.ledgerly.net.InvestData
+import com.enwei.ledgerly.net.LedgerlyApi
+import com.enwei.ledgerly.net.ReleaseInfo
+import com.enwei.ledgerly.net.StoreMapClient
+import com.enwei.ledgerly.net.TwData
+import com.enwei.ledgerly.net.Updater
+import com.enwei.ledgerly.work.SyncWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+data class UiTransaction(
+    val id: Long,
+    val raw: TxnEntity,
+    val title: String,
+    val amount: Double,
+    val kind: String, // EXPENSE, INCOME, TRANSFER, IOU
+    val isOwedToYou: Boolean,
+    val categoryMain: String,
+    val categorySub: String,
+    val accountId: Long?,
+    val accountName: String,
+    val toAccountOrContact: String,
+    val note: String,
+    val merchantLocation: String,
+    val district: String,
+    val dateIso: String,
+    val timeText: String,
+    val iconKey: String,
+)
+
+data class UiAccount(
+    val id: Long,
+    val raw: AccountEntity,
+    val name: String,
+    val shortName: String,
+    val category: String, // Cash, Bank, E-Pay, Transit, Card, Brokerage
+    val subtitle: String,
+    val balance: Double,
+    val inflow: Double,
+    val outflow: Double,
+    val creditLimitPercent: Int,
+    val iconKey: String,
+    val sixMonthTrend: List<Float>,
+)
+
+data class UiPendingLog(
+    val id: Long,
+    val raw: TxnEntity,
+    val merchant: String,
+    val amount: Double,
+    val categoryMain: String,
+    val categorySub: String,
+    val accountName: String,
+    val source: String, // card, epay, other
+    val timeAgo: String,
+    val needsReview: Boolean,
+    val iconKey: String,
+)
+
+data class UiStock(
+    val ticker: String,
+    val name: String,
+    val market: Market,
+    val sector: String,
+    val exchange: String,
+    val price: Double,
+    val previousClose: Double,
+    val changePct: Double,
+    val shares: Double,
+    val avgCost: Double,
+    val marketValue: Double,
+    val costBasis: Double,
+    val unrealized: Double,
+    val unrealizedPct: Double,
+    val dividends: Double,
+    val isWatchlist: Boolean,
+    val alertEnabled: Boolean,
+    val alertAbove: Double,
+    val alertBelow: Double,
+    val sparkline: List<Float>,
+    val news: List<NewsItem>,
+)
+
+data class UiFriendSummary(
+    val accountId: Long,
+    val name: String,
+    val initials: String,
+    val netSigned: Double, // + owed to you, - you owe
+)
+
+data class UiFriendSplit(
+    val id: Long,
+    val friendId: Long,
+    val friendName: String,
+    val title: String,
+    val tag: String,
+    val note: String,
+    val amountSigned: Double,
+    val dateShort: String,
+    val dateIso: String = "",
+    val iconKey: String,
+    val isSettled: Boolean,
+)
+
+data class UiNewsData(
+    val items: List<NewsItem> = emptyList(),
+    val report: DailyReport? = null,
+    val overview: List<String> = emptyList(),
+    val digests: List<ThemeDigest> = emptyList(),
+    val lastSyncMs: Long = 0L,
+)
+
+data class UiAiChatState(
+    val question: String = "",
+    val answer: LedgerlyApi.ServerAnswer? = null,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
+
+data class AddAccountRequest(
+    val name: String,
+    val accountType: AccountType,
+    val balanceTwd: Double = 0.0,
+    val currency: String = "TWD",
+    val description: String = "",
+    val bankNameOrCode: String = "",
+    val cardLast4: String = "",
+    val creditLimitTwd: Double = 0.0,
+    val statementDay: Int? = null,
+    val dueDay: Int? = null,
+    val autopayEnabled: Boolean = false,
+    val autopayFromId: Long? = null,
+    val linkedAccountId: Long? = null,
+    val feeDiscount: Double? = null,
+    val loanOwedToYou: Boolean = true,
+)
+
+data class LedgerlyUiState(
+    val isLoaded: Boolean = false,
+    val selectedYear: Int = LocalDate.now().year,
+    val selectedMonth: Int = LocalDate.now().monthValue,
+    val transactions: List<UiTransaction> = emptyList(),
+    val accounts: List<UiAccount> = emptyList(),
+    val categories: List<CategoryEntity> = emptyList(),
+    val pendingLogs: List<UiPendingLog> = emptyList(),
+    val stocks: List<UiStock> = emptyList(),
+    val friends: List<UiFriendSummary> = emptyList(),
+    val splits: List<UiFriendSplit> = emptyList(),
+    val myFriendCode: String = "",
+    val cloudFriends: List<Friends.Friend> = emptyList(),
+    val friendInbox: List<Friends.Share> = emptyList(),
+    val friendSyncBusy: Boolean = false,
+    val newsData: UiNewsData = UiNewsData(),
+    val settings: AppSettings = AppSettings(),
+    val totalNotifCount: Int = 0,
+    val autoAccuracyPct: Int = 96,
+    val fxRates: Map<String, Double> = emptyMap(),
+    val cloudUser: Cloud.User? = null,
+    val aiChat: UiAiChatState = UiAiChatState(),
+    val isSyncing: Boolean = false,
+    val statusMessage: String? = null,
+) {
+    val selectedPeriodPrefix: String
+        get() = "%04d-%02d".format(selectedYear, selectedMonth)
+
+    val selectedPeriodLabel: String
+        get() = "%04d/%02d".format(selectedYear, selectedMonth)
+
+    val monthTransactions: List<UiTransaction>
+        get() = transactions.filter { it.dateIso.startsWith(selectedPeriodPrefix) }
+
+    val monthlyIncome: Double
+        get() = monthTransactions.filter { it.kind == "INCOME" }.sumOf { it.amount }
+
+    val monthlyExpense: Double
+        get() = monthTransactions.filter { it.kind == "EXPENSE" }.sumOf { it.amount }
+
+    val monthlyBalance: Double
+        get() = monthlyIncome - monthlyExpense
+
+    val pendingUnconfirmedCount: Int
+        get() = pendingLogs.size + friendInbox.size
+
+    val cashAndBankAccounts: List<UiAccount>
+        get() = accounts.filter { it.raw.type != AccountType.CREDIT_CARD && it.raw.type != AccountType.LOAN && !it.raw.archived }
+
+    val creditCardAccounts: List<UiAccount>
+        get() = accounts.filter { it.raw.type == AccountType.CREDIT_CARD && !it.raw.archived }
+
+    val totalCashAssets: Double
+        get() = cashAndBankAccounts.sumOf { it.balance }
+
+    val totalCardDebt: Double
+        get() = creditCardAccounts.sumOf { it.balance } // negative if owed
+
+    val holdings: List<UiStock>
+        get() = stocks.filter { it.shares > 0.0001 }
+
+    val watchlistStocks: List<UiStock>
+        get() = stocks.filter { it.isWatchlist }
+
+    val portfolioMarketValue: Double
+        get() = holdings.sumOf { it.marketValue }
+
+    val portfolioCostBasis: Double
+        get() = holdings.sumOf { it.costBasis }
+
+    val portfolioGain: Double
+        get() = holdings.sumOf { it.unrealized }
+
+    val portfolioGainPct: Double
+        get() = if (portfolioCostBasis > 0) (portfolioGain / portfolioCostBasis) * 100.0 else 0.0
+
+    val netWorth: Double
+        get() = totalCashAssets + portfolioMarketValue + totalCardDebt
+
+    val monthlyBudgetCap: Int
+        get() = ((settings.budgets[0L] ?: 35_000_00L) / 100L).toInt().coerceAtLeast(1)
+
+    val defaultAccountName: String
+        get() = accounts.firstOrNull { it.id == settings.defaultAccountId }?.name
+            ?: cashAndBankAccounts.firstOrNull()?.name
+            ?: "現金"
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LedgerlyViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = LedgerlyApp.repo
+    private val newsDataset = LedgerlyApp.news
+
+    private val selectedPeriod = MutableStateFlow(LocalDate.now().year to LocalDate.now().monthValue)
+    private val newsState = MutableStateFlow(UiNewsData())
+    private val aiChatState = MutableStateFlow(UiAiChatState())
+    private val sparkCacheState = MutableStateFlow<Map<String, List<Float>>>(emptyMap())
+    private val syncingState = MutableStateFlow(false)
+    private val friendSyncBusyState = MutableStateFlow(false)
+    private val statusMsg = MutableStateFlow<String?>(null)
+
+    private val zone = ZoneId.systemDefault()
+    private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
+    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+    init {
+        viewModelScope.launch {
+            val loaded = loadNewsData()
+            newsState.value = loaded
+            val staleMs = System.currentTimeMillis() - loaded.lastSyncMs
+            if (loaded.lastSyncMs == 0L || staleMs > 30 * 60_000L) {
+                refreshMarketAndNews(silent = true)
+            } else {
+                refreshStockSparklines()
+            }
+        }
+        viewModelScope.launch {
+            if (Cloud.user.value != null && Cloud.configured) {
+                withContext(Dispatchers.IO) { runCatching { Friends.sync() } }
+            }
+        }
+    }
+
+    private suspend fun loadNewsData(): UiNewsData {
+        val store = newsDataset.load()
+        return UiNewsData(
+            items = store.items,
+            report = store.report,
+            overview = store.overview,
+            digests = store.digests.values.toList().sortedByDescending { it.day },
+            lastSyncMs = store.lastCollect,
+        )
+    }
+
+    private val hotConfirmedFlow = selectedPeriod.flatMapLatest { (y, m) ->
+        val ym = YearMonth.of(y, m)
+        val from = ym.minusMonths(5).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        combine(repo.confirmedInRange(from, to), repo.recentConfirmed(300)) { win, rec ->
+            if (rec.isEmpty()) win
+            else (win + rec).distinctBy { it.id }.sortedWith(compareByDescending<TxnEntity> { it.date }.thenByDescending { it.id })
+        }
+    }
+
+    private val txnSliceFlow = combine(
+        hotConfirmedFlow,
+        repo.pendingTransactions,
+    ) { confirmed, pending ->
+        confirmed to pending
+    }
+
+    private val baseDataFlow = combine(
+        txnSliceFlow,
+        repo.accounts,
+        repo.categories,
+        repo.balances,
+        repo.debtMoves,
+    ) { (confirmed, pending), accs, cats, balances, debtMoves ->
+        DataBundle(confirmed, pending, accs, cats, balances, debtMoves)
+    }
+
+    private val friendsMetaFlow = combine(
+        Friends.code,
+        Friends.friends,
+        Friends.inbox,
+        friendSyncBusyState,
+    ) { code, cloudFs, inbox, busy ->
+        FriendsMetaBundle(code.orEmpty(), cloudFs, inbox, busy)
+    }
+
+    private val extraMetaFlow = combine(
+        selectedPeriod,
+        newsState,
+        syncingState,
+        statusMsg,
+        combine(Cloud.user, aiChatState, sparkCacheState, friendsMetaFlow) { u, chat, sparks, fm ->
+            QuadBundle(u, chat, sparks, fm)
+        },
+    ) { period, news, syncing, msg, (cloudUser, chat, sparks, fm) ->
+        ExtraMetaBundle(period, news, syncing, msg, cloudUser, chat, sparks, fm)
+    }
+
+    private val marketFlow = combine(
+        repo.holdings,
+        repo.quotes,
+        repo.fxRates,
+        repo.notificationLog,
+        repo.settings.flow,
+    ) { holdings, quotes, fxRates, notifLogs, settings ->
+        MarketBundle(holdings, quotes, fxRates, notifLogs, settings)
+    }
+
+    private fun mapUiTransactions(
+        txns: List<TxnEntity>,
+        accMap: Map<Long, AccountEntity>,
+        catMap: Map<Long, CategoryEntity>,
+        loanIds: Set<Long>,
+        debtMoves: Map<Long, com.enwei.ledgerly.data.DebtMove>,
+    ): List<UiTransaction> = txns.map { t ->
+        val ldt = Instant.ofEpochMilli(t.date).atZone(zone)
+        val dateIso = ldt.toLocalDate().format(dateFmt)
+        val timeStr = ldt.toLocalTime().format(timeFmt)
+        val cat = t.categoryId?.let { catMap[it] }
+        val parentCat = cat?.parentId?.let { catMap[it] }
+        val catMain = parentCat?.name ?: cat?.name ?: when (t.type) {
+            TxnType.INCOME -> "收入"
+            TxnType.TRANSFER -> "轉帳"
+            TxnType.EXPENSE -> "一般"
+        }
+        val catSub = cat?.name ?: when (t.type) {
+            TxnType.INCOME -> "收入"
+            TxnType.TRANSFER -> "轉帳"
+            TxnType.EXPENSE -> "未分類"
+        }
+
+        val debtMove = debtMoves[t.id]
+        val isIou = debtMove != null || t.accountId in loanIds || t.toAccountId in loanIds
+        val kindStr = when {
+            isIou -> "IOU"
+            t.type == TxnType.INCOME -> "INCOME"
+            t.type == TxnType.TRANSFER -> "TRANSFER"
+            else -> "EXPENSE"
+        }
+        val srcAcc = t.accountId?.let { accMap[it] }
+        val dstAcc = t.toAccountId?.let { accMap[it] }
+
+        val title = when {
+            debtMove != null -> {
+                val who = accMap[debtMove.personId]?.name ?: ""
+                debtMove.sentence(who)
+            }
+            !t.merchant.isNullOrBlank() -> t.merchant!!
+            t.type == TxnType.TRANSFER -> "${srcAcc?.name ?: ""} → ${dstAcc?.name ?: ""}".trim(' ', '→')
+            else -> catSub
+        }
+
+        val isOwed = debtMove?.let { !it.settles && it.kind != com.enwei.ledgerly.data.DebtKind.BORROW }
+            ?: (t.toAccountId in loanIds)
+
+        UiTransaction(
+            id = t.id,
+            raw = t,
+            title = title.ifBlank { catSub },
+            amount = Money.toDouble(t.amount),
+            kind = kindStr,
+            isOwedToYou = isOwed,
+            categoryMain = catMain,
+            categorySub = if (isIou) (debtMove?.kind?.label ?: "往來") else catSub,
+            accountId = t.accountId,
+            accountName = srcAcc?.name ?: "未指定帳戶",
+            toAccountOrContact = dstAcc?.name.orEmpty(),
+            note = t.note.orEmpty(),
+            merchantLocation = t.merchant.orEmpty(),
+            district = "",
+            dateIso = dateIso,
+            timeText = timeStr,
+            iconKey = iconKeyForCategory(catSub, kindStr),
+        )
+    }
+
+    private val computedStateFlow: kotlinx.coroutines.flow.Flow<LedgerlyUiState> = combine(
+        baseDataFlow,
+        marketFlow,
+        extraMetaFlow,
+    ) { data, mkt, meta ->
+        val period = meta.period
+        val news = meta.news
+        val syncing = meta.syncing
+        val msg = meta.statusMsg
+
+        val accMap = data.accounts.associateBy { it.id }
+        val catMap = data.categories.associateBy { it.id }
+        val loanIds = data.accounts.filter { it.type == AccountType.LOAN }.map { it.id }.toSet()
+        val nowMs = System.currentTimeMillis()
+        val currentMonthPrefix = "%04d-%02d".format(period.first, period.second)
+
+        val confirmedTxns = data.confirmedTxns
+        val uiTxns = mapUiTransactions(confirmedTxns, accMap, catMap, loanIds, data.debtMoves)
+        val ymByTxnId = uiTxns.associate { it.id to it.dateIso.take(7) }
+        val ym = YearMonth.of(period.first, period.second)
+        val sixMonthPrefixes = (5 downTo 0).map { offset ->
+            val targetYm = ym.minusMonths(offset.toLong())
+            "%04d-%02d".format(targetYm.year, targetYm.monthValue)
+        }
+
+        // Build UiAccounts with real monthly flow & 6-month trend using pre-computed year-month strings
+        val uiAccounts = data.balances.filter { !it.account.archived && it.account.type != AccountType.LOAN }.map { ab ->
+            val acc = ab.account
+            val accTxs = confirmedTxns.filter { it.accountId == acc.id || it.toAccountId == acc.id }
+            var inflow = 0.0
+            var outflow = 0.0
+            val sumsByPrefix = HashMap<String, Double>(6)
+            accTxs.forEach { t ->
+                val prefix = ymByTxnId[t.id] ?: return@forEach
+                sumsByPrefix[prefix] = (sumsByPrefix[prefix] ?: 0.0) + Money.toDouble(t.amount)
+                if (prefix == currentMonthPrefix) {
+                    when (t.type) {
+                        TxnType.INCOME -> if (t.accountId == acc.id) inflow += Money.toDouble(t.amount)
+                        TxnType.EXPENSE -> if (t.accountId == acc.id) outflow += Money.toDouble(t.amount)
+                        TxnType.TRANSFER -> {
+                            if (t.toAccountId == acc.id) inflow += Money.toDouble(t.toAmount ?: t.amount)
+                            if (t.accountId == acc.id) outflow += Money.toDouble(t.amount)
+                        }
+                    }
+                }
+            }
+            val balDouble = Money.toDouble(ab.balance)
+            val limitPct = if (acc.type == AccountType.CREDIT_CARD && acc.creditLimit > 0) {
+                ((abs(ab.balance).toDouble() / acc.creditLimit.toDouble()) * 100.0).toInt().coerceIn(2, 100)
+            } else 0
+
+            val sixMonthTotals = sixMonthPrefixes.map { sumsByPrefix[it] ?: 0.0 }
+            val maxM = sixMonthTotals.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+            val trend = sixMonthTotals.map { (it / maxM).toFloat().coerceIn(0.18f, 1f) }
+
+            val catLabel = when (acc.type) {
+                AccountType.CASH -> "Cash"
+                AccountType.BANK -> "Bank"
+                AccountType.EWALLET -> "E-Pay"
+                AccountType.TRANSIT_CARD -> "Transit"
+                AccountType.CREDIT_CARD -> "Card"
+                AccountType.BROKERAGE -> "Brokerage"
+                else -> "Other"
+            }
+            val iconKey = when (acc.type) {
+                AccountType.CASH -> "atm"
+                AccountType.BANK -> "account_balance"
+                AccountType.EWALLET -> "wallet"
+                AccountType.TRANSIT_CARD -> "directions_subway"
+                AccountType.CREDIT_CARD -> "credit_card"
+                AccountType.BROKERAGE -> "brokerage"
+                else -> "wallet"
+            }
+            val subText = acc.description?.takeIf { it.isNotBlank() }
+                ?: acc.cardLast4?.let { "末四碼 $it" }
+                ?: acc.type.label
+
+            UiAccount(
+                id = acc.id,
+                raw = acc,
+                name = acc.name,
+                shortName = acc.name,
+                category = catLabel,
+                subtitle = subText,
+                balance = balDouble,
+                inflow = inflow,
+                outflow = outflow,
+                creditLimitPercent = limitPct,
+                iconKey = iconKey,
+                sixMonthTrend = trend,
+            )
+        }.sortedWith(
+            compareBy<UiAccount> { if (it.id == mkt.settings.defaultAccountId) 0 else 1 }
+                .thenBy { it.raw.sortOrder }
+                .thenBy { it.id },
+        )
+
+        // Pending Notification Review items (from bounded pending Flow)
+        val pendingUi = data.pendingTxns.map { t ->
+            val cat = t.categoryId?.let { catMap[it] }
+            val parentCat = cat?.parentId?.let { catMap[it] }
+            val acc = t.accountId?.let { accMap[it] }
+            val src = when (acc?.type) {
+                AccountType.CREDIT_CARD -> "card"
+                AccountType.EWALLET, AccountType.TRANSIT_CARD -> "epay"
+                else -> "other"
+            }
+            UiPendingLog(
+                id = t.id,
+                raw = t,
+                merchant = t.merchant?.takeIf { it.isNotBlank() } ?: (cat?.name ?: "通知記帳項目"),
+                amount = Money.toDouble(t.amount),
+                categoryMain = parentCat?.name ?: cat?.name ?: "一般",
+                categorySub = cat?.name ?: "待分類",
+                accountName = acc?.name ?: "未指定帳戶",
+                source = src,
+                timeAgo = formatTimeAgo(nowMs - t.date),
+                needsReview = t.categoryId == null || t.accountId == null,
+                iconKey = iconKeyForCategory(cat?.name ?: "", "EXPENSE"),
+            )
+        }
+
+        // Build Stocks (holdings + watchlist)
+        val quoteMap = mkt.quotes.associateBy { it.key }
+        val holdingMap = mkt.holdings.associateBy { it.market to it.symbol.uppercase() }
+        val allSymbols = (mkt.holdings.map { it.market to it.symbol.uppercase() } +
+            mkt.settings.watchlist.map { marketOf(it) to it.uppercase() }).distinct()
+
+        val uiStocks = allSymbols.map { (market, sym) ->
+            val h = holdingMap[market to sym]
+            val q = quoteMap["${market.name}:$sym"]
+            val price = q?.price ?: h?.price ?: h?.avgCost ?: 0.0
+            val prev = q?.previousClose ?: h?.previousClose ?: price
+            val chgPct = if (prev > 0 && price > 0) ((price - prev) / prev) * 100.0 else 0.0
+            val alert = mkt.settings.priceAlerts[sym]
+            val name = h?.name ?: q?.name ?: TwData.nameOf(sym) ?: sym
+            val relatedNews = news.items.filter { n -> sym in n.symbols }.take(4)
+
+            val fetchedSpark = meta.sparklines[sym]
+            val sparkBase = if (fetchedSpark != null && fetchedSpark.size >= 2) {
+                fetchedSpark
+            } else if (chgPct >= 0) {
+                listOf(18f, 18.8f, 18.4f, 19.6f, 20.4f, 21.5f)
+            } else {
+                listOf(21.5f, 20.6f, 21.0f, 19.8f, 18.9f, 18f)
+            }
+            UiStock(
+                ticker = sym,
+                name = name,
+                market = market,
+                sector = if (market == Market.TW) (if (sym.startsWith("00")) "ETF" else "TWSE") else "US",
+                exchange = if (market == Market.TW) "TWSE" else "NASDAQ/NYSE",
+                price = price,
+                previousClose = prev,
+                changePct = chgPct,
+                shares = h?.shares ?: 0.0,
+                avgCost = h?.avgCost ?: 0.0,
+                marketValue = h?.marketValue ?: 0.0,
+                costBasis = h?.netCost ?: 0.0,
+                unrealized = h?.unrealized ?: 0.0,
+                unrealizedPct = h?.unrealizedPct ?: 0.0,
+                dividends = h?.openDividends ?: 0.0,
+                isWatchlist = sym in mkt.settings.watchlist,
+                alertEnabled = alert != null && (alert.target != null || alert.stop != null),
+                alertAbove = alert?.target ?: (price * 1.05).coerceAtLeast(10.0),
+                alertBelow = alert?.stop ?: (price * 0.95).coerceAtLeast(5.0),
+                sparkline = sparkBase,
+                news = relatedNews,
+            )
+        }
+
+        // Build Friends & Splits from LOAN accounts + debtMoves
+        val loanBalances = data.balances.filter { it.account.type == AccountType.LOAN && !it.account.archived }
+        val friends = loanBalances.map { ab ->
+            val name = mkt.settings.loans[ab.account.id]?.counterparty?.takeIf { it.isNotBlank() } ?: ab.account.name
+            val initials = name.trim().take(2).uppercase()
+            UiFriendSummary(
+                accountId = ab.account.id,
+                name = name,
+                initials = initials,
+                netSigned = Money.toDouble(ab.balance),
+            )
+        }
+        val splits = confirmedTxns.filter { it.accountId in loanIds || it.toAccountId in loanIds }
+            .mapNotNull { t ->
+                val dm = data.debtMoves[t.id]
+                val pid = dm?.personId ?: (if (t.toAccountId in loanIds) t.toAccountId else t.accountId) ?: return@mapNotNull null
+                val fName = accMap[pid]?.name ?: return@mapNotNull null
+                val ldt = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
+                val signed = if (dm != null) {
+                    if (dm.kind == com.enwei.ledgerly.data.DebtKind.LEND || dm.kind == com.enwei.ledgerly.data.DebtKind.ADVANCE) {
+                        Money.toDouble(t.amount)
+                    } else {
+                        -Money.toDouble(t.amount)
+                    }
+                } else {
+                    if (t.toAccountId == pid) Money.toDouble(t.amount) else -Money.toDouble(t.amount)
+                }
+                UiFriendSplit(
+                    id = t.id,
+                    friendId = pid,
+                    friendName = fName,
+                    title = t.merchant?.takeIf { it.isNotBlank() } ?: (dm?.sentence(fName) ?: fName),
+                    tag = dm?.kind?.label ?: "往來",
+                    note = t.note.orEmpty(),
+                    amountSigned = signed,
+                    dateShort = "${ldt.monthValue}/${ldt.dayOfMonth}",
+                    dateIso = ldt.format(dateFmt),
+                    iconKey = "group",
+                    isSettled = dm?.settles == true,
+                )
+            }
+
+        val fxMap = mkt.fxRates.associate { it.currency to it.rate }
+
+        LedgerlyUiState(
+            isLoaded = true,
+            selectedYear = period.first,
+            selectedMonth = period.second,
+            transactions = uiTxns,
+            accounts = uiAccounts,
+            categories = data.categories.filter { !it.archived },
+            pendingLogs = pendingUi,
+            stocks = uiStocks,
+            friends = friends,
+            splits = splits,
+            myFriendCode = meta.friendsMeta.code,
+            cloudFriends = meta.friendsMeta.cloudFriends,
+            friendInbox = meta.friendsMeta.inbox,
+            friendSyncBusy = meta.friendsMeta.busy,
+            newsData = news,
+            settings = mkt.settings,
+            totalNotifCount = mkt.notifLogs.size,
+            autoAccuracyPct = 96,
+            fxRates = fxMap,
+            cloudUser = meta.cloudUser,
+            aiChat = meta.aiChat,
+            isSyncing = syncing,
+            statusMessage = msg,
+        )
+    }
+
+    private val privacyMaskFlow = MutableStateFlow(repo.settings.value.privacyMask)
+
+    val uiState: StateFlow<LedgerlyUiState> = combine(
+        computedStateFlow,
+        privacyMaskFlow,
+    ) { state, mask ->
+        if (state.settings.privacyMask == mask) state
+        else state.copy(settings = state.settings.copy(privacyMask = mask))
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LedgerlyUiState(settings = repo.settings.value),
+    )
+
+    fun togglePrivacyMask() {
+        val next = !privacyMaskFlow.value
+        privacyMaskFlow.value = next
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.settings.update { it.copy(privacyMask = next) }
+        }
+    }
+
+    fun clearStatusMessage() {
+        statusMsg.value = null
+    }
+
+    fun postStatusMessage(message: String) {
+        statusMsg.value = message
+    }
+
+    fun setPeriod(year: Int, month: Int) {
+        selectedPeriod.value = year to month
+    }
+
+    fun saveQuickTransaction(
+        kind: String, // EXPENSE, INCOME, TRANSFER, IOU
+        amountTwd: Double,
+        merchant: String,
+        catMain: String,
+        catSub: String,
+        accountName: String,
+        toAccountName: String,
+        iouLent: Boolean,
+        iouContact: String,
+        dateIso: String,
+        timeText: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
+            val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
+            val millis = date.toMillis(time)
+
+            val allAccs = repo.db.accounts().all().filter { !it.archived }
+            val srcAcc = allAccs.firstOrNull { it.name == accountName }
+                ?: allAccs.firstOrNull { it.type != AccountType.LOAN }
+
+            if (kind == "IOU") {
+                val contactName = iouContact.trim().ifBlank { "好友" }
+                val loanId = repo.debtPerson(contactName)
+                val otherId = srcAcc?.id ?: repo.saveAccount(
+                    AccountEntity(name = "現金", type = AccountType.CASH, currency = repo.settings.value.baseCurrency),
+                )
+                repo.recordDebtMove(
+                    loanId = loanId,
+                    otherId = otherId,
+                    amount = minor,
+                    interest = 0L,
+                    date = date,
+                    incoming = !iouLent,
+                )
+                return@launch
+            }
+
+            val txnType = when (kind) {
+                "INCOME" -> TxnType.INCOME
+                "TRANSFER" -> TxnType.TRANSFER
+                else -> TxnType.EXPENSE
+            }
+            val dstAcc = if (txnType == TxnType.TRANSFER) allAccs.firstOrNull { it.name == toAccountName } else null
+
+            val catId = if (txnType != TxnType.TRANSFER) {
+                resolveOrCreateCategory(txnType, catMain, catSub)
+            } else null
+
+            val accId = srcAcc?.id ?: repo.saveAccount(
+                AccountEntity(name = accountName.ifBlank { "現金" }, type = AccountType.CASH, currency = repo.settings.value.baseCurrency),
+            )
+
+            val txnId = repo.saveTxn(
+                TxnEntity(
+                    type = txnType,
+                    amount = minor,
+                    currency = repo.settings.value.baseCurrency,
+                    accountId = accId,
+                    toAccountId = dstAcc?.id,
+                    categoryId = catId,
+                    merchant = merchant.takeIf { it.isNotBlank() && it != "No Store" },
+                    note = note.takeIf { it.isNotBlank() },
+                    date = millis,
+                    source = TxnSource.MANUAL,
+                    status = TxnStatus.CONFIRMED,
+                ),
+            )
+            if (Cloud.user.value != null) {
+                Friends.afterSave(txnId)
+            }
+            val appCtx = getApplication<Application>()
+            if (repo.settings.value.locationHints && PlaceHints.hasPermission(appCtx)) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(4_000) { PlaceHints.current(appCtx) }?.let { loc ->
+                        PlaceHints.record(appCtx, txnId, loc)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveOrCreateCategory(type: TxnType, main: String, sub: String): Long? {
+        val cats = repo.db.categories().all().filter { it.kind == type && !it.archived }
+        cats.firstOrNull { it.name == sub }?.let { return it.id }
+        cats.firstOrNull { it.name == main }?.let { return it.id }
+        if (sub.isBlank()) return cats.firstOrNull()?.id
+        val parentId = cats.firstOrNull { it.name == main && it.parentId == null }?.id
+        return repo.saveCategory(CategoryEntity(name = sub, kind = type, icon = "", parentId = parentId))
+    }
+
+    fun addCustomCategory(isIncome: Boolean, mainName: String, subName: String) {
+        val cleanSub = subName.trim()
+        val cleanMain = mainName.trim()
+        if (cleanSub.isEmpty()) return
+        viewModelScope.launch {
+            val type = if (isIncome) TxnType.INCOME else TxnType.EXPENSE
+            val existing = repo.db.categories().all().filter { it.kind == type && !it.archived }
+            val isAddingMain = cleanMain.isEmpty() || cleanMain == cleanSub
+            val parentId = if (!isAddingMain) {
+                existing.firstOrNull { it.name == cleanMain && it.parentId == null }?.id
+                    ?: repo.saveCategory(
+                        CategoryEntity(
+                            name = cleanMain,
+                            kind = type,
+                            icon = "",
+                            parentId = null,
+                            sortOrder = existing.count { it.parentId == null },
+                        ),
+                    )
+            } else {
+                null
+            }
+            if (existing.any { it.name == cleanSub && it.parentId == parentId }) return@launch
+            val peerCount = existing.count { it.parentId == parentId }
+            repo.saveCategory(
+                CategoryEntity(
+                    name = cleanSub,
+                    kind = type,
+                    icon = "",
+                    parentId = parentId,
+                    sortOrder = peerCount,
+                ),
+            )
+        }
+    }
+
+    fun reorderCategories(ordered: List<CategoryEntity>) {
+        if (ordered.isEmpty()) return
+        viewModelScope.launch {
+            repo.reorderCategories(ordered)
+        }
+    }
+
+    fun deleteCategoriesByIds(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val all = repo.db.categories().all()
+            ids.forEach { targetId ->
+                all.firstOrNull { it.id == targetId }?.let { repo.deleteCategory(it) }
+            }
+        }
+    }
+
+    fun deleteCustomCategory(isIncome: Boolean, subName: String) {
+        val cleanSub = subName.trim()
+        if (cleanSub.isEmpty()) return
+        viewModelScope.launch {
+            val type = if (isIncome) TxnType.INCOME else TxnType.EXPENSE
+            val target = repo.db.categories().all().firstOrNull {
+                it.kind == type && !it.archived && it.name == cleanSub
+            } ?: return@launch
+            repo.deleteCategory(target)
+        }
+    }
+
+    fun updateTransaction(
+        id: Long,
+        merchant: String,
+        amountTwd: Double,
+        categorySub: String,
+        accountName: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val existing = repo.getTxn(id) ?: return@launch
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val allAccs = repo.db.accounts().all().filter { !it.archived }
+            val matchedAcc = allAccs.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+            val nextCatId = if (existing.type != TxnType.TRANSFER && categorySub.isNotBlank()) {
+                resolveOrCreateCategory(existing.type, categorySub, categorySub) ?: existing.categoryId
+            } else {
+                existing.categoryId
+            }
+            val savedId = repo.saveTxn(
+                existing.copy(
+                    status = TxnStatus.CONFIRMED,
+                    amount = minor,
+                    accountId = matchedAcc,
+                    categoryId = nextCatId,
+                    merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                    note = note.trim().takeIf { it.isNotEmpty() },
+                ),
+            )
+            if (Cloud.user.value != null) {
+                Friends.afterSave(savedId)
+            }
+        }
+    }
+
+    fun deleteTransaction(id: Long, onDeleted: (TxnEntity) -> Unit = {}) {
+        viewModelScope.launch {
+            val t = repo.getTxn(id) ?: return@launch
+            repo.deleteTxn(id)
+            onDeleted(t)
+        }
+    }
+
+    fun restoreTransaction(t: TxnEntity) {
+        viewModelScope.launch {
+            repo.restoreTxn(t)
+        }
+    }
+
+    fun confirmPendingItem(item: UiPendingLog) {
+        viewModelScope.launch {
+            repo.saveTxn(item.raw.copy(status = TxnStatus.CONFIRMED))
+        }
+    }
+
+    fun dismissPendingItem(item: UiPendingLog) {
+        viewModelScope.launch {
+            repo.deleteTxn(item.id)
+        }
+    }
+
+    fun confirmAllPending() {
+        viewModelScope.launch {
+            repo.confirmAllPending()
+        }
+    }
+
+    fun addAccount(req: AddAccountRequest) {
+        viewModelScope.launch {
+            val minor = Money.toMinor(req.balanceTwd)
+            val finalInit = when (req.accountType) {
+                AccountType.CREDIT_CARD -> if (minor > 0) -minor else minor
+                AccountType.LOAN -> if (req.loanOwedToYou) kotlin.math.abs(minor) else -kotlin.math.abs(minor)
+                else -> minor
+            }
+            val descText = buildString {
+                if (req.bankNameOrCode.isNotBlank()) append(req.bankNameOrCode.trim())
+                if (req.description.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(req.description.trim())
+                }
+            }.ifBlank { null }
+
+            repo.saveAccount(
+                AccountEntity(
+                    name = req.name.trim(),
+                    type = req.accountType,
+                    currency = req.currency.ifBlank { repo.settings.value.baseCurrency },
+                    initialBalance = finalInit,
+                    creditLimit = Money.toMinor(req.creditLimitTwd.coerceAtLeast(0.0)),
+                    cardLast4 = req.cardLast4.filter { it.isDigit() }.take(4).ifBlank { null },
+                    statementDay = req.statementDay?.takeIf { it in 1..31 },
+                    dueDay = req.dueDay?.takeIf { it in 1..31 },
+                    autopayFromId = if (req.autopayEnabled) req.autopayFromId else null,
+                    autopayDay = if (req.autopayEnabled) req.dueDay?.takeIf { it in 1..31 } else null,
+                    linkedAccountId = req.linkedAccountId,
+                    feeDiscount = req.feeDiscount?.takeIf { it > 0.0 },
+                    description = descText,
+                ),
+            )
+        }
+    }
+
+    fun addAccount(name: String, category: String, balanceTwd: Double, subtitle: String) {
+        val type = when (category) {
+            "Cash" -> AccountType.CASH
+            "Transit" -> AccountType.TRANSIT_CARD
+            "Card" -> AccountType.CREDIT_CARD
+            "E-Pay" -> AccountType.EWALLET
+            "Brokerage" -> AccountType.BROKERAGE
+            "Loan" -> AccountType.LOAN
+            "Other" -> AccountType.OTHER
+            else -> AccountType.BANK
+        }
+        addAccount(
+            AddAccountRequest(
+                name = name,
+                accountType = type,
+                balanceTwd = balanceTwd,
+                description = subtitle,
+            ),
+        )
+    }
+
+    fun updateAccount(entity: AccountEntity) {
+        viewModelScope.launch {
+            repo.saveAccount(entity)
+        }
+    }
+
+    fun reorderAccounts(ordered: List<AccountEntity>) {
+        if (ordered.isEmpty()) return
+        viewModelScope.launch {
+            repo.reorderAccounts(ordered)
+        }
+    }
+
+    fun deleteAccount(accountId: Long) {
+        viewModelScope.launch {
+            val target = repo.db.accounts().all().firstOrNull { it.id == accountId } ?: return@launch
+            repo.deleteAccount(target)
+        }
+    }
+
+    private fun refreshStockSparklines() {
+        viewModelScope.launch {
+            val held = runCatching { repo.holdings.first() }.getOrDefault(emptyList())
+            val symbols = (held.map { it.market to it.symbol.uppercase() } +
+                repo.settings.value.watchlist.map { marketOf(it) to it.uppercase() }).distinct().take(16)
+            if (symbols.isEmpty()) return@launch
+            val fetched = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    symbols.map { (mkt, sym) ->
+                        async {
+                            val bars = runCatching {
+                                InvestData.bars(sym, range = "1mo", tw = (mkt == Market.TW), interval = "1d")
+                            }.getOrNull()
+                            val closes = bars?.close?.takeLast(18)?.map { it.toFloat() }
+                            if (closes != null && closes.size >= 2) sym to closes else null
+                        }
+                    }.awaitAll().filterNotNull().toMap()
+                }
+            }
+            if (fetched.isNotEmpty()) {
+                sparkCacheState.value = sparkCacheState.value + fetched
+            }
+        }
+    }
+
+    fun addHolding(tickerOrName: String, shares: Int, avgPrice: Double) {
+        viewModelScope.launch {
+            val q = tickerOrName.trim().uppercase()
+            val symbol = if (q.all { it.isDigit() || it.isLetter() || it == '-' }) q else {
+                TwData.search(getApplication(), q, 1).firstOrNull()?.code ?: q
+            }
+            val market = marketOf(symbol)
+            val name = TwData.nameOf(symbol) ?: symbol
+            val fees = repo.settings.value.feeSettings
+            val (fee, _) = StockCalc.estimate(market, symbol, StockSide.BUY, shares.toDouble(), avgPrice, fees)
+            val brokerId = repo.db.accounts().all().firstOrNull { it.type == AccountType.BROKERAGE && !it.archived }?.id
+            repo.saveTrade(
+                StockTradeEntity(
+                    market = market,
+                    symbol = symbol,
+                    name = name,
+                    side = StockSide.BUY,
+                    shares = shares.toDouble(),
+                    price = avgPrice,
+                    fee = fee,
+                    date = LocalDate.now().toEpochDay(),
+                    brokerAccountId = brokerId,
+                    source = TxnSource.MANUAL,
+                ),
+            )
+            if (symbol !in repo.settings.value.watchlist) {
+                repo.settings.update { it.copy(watchlist = it.watchlist + symbol) }
+            }
+            runCatching { SyncWorker.refreshQuotes(repo) }
+        }
+    }
+
+    fun toggleWatchlist(ticker: String) {
+        val sym = ticker.trim().uppercase()
+        repo.settings.update { st ->
+            val next = if (sym in st.watchlist) st.watchlist - sym else st.watchlist + sym
+            st.copy(watchlist = next)
+        }
+    }
+
+    fun savePriceAlert(ticker: String, above: Double, below: Double, enabled: Boolean) {
+        val sym = ticker.trim().uppercase()
+        repo.settings.update { st ->
+            val nextAlerts = if (enabled) {
+                st.priceAlerts + (sym to PriceAlert(target = above.takeIf { it > 0 }, stop = below.takeIf { it > 0 }))
+            } else {
+                st.priceAlerts - sym
+            }
+            st.copy(priceAlerts = nextAlerts)
+        }
+    }
+
+    fun addSplit(friendName: String, title: String, totalAmount: Double) {
+        viewModelScope.launch {
+            val personId = repo.debtPerson(friendName.trim().ifBlank { "好友" })
+            val allAccs = repo.db.accounts().all().filter { !it.archived && it.type != AccountType.LOAN }
+            val payAccId = repo.settings.value.defaultAccountId ?: allAccs.firstOrNull()?.id
+            val totalMinor = Money.toMinor(totalAmount.coerceAtLeast(1.0))
+            val friendShareMinor = totalMinor / 2L
+            val txnId = repo.saveWithSplits(
+                TxnEntity(
+                    type = TxnType.EXPENSE,
+                    amount = totalMinor,
+                    currency = repo.settings.value.baseCurrency,
+                    accountId = payAccId,
+                    merchant = title.trim().ifBlank { "好友分帳" },
+                    date = System.currentTimeMillis(),
+                    source = TxnSource.MANUAL,
+                    status = TxnStatus.CONFIRMED,
+                ),
+                shares = listOf(personId to friendShareMinor),
+            )
+            if (Cloud.user.value != null) {
+                Friends.afterSave(txnId, total = totalMinor, shares = listOf(personId to friendShareMinor))
+            }
+        }
+    }
+
+    fun refreshFriends() {
+        if (friendSyncBusyState.value) return
+        viewModelScope.launch {
+            friendSyncBusyState.value = true
+            try {
+                if (Cloud.user.value == null || !Cloud.configured) {
+                    statusMsg.value = if (!Cloud.configured) "雲端好友服務尚未設定" else "請先登入 Google 雲端帳號"
+                    return@launch
+                }
+                val ok = withContext(Dispatchers.IO) { runCatching { Friends.sync() }.getOrDefault(false) }
+                statusMsg.value = if (ok) "好友與共用帳已同步" else "好友同步失敗，請稍後再試"
+            } finally {
+                friendSyncBusyState.value = false
+            }
+        }
+    }
+
+    fun addFriendByCode(rawCode: String) {
+        val cleaned = normalizeFriendCode(rawCode)
+        if (cleaned.length < 4) {
+            statusMsg.value = "請輸入正確的 6 碼好友代碼"
+            return
+        }
+        viewModelScope.launch {
+            friendSyncBusyState.value = true
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    runCatching { Friends.addByCode(cleaned) }.getOrElse { friendlyError(it) }
+                }
+                statusMsg.value = msg
+            } finally {
+                friendSyncBusyState.value = false
+            }
+        }
+    }
+
+    fun acceptFriendRequest(friend: Friends.Friend) {
+        viewModelScope.launch {
+            friendSyncBusyState.value = true
+            try {
+                val res = withContext(Dispatchers.IO) { runCatching { Friends.accept(friend) } }
+                statusMsg.value = res.fold(
+                    onSuccess = { "已接受 ${friend.name} 的好友邀請" },
+                    onFailure = { friendlyError(it) },
+                )
+            } finally {
+                friendSyncBusyState.value = false
+            }
+        }
+    }
+
+    fun removeFriendRequest(friend: Friends.Friend) {
+        viewModelScope.launch {
+            friendSyncBusyState.value = true
+            try {
+                val res = withContext(Dispatchers.IO) { runCatching { Friends.remove(friend) } }
+                statusMsg.value = res.fold(
+                    onSuccess = { "已移除 ${friend.name}" },
+                    onFailure = { friendlyError(it) },
+                )
+            } finally {
+                friendSyncBusyState.value = false
+            }
+        }
+    }
+
+    fun applyFriendShare(share: Friends.Share, accountId: Long? = null) {
+        viewModelScope.launch {
+            friendSyncBusyState.value = true
+            try {
+                val chosenAcc = accountId ?: uiState.value.settings.defaultAccountId
+                    ?: uiState.value.cashAndBankAccounts.firstOrNull()?.id
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val mergeCandidate = Friends.candidates(share).firstOrNull()?.id
+                        Friends.apply(share, accountId = chosenAcc, mergeInto = mergeCandidate)
+                    }
+                }
+                statusMsg.value = res.fold(
+                    onSuccess = { "已加入共用帳：${share.title}" },
+                    onFailure = { friendlyError(it) },
+                )
+            } finally {
+                friendSyncBusyState.value = false
+            }
+        }
+    }
+
+    fun skipFriendShare(share: Friends.Share) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { Friends.skip(share) } }
+            statusMsg.value = "已略過共用帳：${share.title}"
+        }
+    }
+
+    private fun normalizeFriendCode(raw: String): String {
+        val trimmed = raw.trim()
+        val uriMatch = Regex("""friend/([A-Za-z0-9]{4,12})""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (uriMatch != null) return uriMatch.groupValues[1].uppercase()
+        return trimmed.uppercase().filter { it.isLetterOrDigit() }
+    }
+
+    fun settleAllSplits() {
+        viewModelScope.launch {
+            val loanBalances = repo.db.accounts().all().filter { it.type == AccountType.LOAN && !it.archived }
+            val currentMap = uiState.value.friends.associateBy { it.accountId }
+            val payAcc = repo.db.accounts().all().firstOrNull { !it.archived && it.type != AccountType.LOAN }?.id ?: return@launch
+            loanBalances.forEach { acc ->
+                val net = currentMap[acc.id]?.netSigned ?: 0.0
+                if (abs(net) >= 1.0) {
+                    val minor = Money.toMinor(abs(net))
+                    repo.recordDebtMove(
+                        loanId = acc.id,
+                        otherId = payAcc,
+                        amount = minor,
+                        interest = 0L,
+                        date = LocalDate.now(),
+                        incoming = net > 0,
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshMarketAndNews(silent: Boolean = false) {
+        if (syncingState.value) return
+        viewModelScope.launch {
+            syncingState.value = true
+            try {
+                val appCtx = getApplication<Application>()
+                val quotesOk = runCatching { SyncWorker.refreshQuotes(repo) }.isSuccess
+                val fxOk = runCatching { SyncWorker.refreshFx(repo) }.isSuccess
+                refreshStockSparklines()
+                withContext(Dispatchers.IO) {
+                    runCatching { StoreMapClient.sync(appCtx) }
+                    if (Cloud.user.value != null) {
+                        runCatching { Friends.sync() }
+                    }
+                }
+                var lastStep: String? = null
+                val newsRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        repo.refreshNews(newsDataset, onStep = { step -> lastStep = step })
+                    }
+                }
+                // 若本地尚未有個人化 AI 報告，補入伺服器最新公共每日報告
+                val curStore = newsDataset.load()
+                if (curStore.report == null) {
+                    val cached = withContext(Dispatchers.IO) { FeedClient.cached(appCtx) }
+                    val rep = cached.report?.report?.let { r ->
+                        DailyReport(
+                            createdAt = r.createdAt,
+                            day = runCatching { LocalDate.parse(r.day).toEpochDay() }.getOrDefault(LocalDate.now().toEpochDay()),
+                            newsCount = curStore.items.size,
+                            trend = r.outlook,
+                            summary = r.summary,
+                            themes = r.themes,
+                            keyNews = r.keyNews.map { KeyNews(it.id, it.why) },
+                            checklist = r.overview,
+                            outlook = r.outlook,
+                        )
+                    }
+                    if (rep != null) {
+                        newsDataset.update { cur -> cur.copy(report = cur.report ?: rep) }
+                    }
+                }
+                newsState.value = loadNewsData()
+                if (!silent) {
+                    val err = newsRes.exceptionOrNull()
+                    statusMsg.value = when {
+                        err != null -> friendlyError(err)
+                        lastStep?.contains("無法") == true || lastStep?.contains("失敗") == true -> lastStep
+                        quotesOk || fxOk || newsRes.isSuccess -> "已同步市場與持股新聞"
+                        else -> lastStep ?: "已同步伺服器資料"
+                    }
+                }
+            } finally {
+                syncingState.value = false
+            }
+        }
+    }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        repo.settings.update(transform)
+        privacyMaskFlow.value = repo.settings.value.privacyMask
+    }
+
+    fun exportEncryptedBackupToUri(context: Context, uri: Uri, onDone: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        FullBackupIO.export(repo, BuildConfig.VERSION_NAME, out)
+                    } ?: error("無法寫入備份檔案")
+                    repo.settings.update { it.copy(lastAutoBackup = System.currentTimeMillis(), lastAutoBackupError = "") }
+                }
+            }
+            onDone(result)
+        }
+    }
+
+    fun importEncryptedBackupFromUri(
+        context: Context,
+        uri: Uri,
+        password: String?,
+        onDone: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val backup = context.contentResolver.openInputStream(uri)?.use { input ->
+                        FullBackupIO.read(input, password?.takeIf { it.isNotEmpty() }?.toCharArray())
+                    } ?: error("無法讀取備份檔案")
+                    FullBackupIO.restore(repo, backup)
+                }
+            }
+            if (result.isSuccess) statusMsg.value = "已成功還原備份資料"
+            onDone(result)
+        }
+    }
+
+    suspend fun searchHistory(query: String): List<UiTransaction> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        val accs = repo.db.accounts().all().associateBy { it.id }
+        val cats = repo.db.categories().all().associateBy { it.id }
+        val loanIds = accs.values.filter { it.type == AccountType.LOAN }.map { it.id }.toSet()
+        mapUiTransactions(repo.searchConfirmed(q), accs, cats, loanIds, emptyMap())
+    }
+
+    fun checkAppUpdate(onResult: (Result<ReleaseInfo?>) -> Unit) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val info = Updater.latest(repo.settings.value.githubToken)
+                    if (info != null && Updater.isNewer(info)) info else null
+                }
+            }
+            onResult(res)
+        }
+    }
+
+    fun downloadAndInstallUpdate(
+        context: Context,
+        info: ReleaseInfo,
+        onProgress: (Float) -> Unit,
+        onDone: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val apk = Updater.download(context, info, repo.settings.value.githubToken, onProgress)
+                Updater.install(context, apk)
+            }
+            onDone(res)
+        }
+    }
+
+    fun signInCloud(context: Context) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val user = Cloud.signIn(context)
+                Friends.sync()
+                user
+            }
+            statusMsg.value = res.fold(
+                onSuccess = { "已登入雲端帳號：${it.name.ifBlank { it.email }}" },
+                onFailure = { friendlyError(it) },
+            )
+        }
+    }
+
+    fun signOutCloud() {
+        Cloud.signOut()
+        statusMsg.value = "已登出 Google 雲端帳號"
+    }
+
+    fun askServerStockAi(question: String) {
+        val q = question.trim()
+        if (q.isBlank() || aiChatState.value.isLoading) return
+        viewModelScope.launch {
+            aiChatState.value = UiAiChatState(question = q, isLoading = true)
+            val state = uiState.value
+            val holdings = state.holdings.map { it.ticker }
+            val candidates = state.stocks.map { it.ticker to it.name }
+            val payload = AskPayload.build(q, candidates, holdings)
+            val res = LedgerlyApi.chat(payload)
+            res.fold(
+                onSuccess = { ans ->
+                    aiChatState.value = UiAiChatState(question = q, answer = ans, isLoading = false)
+                },
+                onFailure = { err ->
+                    aiChatState.value = UiAiChatState(question = q, isLoading = false, error = friendlyError(err))
+                },
+            )
+        }
+    }
+
+    fun recentMerchantPresets(): List<String> {
+        val fromTx = uiState.value.transactions.map { it.merchantLocation }.filter { it.isNotBlank() }.distinct().take(4)
+        return if (fromTx.isNotEmpty()) fromTx else listOf("7-ELEVEN", "全聯福利中心", "星巴克", "台北捷運")
+    }
+
+    private fun iconKeyForCategory(sub: String, kind: String): String {
+        val s = sub.lowercase(Locale.ROOT)
+        return when {
+            kind == "TRANSFER" -> "swap_horiz"
+            kind == "IOU" -> "group"
+            kind == "INCOME" -> "payments"
+            "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
+            "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
+            "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
+            "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
+            "娛" in s || "電影" in s || "leisure" in s -> "movie"
+            "居" in s || "房租" in s || "水電" in s -> "home"
+            else -> "payments"
+        }
+    }
+
+    private fun formatTimeAgo(diffMs: Long): String {
+        val mins = (diffMs / 60_000L).coerceAtLeast(1L)
+        return when {
+            mins < 60L -> "${mins}m"
+            mins < 1440L -> "${mins / 60L}h"
+            else -> "${mins / 1440L}d"
+        }
+    }
+
+    private data class DataBundle(
+        val confirmedTxns: List<TxnEntity>,
+        val pendingTxns: List<TxnEntity>,
+        val accounts: List<AccountEntity>,
+        val categories: List<CategoryEntity>,
+        val balances: List<com.enwei.ledgerly.data.AccountBalance>,
+        val debtMoves: Map<Long, com.enwei.ledgerly.data.DebtMove>,
+    )
+
+    private data class FriendsMetaBundle(
+        val code: String = "",
+        val cloudFriends: List<Friends.Friend> = emptyList(),
+        val inbox: List<Friends.Share> = emptyList(),
+        val busy: Boolean = false,
+    )
+
+    private data class QuadBundle(
+        val cloudUser: Cloud.User?,
+        val aiChat: UiAiChatState,
+        val sparklines: Map<String, List<Float>>,
+        val friendsMeta: FriendsMetaBundle,
+    )
+
+    private data class ExtraMetaBundle(
+        val period: Pair<Int, Int>,
+        val news: UiNewsData,
+        val syncing: Boolean,
+        val statusMsg: String?,
+        val cloudUser: Cloud.User?,
+        val aiChat: UiAiChatState,
+        val sparklines: Map<String, List<Float>> = emptyMap(),
+        val friendsMeta: FriendsMetaBundle = FriendsMetaBundle(),
+    )
+
+    private data class MarketBundle(
+        val holdings: List<com.enwei.ledgerly.data.HoldingView>,
+        val quotes: List<com.enwei.ledgerly.data.QuoteEntity>,
+        val fxRates: List<com.enwei.ledgerly.data.FxRateEntity>,
+        val notifLogs: List<com.enwei.ledgerly.data.NotificationLogEntity>,
+        val settings: AppSettings,
+    )
+}
+
+class LedgerlyViewModelFactory(private val application: Application) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(LedgerlyViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return LedgerlyViewModel(application) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}

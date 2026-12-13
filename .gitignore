@@ -9,3 +9,5 @@ captures/
 *.jks
 *.keystore
 google-services.json
+.stitch/
+.antigravityignore

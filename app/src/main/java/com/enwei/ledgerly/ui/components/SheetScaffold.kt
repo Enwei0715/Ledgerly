@@ -1,0 +1,1263 @@
+package com.enwei.ledgerly.ui.components
+
+import android.os.Build
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import com.enwei.ledgerly.ui.effects.HapticStyle
+import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
+import com.enwei.ledgerly.ui.effects.LiquidGlassContext
+import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext
+import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
+import com.enwei.ledgerly.ui.effects.gestureFocusBlur
+import com.enwei.ledgerly.ui.effects.pressableScale
+import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Adaptive horizontal padding supporting compact (<360dp), standard (360-429dp),
+ * and large 1.5K phones such as 452dp OPPO Find X9 Pro (>=430dp).
+ */
+fun adaptiveHorizontalPadding(availableWidth: Dp): Dp = when {
+    availableWidth < 360.dp -> 10.dp
+    availableWidth < 430.dp -> 12.dp
+    else -> 14.dp
+}
+
+const val UNIFIED_SHEET_HEIGHT_FRACTION: Float = 0.90f
+val DOCK_CLEARANCE_DP: Dp = 104.dp
+
+@Composable
+fun topSafeBarPadding(): Dp {
+    val top = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
+    return top.coerceAtLeast(12.dp)
+}
+
+@Composable
+fun bottomDockClearance(): Dp {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return DOCK_CLEARANCE_DP + navBottom
+}
+
+@Composable
+fun PrimaryScreenHeader(
+    title: String,
+    horizontalPadding: Dp,
+    isCompactWidth: Boolean = false,
+    titleBadge: @Composable (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = 6.dp)
+            .height(52.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = if (isCompactWidth) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            titleBadge?.invoke()
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
+        )
+    }
+}
+
+@Composable
+fun HeaderTagPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    showDot: Boolean = false,
+    dotColor: Color? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (LedgerlyTheme.colors.isDark) 0.68f else 0.84f,
+    ),
+    contentColor: Color? = null,
+    borderColor: Color = Color.White.copy(
+        alpha = if (LedgerlyTheme.colors.isDark) 0.14f else 0.55f,
+    ),
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val resolvedFg = contentColor ?: if (ext.isDark) ext.brandLime else colors.secondary
+    val resolvedDot = dotColor ?: resolvedFg
+
+    Surface(
+        modifier = modifier.height(28.dp),
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(0.6.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(resolvedDot),
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.tabular,
+                fontWeight = FontWeight.SemiBold,
+                color = resolvedFg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun HeaderInteractiveTagPill(
+    text: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = text,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "header_tag_chevron",
+    )
+    val fg = if (ext.isDark) ext.brandLime else colors.secondary
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .pressableScale(
+                pressedScale = 0.94f,
+                shape = CircleShape,
+                haptic = HapticStyle.TOGGLE,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.height(28.dp),
+            shape = CircleShape,
+            color = (if (expanded) colors.surfaceContainerHigh else colors.surfaceContainerLow).copy(
+                alpha = if (ext.isDark) 0.72f else 0.86f,
+            ),
+            border = BorderStroke(
+                0.6.dp,
+                if (expanded) fg.copy(alpha = 0.50f) else Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.55f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium.tabular,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = contentDescription,
+                    tint = fg,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SlimActionPill(
+    onClick: () -> Unit,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    border: BorderStroke? = null,
+    horizontalPadding: Dp = 11.dp,
+    verticalPadding: Dp = 6.dp,
+    haptic: HapticStyle = HapticStyle.LIGHT_IMPACT,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .pressableScale(
+                pressedScale = 0.94f,
+                shape = CircleShape,
+                haptic = haptic,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.heightIn(min = 34.dp),
+            shape = CircleShape,
+            color = containerColor,
+            border = border,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+fun SlimIconCircle(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    visualSize: Dp = 36.dp,
+    iconSize: Dp = 19.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow.copy(
+        alpha = if (LedgerlyTheme.colors.isDark) 0.72f else 0.88f,
+    ),
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    border: BorderStroke? = BorderStroke(
+        0.6.dp,
+        Color.White.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.14f else 0.58f),
+    ),
+    haptic: HapticStyle = HapticStyle.LIGHT_IMPACT,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .pressableScale(
+                pressedScale = 0.92f,
+                shape = CircleShape,
+                haptic = haptic,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.size(visualSize),
+            shape = CircleShape,
+            color = containerColor,
+            border = border,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Handle-free tactile popup sheet container:
+ * - No wasted top drag handle bar and no mandatory X close clutter on overlays.
+ * - Dragging downward from the header OR pulling down once inner scrollables reach top
+ *   smoothly detaches, shrinks, rounds corners, and fades back into the underlying screen.
+ * - Optional subtle back button for deep detail screens (`showBackButton = true`).
+ */
+@Composable
+fun SheetScaffold(
+    title: String,
+    backdropTitle: String = "",
+    backdropMetricLabel: String = "",
+    backdropMetricValue: String = "",
+    backdropBadge: String = "",
+    backLabel: String,
+    isLeftHandMode: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    heightFraction: Float = UNIFIED_SHEET_HEIGHT_FRACTION,
+    wrapContentHeight: Boolean = false,
+    overlayActive: Boolean = false,
+    onOverlayDismiss: (() -> Unit)? = null,
+    showBackButton: Boolean = false,
+    isPushScreen: Boolean = false,
+    onTitleClick: (() -> Unit)? = null,
+    titleExpanded: Boolean = false,
+    headerExtra: @Composable RowScope.() -> Unit = {},
+    overlayContent: @Composable BoxScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val haptics = LocalLedgerlyHaptics.current
+    val strings = LedgerlyStringsCurrent
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 84.dp.toPx() }
+
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+
+    val latestOnClose by rememberUpdatedState(onClose)
+
+    fun dismissNow(fromDrag: Boolean = false) {
+        latestOnClose()
+    }
+
+    BackHandler(onBack = { dismissNow() })
+
+    LaunchedEffect(dragOffsetY, isDragging) {
+        if (isDragging) {
+            val over = dragOffsetY > dismissThresholdPx
+            if (over && !crossedThreshold) {
+                crossedThreshold = true
+                haptics.threshold()
+            } else if (!over && crossedThreshold) {
+                crossedThreshold = false
+            }
+        } else {
+            crossedThreshold = false
+        }
+    }
+
+    val pullDismissNestedConnection = remember(dismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && dragOffsetY > 0f && available.y < 0f) {
+                    isDragging = true
+                    val prev = dragOffsetY
+                    dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
+                    return Offset(0f, dragOffsetY - prev)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    isDragging = true
+                    dragOffsetY = (dragOffsetY + available.y * 1.25f).coerceAtLeast(0f)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f)) {
+                    isDragging = false
+                    dismissNow(fromDrag = true)
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f)) {
+                    isDragging = false
+                    dismissNow(fromDrag = true)
+                } else {
+                    isDragging = false
+                    dragOffsetY = 0f
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val overlayBlurFraction by animateFloatAsState(
+        targetValue = if (overlayActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "sheet_overlay_blur",
+    )
+    val topSafe = topSafeBarPadding()
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val hPad = adaptiveHorizontalPadding(maxWidth)
+        val isCompact = maxWidth < 360.dp
+        val fullHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+
+        val animatedOffsetY by animateFloatAsState(
+            targetValue = dragOffsetY,
+            animationSpec = if (isDragging) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+            },
+            label = "sheet_popup_offset",
+        )
+
+        val collapseProgress = (animatedOffsetY / (fullHeightPx * 0.42f)).coerceIn(0f, 1f)
+        val sheetScale = 1f - (collapseProgress * 0.085f)
+        val baseCorner = if (isPushScreen) 0f else 28f
+        val sheetCornerDp = (baseCorner + collapseProgress * 14f).dp
+        val resolvedHeightFraction = if (isPushScreen) 1f else heightFraction
+
+        // Tap above modal sheet (scrim handled cleanly by MainActivity backdrop) dismisses
+        if (!isPushScreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { dismissNow() },
+                    ),
+            )
+        }
+
+        // Live gesture feedback pill only while pulling down
+        AnimatedVisibility(
+            visible = isDragging && dragOffsetY > 24f,
+            enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
+            exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 18.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (crossedThreshold) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                border = BorderStroke(
+                    0.65.dp,
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            if (crossedThreshold) ext.brandLime.copy(alpha = 0.75f) else Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.65f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = if (crossedThreshold) ext.brandLime else colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = if (crossedThreshold) strings.releaseToClose else strings.pullToClose,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (crossedThreshold) ext.brandLime else colors.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        val useWrapHeight = wrapContentHeight && !isPushScreen
+        val sizeModifier = if (useWrapHeight) {
+            Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+                .wrapContentHeight()
+                .heightIn(max = maxHeight * resolvedHeightFraction)
+        } else {
+            Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(resolvedHeightFraction)
+        }
+
+        val sheetContainerModifier = sizeModifier
+            .offset { IntOffset(0, (animatedOffsetY * 0.58f).roundToInt()) }
+            .graphicsLayer {
+                scaleX = sheetScale
+                scaleY = sheetScale
+            }
+            .then(if (!isPushScreen) Modifier.nestedScroll(pullDismissNestedConnection) else Modifier)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                    }
+                }
+            }
+            .then(
+                if (!isPushScreen) {
+                    Modifier.pointerInput(dismissThresholdPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                    change.consume()
+                                    isDragging = true
+                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
+                                }
+                            }
+                            if (dragStart != null && isDragging) {
+                                verticalDrag(dragStart.id) { change ->
+                                    if (!change.isConsumed) {
+                                        val dy = change.positionChange().y
+                                        change.consume()
+                                        dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                    }
+                                }
+                                isDragging = false
+                                if (dragOffsetY > dismissThresholdPx) {
+                                    dismissNow(fromDrag = true)
+                                } else {
+                                    dragOffsetY = 0f
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+        val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
+        val sheetBorder = if (isPushScreen) {
+            null
+        } else {
+            BorderStroke(
+                0.75.dp,
+                if (crossedThreshold) ext.brandLime.copy(alpha = 0.68f)
+                else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.76f),
+            )
+        }
+
+        val sheetInner: @Composable () -> Unit = {
+            Box(
+                modifier = if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize(),
+            ) {
+                Column(
+                    modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
+                        .then(if (isPushScreen) Modifier.padding(top = topSafe) else Modifier.padding(top = 12.dp)),
+                ) {
+                    // Header Row (only non-scrollable strip binds direct downward pull-to-dismiss)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = hPad)
+                            .height(48.dp)
+                            .then(
+                                if (!isPushScreen) {
+                                    Modifier.pointerInput(dismissThresholdPx) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                                if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                                    change.consume()
+                                                    isDragging = true
+                                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
+                                                }
+                                            }
+                                            if (dragStart != null && isDragging) {
+                                                verticalDrag(dragStart.id) { change ->
+                                                    if (!change.isConsumed) {
+                                                        val dy = change.positionChange().y
+                                                        change.consume()
+                                                        dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                                    }
+                                                }
+                                                isDragging = false
+                                                if (dragOffsetY > dismissThresholdPx) {
+                                                    dismissNow(fromDrag = true)
+                                                } else {
+                                                    dragOffsetY = 0f
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showBackButton && !isLeftHandMode) {
+                            SlimIconCircle(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = backLabel,
+                                onClick = { dismissNow() },
+                                visualSize = 36.dp,
+                                iconSize = 18.dp,
+                                containerColor = colors.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .testTag("sheet_back_button"),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = if (isLeftHandMode) Arrangement.End else Arrangement.Start,
+                        ) {
+                            if (onTitleClick != null) {
+                                val titleChevronRotation by animateFloatAsState(
+                                    targetValue = if (titleExpanded) 180f else 0f,
+                                    animationSpec = tween(durationMillis = 220),
+                                    label = "sheet_title_chevron",
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .pressableScale(
+                                            pressedScale = 0.96f,
+                                            shape = RoundedCornerShape(14.dp),
+                                            haptic = HapticStyle.NONE,
+                                            onClick = onTitleClick,
+                                        )
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.headlineLarge.copy(
+                                            fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
+                                            lineHeight = if (isCompact) 26.sp else 30.sp,
+                                        ),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer { rotationZ = titleChevronRotation },
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
+                                        lineHeight = if (isCompact) 26.sp else 30.sp,
+                                    ),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            headerExtra()
+                        }
+
+                        if (showBackButton && isLeftHandMode) {
+                            SlimIconCircle(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = backLabel,
+                                onClick = { dismissNow() },
+                                visualSize = 36.dp,
+                                iconSize = 18.dp,
+                                containerColor = colors.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .testTag("sheet_back_button"),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Box(
+                        modifier = if (useWrapHeight) {
+                            Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight()
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        },
+                    ) {
+                        LiquidGlassBackdrop(
+                            modifier = (if (useWrapHeight) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .wrapContentHeight()
+                            } else {
+                                Modifier.fillMaxSize()
+                            }).gestureFocusBlur(
+                                blurFraction = overlayBlurFraction * 0.78f,
+                                maxBlur = 14.dp,
+                                minScale = 1f,
+                            ),
+                        ) { _ ->
+                            Column(
+                                modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
+                                    .padding(horizontal = hPad)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = if (isPushScreen) 0.dp else 14.dp),
+                            ) {
+                                CompositionLocalProvider(LocalSheetEdgeInset provides hPad) {
+                                    content()
+                                }
+                            }
+                        }
+
+                        if (overlayBlurFraction > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(Color.Black.copy(alpha = (if (ext.isDark) 0.40f else 0.18f) * overlayBlurFraction))
+                                    .then(
+                                        if (overlayActive && onOverlayDismiss != null) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = onOverlayDismiss,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
+
+                        Box(
+                            modifier = (if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize())
+                                .navigationBarsPadding()
+                                .padding(horizontal = hPad)
+                                .padding(top = 4.dp, bottom = if (isPushScreen) 0.dp else 14.dp),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            overlayContent()
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isPushScreen) {
+            Box(
+                modifier = sheetContainerModifier
+                    .clip(sheetShape)
+                    .background(colors.background),
+            ) {
+                LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { backdropMod ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(backdropMod)
+                            .ambientGlassCanvas(ext.isDark),
+                    )
+                    sheetInner()
+                }
+            }
+        } else {
+            LiquidGlassSurface(
+                modifier = sheetContainerModifier,
+                shape = sheetShape,
+                tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.48f) else Color(0xFFF3F6F3).copy(alpha = 0.58f),
+                blurRadius = 26.dp,
+                borderOverride = BorderStroke(
+                    0.75.dp,
+                    Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+                ),
+                shadowElevation = if (ext.isDark) 8.dp else 12.dp,
+                showGlossyHighlight = false,
+            ) {
+                sheetInner()
+            }
+        }
+    }
+}
+
+/**
+ * Handle-free iOS-inspired frosted glass ModalBottomSheet with a subtle horizontal
+ * top specular catchlight and clean rounded corners matching [SheetScaffold].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlassModalSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
+    val resolvedContainer = containerColor ?: if (ext.isDark) {
+        Color(0xFF0E1611).copy(alpha = 0.54f)
+    } else {
+        Color(0xFFF3F6F3).copy(alpha = 0.66f)
+    }
+    val resolvedContent = contentColor ?: colors.onSurface
+    val rimBrush = remember(ext.isDark) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.68f),
+                Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.88f),
+                Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.68f),
+            ),
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        modifier = modifier,
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = resolvedContainer,
+        contentColor = resolvedContent,
+        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.40f else 0.22f),
+    ) {
+        val modalView = LocalView.current
+        val isDismissing = sheetState.targetValue == SheetValue.Hidden
+        LaunchedEffect(modalView, isDismissing) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val win = (modalView.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+                if (isDismissing) {
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply {
+                        blurBehindRadius = 0
+                    }
+                } else {
+                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply {
+                        blurBehindRadius = 36
+                    }
+                }
+            }
+        }
+        DisposableEffect(modalView) {
+            onDispose {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val win = (modalView.parent as? DialogWindowProvider)?.window
+                    if (win != null) {
+                        win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        win.attributes = win.attributes.apply {
+                            blurBehindRadius = 0
+                        }
+                    }
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxSheetHeight),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(rimBrush),
+            )
+            Spacer(Modifier.height(10.dp))
+            CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
+                content()
+            }
+        }
+    }
+}
+
+/**
+ * iOS-inspired glass filter capsule replacing Material FilterChip with smooth spring compression,
+ * specular border rim, and Taptic toggle feedback.
+ */
+@Composable
+fun GlassFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 13.dp,
+    centerText: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    Surface(
+        shape = CircleShape,
+        color = if (selected) {
+            ext.brandForest.copy(alpha = if (ext.isDark) 0.92f else 0.90f)
+        } else {
+            colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.88f)
+        },
+        border = if (selected) {
+            BorderStroke(0.75.dp, if (ext.isDark) ext.brandLime.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f))
+        } else {
+            BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.58f))
+        },
+        modifier = modifier.pressableScale(
+            pressedScale = 0.94f,
+            shape = CircleShape,
+            haptic = HapticStyle.TOGGLE,
+            onClick = onClick,
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) {
+                if (ext.isDark) ext.brandLime else Color.White
+            } else {
+                colors.onSurfaceVariant
+            },
+            textAlign = if (centerText) TextAlign.Center else TextAlign.Unspecified,
+            maxLines = 1,
+            softWrap = false,
+            modifier = (if (centerText) Modifier.fillMaxWidth() else Modifier)
+                .padding(horizontal = horizontalPadding, vertical = 7.dp),
+        )
+    }
+}
+
+/**
+ * iOS-inspired frosted Liquid Glass AlertDialog with specular rim, background blur, and soft theme alignment.
+ */
+@Composable
+fun GlassAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val shape = RoundedCornerShape(26.dp)
+    val rimBrush = remember(ext.isDark, colors.outline) {
+        Brush.linearGradient(
+            colors = if (ext.isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.30f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.06f),
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color.White.copy(alpha = 0.56f),
+                    colors.outline.copy(alpha = 0.28f),
+                )
+            },
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val dialogView = LocalView.current
+        SideEffect {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val win = (dialogView.parent as? DialogWindowProvider)?.window
+                if (win != null) {
+                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply {
+                        blurBehindRadius = 36
+                        dimAmount = if (ext.isDark) 0.42f else 0.24f
+                    }
+                }
+            }
+        }
+        DisposableEffect(dialogView) {
+            onDispose {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val win = (dialogView.parent as? DialogWindowProvider)?.window
+                    if (win != null) {
+                        win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        win.attributes = win.attributes.apply {
+                            blurBehindRadius = 0
+                        }
+                    }
+                }
+            }
+        }
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp),
+            shape = shape,
+            color = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.62f) else Color(0xFFF3F6F3).copy(alpha = 0.72f),
+            border = BorderStroke(
+                0.75.dp,
+                Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+            ),
+            shadowElevation = if (ext.isDark) 10.dp else 14.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (title != null) {
+                    androidx.compose.material3.ProvideTextStyle(
+                        MaterialTheme.typography.headlineSmall.copy(
+                            color = colors.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    ) {
+                        title()
+                    }
+                }
+                if (text != null) {
+                    androidx.compose.material3.ProvideTextStyle(
+                        MaterialTheme.typography.bodyMedium.copy(
+                            color = colors.onSurfaceVariant,
+                        ),
+                    ) {
+                        text()
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Spring-animated frosted segmented control with a sliding glass indicator pill that stretches slightly while gliding.
+ */
+@Composable
+fun GlassSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else colors.surfaceContainerHigh.copy(alpha = 0.78f)
+    val glassBorderAlpha = if (ext.isDark) 0.16f else 0.70f
+
+    val clampedIdx = selectedIndex.coerceIn(0, options.lastIndex)
+    val animatedIdx by animateFloatAsState(
+        targetValue = clampedIdx.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.56f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "segmented_slide",
+    )
+    val travelFrac = abs(animatedIdx - animatedIdx.roundToInt()).coerceIn(0f, 0.5f) * 2f
+
+    com.enwei.ledgerly.ui.effects.LiquidGlassSurface(
+        shape = CircleShape,
+        tint = glassPillTint,
+        blurRadius = 14.dp,
+        borderHighlightAlpha = glassBorderAlpha,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(46.dp),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp),
+        ) {
+            val slotWidth = (maxWidth / options.size.coerceAtLeast(1)).coerceAtLeast(24.dp)
+            val offsetDp = slotWidth * animatedIdx
+
+            Box(
+                modifier = Modifier
+                    .offset(x = offsetDp)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = 1f + travelFrac * 0.14f
+                        scaleY = 1f - travelFrac * 0.09f
+                    }
+                    .clip(CircleShape)
+                    .background(if (ext.isDark) colors.surfaceContainerHigh else Color.White)
+                    .border(
+                        width = 0.6.dp,
+                        color = if (ext.isDark) Color.White.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.18f),
+                        shape = CircleShape,
+                    ),
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEachIndexed { idx, label ->
+                    val active = idx == clampedIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pressableScale(
+                                pressedScale = 0.96f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.TOGGLE,
+                                onClick = { onSelect(idx) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

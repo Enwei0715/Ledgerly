@@ -1,0 +1,196 @@
+package com.enwei.ledgerly.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.enwei.ledgerly.ui.UiTransaction
+import com.enwei.ledgerly.ui.effects.HapticStyle
+import com.enwei.ledgerly.ui.effects.pressableScale
+import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
+
+@Composable
+fun TransactionRow(
+    tx: UiTransaction,
+    masked: Boolean = false,
+    showDateInSubtitle: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
+
+    val isIncome = tx.kind == "INCOME"
+    val isTransfer = tx.kind == "TRANSFER"
+    val isIou = tx.kind == "IOU"
+
+    val iconTint = colors.secondary
+    val amtColor = when {
+        isIncome -> ext.success
+        isTransfer -> colors.onSurfaceVariant
+        isIou && tx.isOwedToYou -> if (ext.isDark) ext.brandLime else ext.success
+        else -> colors.error
+    }
+    val signedAmt = when {
+        isIncome -> tx.amount
+        isTransfer -> tx.amount
+        isIou && tx.isOwedToYou -> tx.amount
+        else -> -tx.amount
+    }
+    val showSigned = isIncome || (isIou && tx.isOwedToYou)
+    val pillBg = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerHigh.copy(alpha = 0.80f)
+    val pillFg = colors.onSurfaceVariant
+
+    val rightSub = when {
+        isTransfer && tx.toAccountOrContact.isNotBlank() ->
+            "${tx.accountName.substringBefore(" ")} → ${tx.toAccountOrContact.substringBefore(" ")}"
+        isIou && tx.toAccountOrContact.isNotBlank() ->
+            "${tx.toAccountOrContact} ${tx.accountName}"
+        else -> tx.accountName
+    }
+
+    val rowMod = if (onClick != null) {
+        modifier
+            .fillMaxWidth()
+            .pressableScale(
+                pressedScale = 0.985f,
+                shape = RoundedCornerShape(14.dp),
+                haptic = HapticStyle.NONE,
+                onClick = onClick,
+            )
+            .padding(vertical = 6.dp, horizontal = 2.dp)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+    }
+
+    Row(
+        modifier = rowMod,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(34.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerLow.copy(alpha = 0.86f),
+                border = BorderStroke(
+                    0.5.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = iconForKey(tx.iconKey),
+                        contentDescription = tx.categorySub,
+                        tint = iconTint,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = tx.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val showCatPill = tx.categorySub.isNotBlank() && tx.categorySub.trim() != tx.title.trim()
+                val hasMetaLine = showCatPill || showDateInSubtitle || tx.note.isNotBlank()
+                if (hasMetaLine) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showCatPill) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = pillBg,
+                            ) {
+                                Text(
+                                    text = tx.categorySub,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = pillFg,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (showDateInSubtitle) {
+                            Text(
+                                text = tx.dateIso.substring(5).replace("-", "/"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp).tabular,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        } else if (tx.note.isNotBlank()) {
+                            Text(
+                                text = tx.note,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            SpoilerMoneyText(
+                amount = signedAmt,
+                signed = showSigned,
+                masked = masked,
+                style = MaterialTheme.typography.bodyMedium.tabular.copy(fontSize = 14.5.sp),
+                color = amtColor,
+            )
+            Text(
+                text = rightSub,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}

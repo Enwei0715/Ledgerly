@@ -1,0 +1,756 @@
+package com.enwei.ledgerly.ui.screens
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.enwei.ledgerly.R
+import com.enwei.ledgerly.core.Money
+import com.enwei.ledgerly.data.Friends
+import com.enwei.ledgerly.net.Cloud
+import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.UiPendingLog
+import com.enwei.ledgerly.ui.components.GlassFilterPill
+import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
+import com.enwei.ledgerly.ui.components.SheetScaffold
+import com.enwei.ledgerly.ui.components.SlimActionPill
+import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
+import com.enwei.ledgerly.ui.components.verticalScrollbar
+import com.enwei.ledgerly.ui.effects.HapticStyle
+import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.pressableScale
+import com.enwei.ledgerly.ui.theme.AppLocale
+import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
+
+@Composable
+fun PendingReviewScreen(
+    state: LedgerlyUiState,
+    onConfirmItem: (UiPendingLog) -> Unit,
+    onDismissItem: (UiPendingLog) -> Unit,
+    onConfirmAll: () -> Unit,
+    onEditItem: (UiPendingLog) -> Unit,
+    onApplyFriendShare: (Friends.Share, Long?) -> Unit = { _, _ -> },
+    onSkipFriendShare: (Friends.Share) -> Unit = {},
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
+    val isZh = strings.locale == AppLocale.ZH_TW_TWD
+    val haptics = LocalLedgerlyHaptics.current
+    var sourceFilter by remember { mutableStateOf("all") }
+    val selectedShareAccountIds = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
+    val notifListenerGranted = remember(context) {
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    }
+
+    val filtered = remember(state.pendingLogs, sourceFilter) {
+        when (sourceFilter) {
+            "card" -> state.pendingLogs.filter { it.source == "card" }
+            "epay" -> state.pendingLogs.filter { it.source == "epay" }
+            "splits" -> emptyList()
+            else -> state.pendingLogs
+        }
+    }
+    val visibleShares = remember(state.friendInbox, sourceFilter) {
+        when (sourceFilter) {
+            "all", "splits" -> state.friendInbox
+            else -> emptyList()
+        }
+    }
+    val hasAnyQueueItem = filtered.isNotEmpty() || visibleShares.isNotEmpty()
+
+    val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
+    val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.62f)
+    val glassBorderAlpha = if (ext.isDark) 0.16f else 0.70f
+    val accentPrimary = if (ext.isDark) ext.brandLime else ext.brandForest
+    val accentOnPrimary = if (ext.isDark) ext.brandForest else Color.White
+
+    SheetScaffold(
+        title = strings.reviewTitle,
+        backdropTitle = stringResource(R.string.app_name),
+        backdropMetricLabel = strings.monthlyBalance,
+        backdropMetricValue = strings.money(state.monthlyBalance, signed = true, masked = state.settings.privacyMask),
+        backdropBadge = state.selectedPeriodLabel,
+        backLabel = strings.backToLedger,
+        isLeftHandMode = state.settings.leftHanded,
+        onClose = onClose,
+        heightFraction = 0.86f,
+        wrapContentHeight = true,
+        headerExtra = {
+            Surface(
+                shape = CircleShape,
+                color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+            ) {
+                Text(
+                    text = "${state.pendingUnconfirmedCount} ${strings.pendingUnit}",
+                    style = MaterialTheme.typography.labelMedium.tabular,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentPrimary,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                )
+            }
+        },
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Compact status pill when permission active (preserves screen real estate); full card only when permission needed
+            if (notifListenerGranted) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(glassCardTint)
+                        .border(0.6.dp, Color.White.copy(alpha = glassBorderAlpha), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Auto-Log",
+                            tint = accentPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (isZh) "自動記帳  已匯入 ${state.totalNotifCount} 則" else "Auto-Log  ${state.totalNotifCount} logged",
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.36f)),
+                    ) {
+                        Text(
+                            text = if (isZh) "已開啟 ✓" else "Active ✓",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            } else {
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    tint = glassCardTint,
+                    blurRadius = 18.dp,
+                    borderHighlightAlpha = glassBorderAlpha,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "Auto-Log",
+                                tint = accentPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (isZh) "通知自動記帳尚未開啟" else "Auto-Log Disabled",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    text = if (isZh) "開啟通知權限後自動辨識消費" else "Enable access to auto-detect alerts",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = accentPrimary,
+                            modifier = Modifier.pressableScale(
+                                pressedScale = 0.94f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.NONE,
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                            ),
+                        ) {
+                            Text(
+                                text = if (isZh) "開啟權限" else "Grant",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ext.isDark) ext.brandForest else Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Sliding Glass Segmented Source Tabs
+            val epayLabel = if (isZh) "電子支付" else "E-Pay"
+            val sharedBase = if (isZh) "共用帳" else "Shared"
+            val sharedTabLabel = if (state.friendInbox.isNotEmpty()) "$sharedBase (${state.friendInbox.size})" else sharedBase
+            val filterTabs = remember(state.pendingUnconfirmedCount, state.friendInbox.size, strings.allLabel, strings.cards, epayLabel, sharedTabLabel) {
+                listOf(
+                    "all" to if (state.pendingUnconfirmedCount > 0) "${strings.allLabel} (${state.pendingUnconfirmedCount})" else strings.allLabel,
+                    "card" to strings.cards,
+                    "epay" to epayLabel,
+                    "splits" to sharedTabLabel,
+                )
+            }
+            val selectedTabIndex = filterTabs.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
+            LiquidGlassSurface(
+                shape = CircleShape,
+                tint = glassPillTint,
+                blurRadius = 14.dp,
+                borderHighlightAlpha = glassBorderAlpha,
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp),
+                ) {
+                    val slotWidth = maxWidth / filterTabs.size
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = slotWidth * selectedTabIndex,
+                        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+                        label = "review_tab_slide",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(slotWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(if (ext.isDark) colors.surfaceContainerHigh else Color.White),
+                    )
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        filterTabs.forEach { (key, label) ->
+                            val selected = sourceFilter == key
+                            val fg by animateColorAsState(
+                                targetValue = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                                label = "review_tab_fg_$key",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .pressableScale(
+                                        pressedScale = 0.96f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.NONE,
+                                        onClick = { sourceFilter = key },
+                                    )
+                                    .testTag("review_filter_$key"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Scrollable Queue (only apply top feather gradient mask when scrollable cards exist, never darken empty card border)
+            Box(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .then(
+                        if (hasAnyQueueItem) {
+                            Modifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val featherPx = 14.dp.toPx()
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            1f to Color.Black,
+                                            startY = 0f,
+                                            endY = featherPx,
+                                        ),
+                                        topLeft = Offset.Zero,
+                                        size = Size(size.width, featherPx),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                val reviewListState = rememberLazyListState()
+                LazyColumn(
+                    state = reviewListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScrollbar(reviewListState),
+                    contentPadding = PaddingValues(top = if (!hasAnyQueueItem) 0.dp else 6.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!hasAnyQueueItem) {
+                        item {
+                            LedgerlyEmptyState(
+                                icon = Icons.Rounded.NotificationsActive,
+                                title = if (notifListenerGranted) {
+                                    if (isZh) "自動記帳待命中" else "Auto-Log Standing By"
+                                } else {
+                                    strings.emptyReviewTitle
+                                },
+                                description = if (notifListenerGranted) {
+                                    if (isZh) "已啟用通知讀取權限，銀行與電子支付通知將自動辨識匯入。" else "Notification access active. Bank and e-wallet alerts will auto-log here."
+                                } else {
+                                    strings.emptyReviewDesc
+                                },
+                                shimmerHint = if (notifListenerGranted) {
+                                    if (isZh) "已啟用通知權限  等待新交易通知" else "Permission active  Waiting for transactions"
+                                } else {
+                                    strings.emptyReviewShimmer
+                                },
+                                actionLabel = if (notifListenerGranted) null else strings.openNotifAccess,
+                                onAction = if (notifListenerGranted) null else {
+                                    {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        items(visibleShares, key = { "share_${it.id}" }) { share ->
+                            val myUid = Cloud.user.value?.uid.orEmpty()
+                            val needsAcc = remember(share) { Friends.needsAccount(share) }
+                            val chosenAccId = selectedShareAccountIds[share.id]
+                                ?: state.settings.defaultAccountId
+                                ?: state.cashAndBankAccounts.firstOrNull()?.id
+                            val shareAmount = when {
+                                share.kind == "SETTLE" -> Money.toDouble(share.total)
+                                share.payer == myUid -> Money.toDouble(share.total)
+                                else -> Money.toDouble(share.parts[myUid] ?: share.total)
+                            }
+                            val isCredit = share.kind == "SETTLE" && share.to == myUid
+
+                            LiquidGlassSurface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem()
+                                    .testTag("pending_share_${share.id}"),
+                                shape = RoundedCornerShape(20.dp),
+                                tint = glassCardTint,
+                                blurRadius = 16.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 3.dp,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = share.title.ifBlank { if (isZh) "共用帳" else "Shared Split" },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 12.dp),
+                                        )
+                                        SpoilerMoneyText(
+                                            amount = if (isCredit) shareAmount else -shareAmount,
+                                            signed = isCredit,
+                                            masked = state.settings.privacyMask,
+                                            style = MaterialTheme.typography.titleMedium.tabular.copy(fontSize = 17.sp),
+                                            color = if (isCredit) ext.success else colors.error,
+                                        )
+                                    }
+
+                                    Text(
+                                        text = Friends.describe(share),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+
+                                    if (needsAcc && state.cashAndBankAccounts.isNotEmpty()) {
+                                        LazyRow(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalEdgeFeather(rightFade = 24.dp),
+                                            contentPadding = PaddingValues(end = 24.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(state.cashAndBankAccounts, key = { "share_acc_${share.id}_${it.id}" }) { acc ->
+                                                GlassFilterPill(
+                                                    label = acc.name,
+                                                    selected = chosenAccId == acc.id,
+                                                    onClick = {
+                                                        haptics.selection()
+                                                        selectedShareAccountIds[share.id] = acc.id
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                            ) {
+                                                Text(
+                                                    text = if (isZh) "共用帳" else "Shared",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = accentPrimary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = share.nameOf(share.createdBy),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SlimActionPill(
+                                                onClick = {
+                                                    haptics.selection()
+                                                    onSkipFriendShare(share)
+                                                },
+                                                containerColor = glassPillTint,
+                                                horizontalPadding = 12.dp,
+                                                verticalPadding = 7.dp,
+                                            ) {
+                                                Text(
+                                                    text = if (isZh) "略過" else "Skip",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            SlimActionPill(
+                                                onClick = {
+                                                    haptics.confirm()
+                                                    onApplyFriendShare(share, chosenAccId)
+                                                },
+                                                containerColor = accentPrimary,
+                                                horizontalPadding = 14.dp,
+                                                verticalPadding = 7.dp,
+                                            ) {
+                                                Text(
+                                                    text = if (share.deleted) (if (isZh) "同步刪除" else "Sync Delete") else (if (isZh) "加入帳本" else "Confirm"),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = accentOnPrimary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        items(filtered, key = { it.id }) { item ->
+                            LiquidGlassSurface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem()
+                                    .testTag("pending_card_${item.id}"),
+                                shape = RoundedCornerShape(20.dp),
+                                tint = glassCardTint,
+                                blurRadius = 16.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 3.dp,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = item.merchant,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "${item.categorySub}  ${item.timeAgo}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                                if (item.needsReview) {
+                                                    Text(
+                                                        text = if (isZh) "待確認" else "Review",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ext.warning,
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            SpoilerMoneyText(
+                                                amount = -item.amount,
+                                                masked = state.settings.privacyMask,
+                                                style = MaterialTheme.typography.titleMedium.tabular.copy(fontSize = 17.sp),
+                                                color = colors.error,
+                                            )
+                                            Text(
+                                                text = item.accountName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = if (state.settings.leftHanded) Arrangement.Start else Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SlimActionPill(
+                                            onClick = { onDismissItem(item) },
+                                            containerColor = glassPillTint,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 7.dp,
+                                        ) {
+                                            Text(
+                                                text = strings.dismiss,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        SlimActionPill(
+                                            onClick = { onEditItem(item) },
+                                            containerColor = glassPillTint,
+                                            border = BorderStroke(0.6.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 7.dp,
+                                            modifier = Modifier.testTag("pending_edit_${item.id}"),
+                                        ) {
+                                            Text(
+                                                text = strings.edit,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.onSurface,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        SlimActionPill(
+                                            onClick = {
+                                                haptics.confirm()
+                                                onConfirmItem(item)
+                                            },
+                                            containerColor = accentPrimary,
+                                            horizontalPadding = 16.dp,
+                                            verticalPadding = 7.dp,
+                                            modifier = Modifier.testTag("pending_confirm_${item.id}"),
+                                        ) {
+                                            Text(
+                                                text = strings.confirm,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentOnPrimary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filtered.isNotEmpty()) {
+                LiquidGlassSurface(
+                    shape = CircleShape,
+                    tint = glassCardTint,
+                    blurRadius = 16.dp,
+                    borderHighlightAlpha = glassBorderAlpha,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .height(48.dp)
+                        .pressableScale(
+                            pressedScale = 0.96f,
+                            shape = CircleShape,
+                            haptic = HapticStyle.CONFIRM,
+                            onClick = onConfirmAll,
+                        )
+                        .testTag("confirm_all_pending_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = strings.confirmAll,
+                            tint = accentPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${strings.confirmAll} (${state.pendingUnconfirmedCount})",
+                            style = MaterialTheme.typography.labelLarge.tabular,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

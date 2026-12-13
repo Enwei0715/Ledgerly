@@ -1,0 +1,1338 @@
+package com.enwei.ledgerly.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.UiTransaction
+import com.enwei.ledgerly.ui.components.AnimatedMoneyText
+import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
+import com.enwei.ledgerly.ui.components.GlassModalSheet
+import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
+import com.enwei.ledgerly.ui.components.PeriodPickerDrawer
+import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.TransactionRow
+import com.enwei.ledgerly.ui.components.adaptiveHorizontalPadding
+import com.enwei.ledgerly.ui.components.bottomDockClearance
+import com.enwei.ledgerly.ui.components.topSafeBarPadding
+import com.enwei.ledgerly.ui.components.verticalEdgeFeather
+import com.enwei.ledgerly.ui.components.verticalScrollbar
+import com.enwei.ledgerly.ui.effects.HapticStyle
+import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
+import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
+import com.enwei.ledgerly.ui.effects.gestureFocusBlur
+import com.enwei.ledgerly.ui.effects.pressableScale
+import com.enwei.ledgerly.ui.theme.AppLocale
+import com.enwei.ledgerly.ui.theme.LedgerlyStrings
+import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LedgerHomeScreen(
+    state: LedgerlyUiState,
+    onSelectPeriod: (Int, Int) -> Unit,
+    onTogglePrivacyMask: () -> Unit,
+    onQuickAdd: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenReview: () -> Unit,
+    onOpenSplit: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenFilter: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onSaveMonthlyBudget: (Long) -> Unit = {},
+    onDeleteTransaction: (UiTransaction) -> Unit,
+    onEditTransaction: (UiTransaction) -> Unit = {},
+    onHeroAnchorBounds: (Rect) -> Unit = {},
+    onSettingsAnchorBounds: (Rect) -> Unit = {},
+    onSplitAnchorBounds: (Rect) -> Unit = {},
+    onHeroCollapsed: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
+    val haptics = LocalLedgerlyHaptics.current
+    val masked = state.settings.privacyMask
+
+    var periodDrawerOpen by remember { mutableStateOf(false) }
+    var pickerYear by remember(state.selectedYear) { mutableIntStateOf(state.selectedYear) }
+    var inspectedTx by remember { mutableStateOf<UiTransaction?>(null) }
+    var showBudgetSheet by remember { mutableStateOf(false) }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (periodDrawerOpen) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "home_period_chevron",
+    )
+    val drawerBlurFraction by animateFloatAsState(
+        targetValue = if (periodDrawerOpen) 0.72f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "home_drawer_blur",
+    )
+
+    val groupedByDate = remember(state.monthTransactions) {
+        state.monthTransactions
+            .groupBy { it.dateIso }
+            .entries
+            .sortedByDescending { it.key }
+    }
+
+    val income = state.monthlyIncome
+    val expense = state.monthlyExpense
+    val balance = state.monthlyBalance
+    val spentPct = if (income > 0) ((expense / income) * 100.0).roundToInt().coerceIn(0, 100) else if (expense > 0) 100 else 0
+    val savedPct = (100 - spentPct).coerceIn(0, 100)
+
+    val animatedSpentWeight by animateFloatAsState(
+        targetValue = spentPct.toFloat().coerceAtLeast(1f),
+        animationSpec = tween(durationMillis = 420),
+        label = "spent_bar_weight",
+    )
+    val animatedSavedWeight by animateFloatAsState(
+        targetValue = savedPct.toFloat().coerceAtLeast(1f),
+        animationSpec = tween(durationMillis = 420),
+        label = "saved_bar_weight",
+    )
+
+    val topSafe = topSafeBarPadding()
+    val bottomClearance = bottomDockClearance()
+    val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
+    val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.56f)
+    val glassBorderAlpha = if (ext.isDark) 0.14f else 0.56f
+    val accentPrimary = if (ext.isDark) ext.brandLime else colors.primary
+
+    LiquidGlassBackdrop(modifier = modifier.fillMaxSize()) { backdropMod ->
+        Box(
+            modifier = backdropMod
+                .fillMaxSize()
+                .ambientGlassCanvas(ext.isDark),
+        )
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+        val hPad = adaptiveHorizontalPadding(maxWidth)
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .padding(top = topSafe),
+        ) {
+            // Seamless Sticky Header (blends cleanly onto ambientGlassCanvas with zero color seam)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = strings.navLedger,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 26.sp),
+                        color = colors.onSurface,
+                    )
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = glassPillTint,
+                        blurRadius = 14.dp,
+                        borderHighlightAlpha = glassBorderAlpha,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .pressableScale(
+                                pressedScale = 0.94f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.NONE,
+                                onClick = { periodDrawerOpen = !periodDrawerOpen },
+                            )
+                            .testTag("month_picker_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = state.selectedPeriodLabel,
+                                style = MaterialTheme.typography.labelMedium.tabular,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentPrimary,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = "Select Month",
+                                tint = accentPrimary,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = glassPillTint,
+                        blurRadius = 14.dp,
+                        borderHighlightAlpha = glassBorderAlpha,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .pressableScale(
+                                pressedScale = 0.94f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.NONE,
+                                onClick = onOpenStats,
+                            )
+                            .testTag("stats_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BarChart,
+                                contentDescription = strings.stats,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = strings.stats,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                        }
+                    }
+
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = glassPillTint,
+                        blurRadius = 14.dp,
+                        borderHighlightAlpha = glassBorderAlpha,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .onGloballyPositioned { coords ->
+                                onSettingsAnchorBounds(coords.boundsInRoot())
+                            }
+                            .pressableScale(
+                                pressedScale = 0.92f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.NONE,
+                                onClick = onOpenSettings,
+                            )
+                            .testTag("settings_button"),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = strings.navSettings,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val density = LocalDensity.current
+            val listState = rememberLazyListState()
+            val maxCollapsePx = with(density) { 164.dp.toPx() }
+            var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
+            var isNestedDragging by remember { mutableStateOf(false) }
+            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+
+            val snapHeroState: (Float) -> Unit = remember {
+                { vy ->
+                    isNestedDragging = false
+                    if (vy > 850f &&
+                        heroCollapseRaw > 0f &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    ) {
+                        haptics.selection()
+                        heroCollapseRaw = 0f
+                    } else if (heroCollapseRaw in 0.04f..0.96f) {
+                        val next = when {
+                            vy > 420f -> 0f
+                            vy < -420f -> 1f
+                            heroCollapseRaw >= 0.42f -> 1f
+                            else -> 0f
+                        }
+                        if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
+                            haptics.selection()
+                        }
+                        heroCollapseRaw = next
+                    }
+                }
+            }
+
+            LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
+                if (!listState.isScrollInProgress && !isNestedDragging && heroCollapseRaw in 0.03f..0.97f) {
+                    heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
+                }
+            }
+
+            val heroNestedScroll = remember(listState, maxCollapsePx) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        val dy = available.y
+                        if (dy < 0f && heroCollapseRaw < 1f) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            val consumedDelta = (heroCollapseRaw - prev) * maxCollapsePx
+                            return Offset(0f, -consumedDelta)
+                        }
+                        if (dy > 0f && heroCollapseRaw > 0f &&
+                            listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                        ) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                            return Offset(0f, consumedDelta)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        val dy = available.y
+                        if (dy > 0f && heroCollapseRaw > 0f) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                            return Offset(0f, consumedDelta)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        snapHeroState(available.y)
+                        return Velocity.Zero
+                    }
+                }
+            }
+
+            val collapseProgress by animateFloatAsState(
+                targetValue = heroCollapseRaw,
+                animationSpec = if (isNestedDragging) {
+                    snap()
+                } else {
+                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                },
+                label = "hero_suction_collapse",
+            )
+            LaunchedEffect(collapseProgress) {
+                if (collapseProgress >= 0.72f) {
+                    onHeroCollapsed()
+                }
+            }
+
+            // Content stage + Floating Overlay Month Picker (does not push list down)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .nestedScroll(heroNestedScroll),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .gestureFocusBlur(blurFraction = drawerBlurFraction, maxBlur = 12.dp, minScale = 0.975f),
+                ) {
+                    val expandedHeightDp = if (expandedHeroHeightPx > 0) {
+                        with(density) { expandedHeroHeightPx.toDp() }
+                    } else {
+                        158.dp
+                    }
+                    val currentHeroHeight = lerp(expandedHeightDp, 48.dp, collapseProgress.coerceIn(0f, 1f))
+                    val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
+                    val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+
+                    // Collapsible Hero Stage (sucks smoothly upward into a 1-line frosted summary pill)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = hPad)
+                            .padding(top = 2.dp, bottom = 6.dp)
+                            .height(currentHeroHeight)
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { dy ->
+                                    isNestedDragging = true
+                                    heroCollapseRaw = (heroCollapseRaw - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                },
+                                onDragStopped = { vy -> snapHeroState(vy) },
+                            ),
+                    ) {
+                        // Full Hero Card (sucks upward & shrinks away cleanly)
+                        if (heroOutT < 0.99f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .matchParentSize(),
+                            ) {
+                                LiquidGlassSurface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                        .onSizeChanged { sz ->
+                                            if (collapseProgress < 0.04f && sz.height > 0) {
+                                                expandedHeroHeightPx = sz.height
+                                            }
+                                        }
+                                        .graphicsLayer {
+                                            scaleY = 1f - heroOutT * 0.24f
+                                            scaleX = 1f - heroOutT * 0.06f
+                                            translationY = -heroOutT * with(density) { 12.dp.toPx() }
+                                            alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
+                                            transformOrigin = TransformOrigin(0.5f, 0f)
+                                        }
+                                        .onGloballyPositioned { coords ->
+                                            if (collapseProgress < 0.10f) {
+                                                onHeroAnchorBounds(coords.boundsInRoot())
+                                            }
+                                        }
+                                        .testTag("monthly_cashflow_card"),
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    blurRadius = 24.dp,
+                                    borderHighlightAlpha = glassBorderAlpha,
+                                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        // Top row: Balance focal label (left) + Sleek Frosted Budget Capsule (right)
+                                        val isHomeZh = strings.locale == AppLocale.ZH_TW_TWD
+                                        val budgetCap = state.monthlyBudgetCap.toDouble()
+                                        val budgetUsedRatio = if (budgetCap > 0.0) (expense / budgetCap).toFloat() else 0f
+                                        val budgetUsedPct = if (budgetCap > 0.0) (budgetUsedRatio * 100.0).roundToInt() else 0
+                                        val budgetRemaining = budgetCap - expense
+                                        val budgetBarColor = when {
+                                            budgetCap <= 0.0 -> accentPrimary
+                                            budgetUsedRatio > 1.0f -> colors.error
+                                            budgetUsedRatio >= 0.8f -> ext.warning
+                                            else -> accentPrimary
+                                        }
+                                        val secondaryAmountStyle = MaterialTheme.typography.bodyMedium.tabular.copy(
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Text(
+                                                    text = strings.monthlyBalance,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = accentPrimary,
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable(
+                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            indication = null,
+                                                        ) {
+                                                            haptics.toggle()
+                                                            onTogglePrivacyMask()
+                                                        }
+                                                        .padding(4.dp),
+                                                ) {
+                                                    AnimatedContent(
+                                                        targetState = masked,
+                                                        transitionSpec = {
+                                                            (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.76f)) togetherWith
+                                                                (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.76f))
+                                                        },
+                                                        label = "home_privacy_eye_morph",
+                                                    ) { isMaskedNow ->
+                                                        Icon(
+                                                            imageVector = if (isMaskedNow) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                            contentDescription = if (isMaskedNow) strings.show else strings.hide,
+                                                            tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = glassPillTint,
+                                                border = BorderStroke(
+                                                    0.6.dp,
+                                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.60f),
+                                                ),
+                                                modifier = Modifier
+                                                    .pressableScale(
+                                                        pressedScale = 0.96f,
+                                                        shape = CircleShape,
+                                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                                        onClick = { showBudgetSheet = true },
+                                                    )
+                                                    .testTag("monthly_budget_card"),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(budgetBarColor),
+                                                    )
+                                                    val budgetLabel = when {
+                                                        budgetCap <= 0.0 -> if (isHomeZh) "設定預算" else "Set Budget"
+                                                        masked -> if (isHomeZh) "預算 $budgetUsedPct%" else "Budget $budgetUsedPct%"
+                                                        budgetRemaining >= 0.0 -> if (isHomeZh) {
+                                                            "預算 $budgetUsedPct% · 餘 ${strings.compact(budgetRemaining, false)}"
+                                                        } else {
+                                                            "Budget $budgetUsedPct% · ${strings.compact(budgetRemaining, false)}"
+                                                        }
+                                                        else -> if (isHomeZh) {
+                                                            "預算 $budgetUsedPct% · 超 ${strings.compact(-budgetRemaining, false)}"
+                                                        } else {
+                                                            "Over $budgetUsedPct% · ${strings.compact(-budgetRemaining, false)}"
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = budgetLabel,
+                                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = if (budgetCap > 0.0 && budgetRemaining < 0.0 && !masked) {
+                                                            colors.error
+                                                        } else {
+                                                            colors.onSurface
+                                                        },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        AnimatedMoneyText(
+                                            amount = balance,
+                                            masked = masked,
+                                            style = MaterialTheme.typography.displaySmall.tabular.copy(
+                                                fontSize = 25.sp,
+                                                lineHeight = 28.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = colors.onSurface,
+                                        )
+
+                                        // 2-column Expense | Income aligned over their ratio bar halves
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalAlignment = Alignment.Start,
+                                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(colors.error),
+                                                    )
+                                                    Text(
+                                                        text = strings.expense,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                                SpoilerMoneyText(
+                                                    amount = expense,
+                                                    masked = masked,
+                                                    style = secondaryAmountStyle,
+                                                    color = colors.onSurface,
+                                                )
+                                            }
+
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(accentPrimary),
+                                                    )
+                                                    Text(
+                                                        text = strings.income,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                                SpoilerMoneyText(
+                                                    amount = income,
+                                                    masked = masked,
+                                                    style = secondaryAmountStyle,
+                                                    color = colors.onSurface,
+                                                )
+                                            }
+                                        }
+
+                                        // Inline-text Spend vs Remaining segmented pill bar directly below Expense / Income
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(24.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (spentPct > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(animatedSpentWeight)
+                                                        .fillMaxHeight()
+                                                        .clip(CircleShape)
+                                                        .background(colors.error),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (spentPct >= 18) {
+                                                        Text(
+                                                            text = "${strings.spentLabel} $spentPct%",
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (ext.isDark) colors.onError else Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (savedPct > 0) {
+                                                val remLabel = if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "剩餘 $savedPct%"
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(animatedSavedWeight)
+                                                        .fillMaxHeight()
+                                                        .clip(CircleShape)
+                                                        .background(accentPrimary),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (savedPct >= 18) {
+                                                        Text(
+                                                            text = remLabel,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (ext.isDark) ext.brandForest else Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Compact Mini Frosted Pill (fades in cleanly once Hero has sucked up)
+                        if (miniInT > 0.01f) {
+                            LiquidGlassSurface(
+                                shape = CircleShape,
+                                tint = glassCardTint,
+                                blurRadius = 18.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = if (ext.isDark) 3.dp else 6.dp,
+                                showGlossyHighlight = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .align(Alignment.Center)
+                                    .graphicsLayer {
+                                        alpha = miniInT
+                                        val s = 0.94f + 0.06f * miniInT
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    .pressableScale(
+                                        pressedScale = 0.98f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.TOGGLE,
+                                        onClick = { heroCollapseRaw = 0f },
+                                    )
+                                    .testTag("monthly_cashflow_mini_pill"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.monthlyBalance,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        AnimatedMoneyText(
+                                            amount = balance,
+                                            masked = masked,
+                                            compact = kotlin.math.abs(balance) >= 100_000.0,
+                                            style = MaterialTheme.typography.titleMedium.tabular,
+                                            color = colors.onSurface,
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) {
+                                                    haptics.toggle()
+                                                    onTogglePrivacyMask()
+                                                }
+                                                .padding(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f),
+                                            border = BorderStroke(
+                                                0.6.dp,
+                                                Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.60f),
+                                            ),
+                                        ) {
+                                            val miniBadgeText = if (savedPct > 0) {
+                                                if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "餘 $savedPct%"
+                                            } else {
+                                                if (strings.locale == AppLocale.EN_TWD) "Spent $spentPct%" else "已支 $spentPct%"
+                                            }
+                                            Text(
+                                                text = miniBadgeText,
+                                                style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Pinned Recent + Frosted Action Cluster (stays visible when Hero collapses)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = hPad)
+                            .padding(top = 6.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = strings.recent,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LiquidGlassSurface(
+                                shape = CircleShape,
+                                tint = glassPillTint,
+                                blurRadius = 14.dp,
+                                borderHighlightAlpha = glassBorderAlpha,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.NONE,
+                                        onClick = onOpenReview,
+                                    )
+                                    .testTag("review_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (state.pendingUnconfirmedCount > 0) colors.error else ext.success),
+                                    )
+                                    Text(
+                                        text = "${strings.review} ${state.pendingUnconfirmedCount}",
+                                        style = MaterialTheme.typography.labelMedium.tabular,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                            }
+
+                            if (state.settings.featureSplit) {
+                                HomeActionCircleButton(
+                                    icon = Icons.Rounded.Group,
+                                    contentDescription = strings.splitTitle,
+                                    tint = glassPillTint,
+                                    borderAlpha = glassBorderAlpha,
+                                    onClick = onOpenSplit,
+                                    modifier = Modifier
+                                        .onGloballyPositioned { onSplitAnchorBounds(it.boundsInRoot()) }
+                                        .testTag("split_button"),
+                                )
+                            }
+                            HomeActionCircleButton(
+                                icon = Icons.Rounded.CalendarMonth,
+                                contentDescription = strings.calendarTitle,
+                                tint = glassPillTint,
+                                borderAlpha = glassBorderAlpha,
+                                onClick = onOpenCalendar,
+                                modifier = Modifier.testTag("calendar_button"),
+                            )
+                            HomeActionCircleButton(
+                                icon = Icons.Rounded.Search,
+                                contentDescription = strings.filterTitle,
+                                tint = glassPillTint,
+                                borderAlpha = glassBorderAlpha,
+                                onClick = onOpenFilter,
+                                modifier = Modifier.testTag("filter_button"),
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScrollbar(listState)
+                            .verticalEdgeFeather(
+                                topFade = 24.dp,
+                                bottomFade = 72.dp,
+                                fadeTop = collapseProgress > 0.05f ||
+                                    listState.firstVisibleItemIndex > 0 ||
+                                    listState.firstVisibleItemScrollOffset > 0,
+                                fadeBottom = listState.canScrollForward,
+                            ),
+                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 4.dp, bottom = bottomClearance),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+
+                    if (groupedByDate.isEmpty()) {
+                        item {
+                            LedgerlyEmptyState(
+                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                title = "${strings.noEntriesInPeriod} ${state.selectedPeriodLabel}",
+                                description = strings.tapPlusHint,
+                                shimmerHint = strings.emptyHomeShimmer,
+                                actionLabel = strings.emptyHomeCta,
+                                onAction = onQuickAdd,
+                            )
+                        }
+                    } else {
+                        groupedByDate.forEach { (dateIso, dayTxs) ->
+                            val dayNet = dayTxs.sumOf {
+                                when (it.kind) {
+                                    "INCOME" -> it.amount
+                                    "EXPENSE" -> -it.amount
+                                    else -> 0.0
+                                }
+                            }
+                            item(key = "hdr_$dateIso") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, top = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    Text(
+                                        text = formatDayHeading(dateIso, strings),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                    SpoilerMoneyText(
+                                        amount = dayNet,
+                                        signed = true,
+                                        masked = masked,
+                                        style = MaterialTheme.typography.bodyMedium.tabular,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            item(key = "card_$dateIso") {
+                                LiquidGlassSurface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    blurRadius = 18.dp,
+                                    borderHighlightAlpha = glassBorderAlpha,
+                                    shadowElevation = if (ext.isDark) 2.dp else 6.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        dayTxs.forEachIndexed { idx, tx ->
+                                            TransactionRow(
+                                                tx = tx,
+                                                masked = masked,
+                                                onClick = { inspectedTx = tx },
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                            )
+                                            if (idx < dayTxs.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(start = 64.dp, end = 14.dp),
+                                                    thickness = 0.75.dp,
+                                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.38f else 0.54f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Scrim + Floating Period Picker Overlay (blurred background without jumping list)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = periodDrawerOpen,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(4f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { periodDrawerOpen = false },
+                    )
+                }
+
+                PeriodPickerDrawer(
+                    visible = periodDrawerOpen,
+                    year = pickerYear,
+                    selectedMonth = state.selectedMonth,
+                    onYearChange = { pickerYear = it },
+                    onSelectMonth = { m ->
+                        onSelectPeriod(pickerYear, m)
+                        periodDrawerOpen = false
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = hPad, vertical = 2.dp)
+                        .zIndex(5f),
+                )
+
+                BottomEdgeFadeScrim(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(2f),
+                )
+            }
+        }
+        }
+    }
+
+    inspectedTx?.let { tx ->
+        val isEn = strings.locale == AppLocale.EN_TWD
+
+        GlassModalSheet(
+            onDismissRequest = { inspectedTx = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(tx.title, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+                        Text(
+                            text = "${tx.dateIso} ${tx.timeText}  ${tx.categorySub}  ${tx.accountName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    SpoilerMoneyText(
+                        amount = if (tx.kind == "EXPENSE") -tx.amount else tx.amount,
+                        signed = tx.kind == "INCOME",
+                        masked = masked,
+                        style = MaterialTheme.typography.headlineSmall.tabular,
+                        color = if (tx.kind == "INCOME") ext.success else if (tx.kind == "EXPENSE") colors.error else colors.onSurface,
+                    )
+                }
+                if (tx.note.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = tx.note,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            val target = tx
+                            inspectedTx = null
+                            onEditTransaction(target)
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (ext.isDark) ext.brandLime else ext.brandForest,
+                            contentColor = if (ext.isDark) ext.brandForest else Color.White,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("tx_sheet_edit_btn"),
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(if (isEn) "Edit" else "編輯", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            haptics.warning()
+                            onDeleteTransaction(tx)
+                            inspectedTx = null
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.onErrorContainer,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("tx_sheet_delete_btn"),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(if (isEn) "Delete" else "刪除", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    if (showBudgetSheet) {
+        val isBudgetZh = strings.locale == AppLocale.ZH_TW_TWD
+        var budgetValue by remember(state.monthlyBudgetCap) {
+            mutableStateOf(state.monthlyBudgetCap.toLong().coerceAtLeast(1L))
+        }
+        val activeBtnBg = if (ext.isDark) ext.brandLime else ext.brandForest
+        val activeBtnFg = if (ext.isDark) ext.brandForest else Color.White
+        GlassModalSheet(
+            onDismissRequest = { showBudgetSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = if (isBudgetZh) "編輯本月預算 (${state.settings.baseCurrency})" else "Edit Monthly Budget (${state.settings.baseCurrency})",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.onSurface,
+                )
+                BudgetWheelPicker(
+                    currentBudget = budgetValue,
+                    isDark = ext.isDark,
+                    isZh = isBudgetZh,
+                    activeBg = activeBtnBg,
+                    activeFg = activeBtnFg,
+                    onSelectBudget = { budgetValue = it },
+                )
+                Button(
+                    onClick = {
+                        haptics.confirm()
+                        onSaveMonthlyBudget(budgetValue.coerceIn(1L, 999_999_999L))
+                        showBudgetSheet = false
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = activeBtnBg,
+                        contentColor = activeBtnFg,
+                    ),
+                ) {
+                    Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeActionCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color,
+    borderAlpha: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LiquidGlassSurface(
+        shape = CircleShape,
+        tint = tint,
+        blurRadius = 14.dp,
+        borderHighlightAlpha = borderAlpha,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .size(36.dp)
+            .pressableScale(
+                pressedScale = 0.90f,
+                shape = CircleShape,
+                haptic = HapticStyle.NONE,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+private fun formatDayHeading(dateIso: String, strings: LedgerlyStrings): String {
+    val today = LocalDate.now()
+    val yesterday = today.minusDays(1)
+    val todayIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+    val yestIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
+    val parsed = runCatching { LocalDate.parse(dateIso) }.getOrNull() ?: return dateIso
+    val mdLabel = when (strings.locale) {
+        AppLocale.EN_TWD -> "${strings.monthAbbr.getOrElse(parsed.monthValue - 1) { "Dec" }} ${parsed.dayOfMonth}"
+        else -> "${parsed.monthValue}月${parsed.dayOfMonth}日"
+    }
+    return when (dateIso) {
+        todayIso -> "${strings.todayLabel} $mdLabel"
+        yestIso -> "${strings.yesterdayLabel} $mdLabel"
+        else -> mdLabel
+    }
+}

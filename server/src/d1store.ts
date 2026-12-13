@@ -92,6 +92,7 @@ export class D1Store implements Store {
       this.db.prepare("DELETE FROM digests WHERE day < ?").bind(beforeDay),
       this.db.prepare("DELETE FROM reports WHERE day < ?").bind(beforeDay),
       this.db.prepare("DELETE FROM ai_usage WHERE day < ?").bind(beforeDay),
+      this.db.prepare("DELETE FROM ask_usage WHERE day < ?").bind(beforeDay),
     ]);
   }
   async takeInbox(limit: number) {

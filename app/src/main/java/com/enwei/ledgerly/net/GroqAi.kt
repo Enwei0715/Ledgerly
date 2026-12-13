@@ -1,0 +1,1178 @@
+package com.enwei.ledgerly.net
+
+import com.enwei.ledgerly.data.hasAiKey
+import com.enwei.ledgerly.data.groqKeys
+import com.enwei.ledgerly.data.geminiKeys
+import com.enwei.ledgerly.LedgerlyApp
+import com.enwei.ledgerly.core.ParsedKind
+import com.enwei.ledgerly.core.ParsedTransaction
+import com.enwei.ledgerly.core.ParsedType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Groq（OpenAI 相容 API）的 AI 輔助：只在規則判斷不出來時才呼叫，失敗或超過額度時安靜地退回規則結果。
+ * 只會送出「已啟用的銀行／支付 App」的通知文字或商家名稱，以及使用者的分類名稱；不送帳戶、餘額。
+ */
+object GroqAi {
+    private const val URL = "https://api.groq.com/openai/v1/chat/completions"
+
+    /** 最近一次錯誤（設定頁顯示用）。 */
+    @Volatile var lastError: String? = null
+        private set
+
+    /** 同一個商家只問一次（App 執行期間）。 */
+    private val nameCache = ConcurrentHashMap<String, Pair<String?, Long?>>()
+
+    val enabled: Boolean
+        get() = LedgerlyApp.repo.settings.value.let { it.aiEnabled && it.hasAiKey }
+
+    enum class Provider(val label: String) { GROQ("Groq"), GEMINI("Gemini"), LOCAL("自架伺服器") }
+
+    /** 每家平台最近一次成功與失敗（AI 設定頁顯示，看得出哪家沒在運作） */
+    object ProviderLog {
+        data class Entry(val okAt: Long, val okModel: String, val errAt: Long, val err: String, val calls: Int)
+        private val prefs by lazy { LedgerlyApp.instance.getSharedPreferences("ai_provider_log", android.content.Context.MODE_PRIVATE) }
+        val flow = kotlinx.coroutines.flow.MutableStateFlow(0)
+        fun get(p: Provider) = Entry(
+            prefs.getLong("${p.name}.okAt", 0), prefs.getString("${p.name}.okModel", "").orEmpty(),
+            prefs.getLong("${p.name}.errAt", 0), prefs.getString("${p.name}.err", "").orEmpty(), prefs.getInt("${p.name}.calls", 0),
+        )
+        fun record(p: Provider, model: String, error: String?) {
+            val e = prefs.edit().putInt("${p.name}.calls", prefs.getInt("${p.name}.calls", 0) + 1)
+            if (error == null) e.putLong("${p.name}.okAt", System.currentTimeMillis()).putString("${p.name}.okModel", model)
+            else e.putLong("${p.name}.errAt", System.currentTimeMillis()).putString("${p.name}.err", error.take(160))
+            e.apply()
+            flow.value++
+        }
+    }
+
+
+    /**
+     * App 裡所有用到 AI 的工作與分配；大量輸入優先使用較大上下文模型。[lite] 為用較輕量的模型即可。
+     */
+    enum class AiTask(val label: String, val desc: String, val lite: Boolean, val userText: Boolean = true) {
+        NOTIFY("通知判讀", "規則看不懂的銀行／支付通知", true, userText = false),
+        NAMING("商家命名與分類", "代碼商家換成好讀名稱、挑分類", true),
+        TEACH("設定辨識方式", "先幫你判斷通知的類型與帳戶", true),
+        DUPLICATE("重複交易判斷", "通知、錢包、手動重複記的同一筆", true),
+        COMPANY("公司說明", "股票資訊頁的公司業務", true),
+        WALLET("錢包畫面整理", "版面規則看不懂的交易紀錄畫面", true, userText = false),
+        UNKNOWN("整理不明花費", "依習慣推測不明交易的分類", false),
+        REVIEW("收支分析", "逐筆讀整期交易、分析與提問", false),
+        REPORT("每日投資報告", "讀整個新聞資料集產生報告", false),
+        CHAT("問 AI（股票）", "對話時讀資料集與你的狀況", false),
+    }
+
+    /** 預設模型。llama-3.1-8b-instant 已於 2026/8/16 停止提供給免費與開發者方案。 */
+    const val DEFAULT_MODEL = "openai/gpt-oss-20b"
+    /** 較難的推估（整理「不明」花費）用的大模型；失敗時退回 [DEFAULT_MODEL] */
+    const val HARD_MODEL = "openai/gpt-oss-120b"
+    /** 已停止提供的模型，自動改用預設模型 */
+    val RETIRED_MODELS = setOf("llama-3.1-8b-instant", "llama3-8b-8192", "llama-3.3-70b-versatile")
+
+    private enum class Fail { NONE, MODEL_GONE, NO_JSON_MODE }
+
+    /** 呼叫模型並取得 JSON 物件回覆；失敗回傳 null。模型下架時自動改用預設模型、不支援 JSON 模式時改用一般模式重試。 */
+    /** 一個可用的模型（哪一家、哪個模型、是否為推理較深的大模型）。 */
+    data class Route(val provider: Provider, val model: String, val big: Boolean, val key: Int = 0) {
+        /** 額度與暫停的識別：第一把金鑰用模型名稱，其他金鑰加「#2」「#3」 */
+        val qid: String get() = if (key == 0) model else "$model#${key + 1}"
+    }
+
+    /** 需要推理、整合大量資料的工作 */
+    private val HEAVY = setOf(AiTask.UNKNOWN, AiTask.REVIEW, AiTask.REPORT, AiTask.CHAT)
+
+    /**
+     * 自動選模型：依工作的難度與資料量排出候選順序，前一個失敗、被限流或回覆不完整就換下一個。
+     * - 簡短判讀（通知、命名、教它辨識、重複判斷、公司說明）：Groq gpt-oss-20b／Qwen3-32B（最快、JSON 穩）→ Gemini Lite → Llama 4 Scout
+     * - 大量但簡單（新聞標註、重點整理、錢包畫面）：Gemini Lite 系列 → Gemini Flash
+     * - 推理整合但資料不多：Groq gpt-oss-120b／Kimi K2 → Gemini Flash
+     * - 推理整合又大量（報告、檢討、對話）：Gemini Flash → Gemini 2.5 Flash → Lite
+     * 額度用完或沒回應的模型會暫停一陣子，直接跳過。
+     */
+    fun routes(task: AiTask, inputLen: Int): List<Route> {
+        val s = LedgerlyApp.repo.settings.value
+        val g20 = Route(Provider.GROQ, s.aiModel.trim().ifBlank { DEFAULT_MODEL }.let { if (it in RETIRED_MODELS) DEFAULT_MODEL else it }, false)
+        val g120 = Route(Provider.GROQ, s.aiModelHard.trim().ifBlank { HARD_MODEL }, true)
+        // Groq 其他免費模型：各有自己的額度，分擔 gpt-oss
+        val gQwen = Route(Provider.GROQ, "qwen/qwen3-32b", false)
+        val gScout = Route(Provider.GROQ, "meta-llama/llama-4-scout-17b-16e-instruct", false)
+        val gKimi = Route(Provider.GROQ, "moonshotai/kimi-k2-instruct-0905", true)
+        val lite = Route(Provider.GEMINI, s.geminiLiteModel.trim().ifBlank { "gemini-flash-lite-latest" }, false)
+        val flash = Route(Provider.GEMINI, s.geminiModel.trim().ifBlank { "gemini-flash-latest" }, true)
+        // 其他 Gemini 模型各有自己的免費額度：主要模型用完時分擔
+        val lite25 = Route(Provider.GEMINI, "gemini-2.5-flash-lite", false)
+        val flash20 = Route(Provider.GEMINI, "gemini-2.0-flash", false)
+        val flash25 = Route(Provider.GEMINI, "gemini-2.5-flash", true)
+        val heavy = task in HEAVY
+        val fitsGroq = inputLen <= 5000
+        val order = (when {
+            !heavy && fitsGroq -> listOf(g20, gQwen, lite, gScout, g120, lite25, flash20)
+            !heavy -> listOf(lite, lite25, flash20, flash, g20)
+            fitsGroq -> listOf(g120, gKimi, flash, flash25, lite, flash20, lite25, g20)
+            else -> listOf(flash, flash25, lite, flash20, lite25, g120)
+        }).distinctBy { it.model }
+        // 每個模型依序用每一把金鑰：第一把額度滿了，同一個模型改用下一把
+        val nGroq = s.groqKeys.size
+        val nGem = s.geminiKeys.size
+        // 自架伺服器（例如 Ollama）：設定了就排第一（免費、不限額度），失敗再交給雲端
+        val local = if (LocalAi.enabled) listOf(Route(Provider.LOCAL, LocalAi.model, false)) else emptyList()
+        return local + order.flatMap { r -> (0 until if (r.provider == Provider.GROQ) nGroq else nGem).map { r.copy(key = it) } }
+    }
+
+    /** 這項工作會先送到 Gemini（可以一次送大量資料），用來決定要送完整資料還是精簡版。 */
+    fun bigContext(task: AiTask): Boolean {
+        val now = System.currentTimeMillis()
+        return routes(task, Int.MAX_VALUE).firstOrNull { com.enwei.ledgerly.work.AiHealth.cooldownUntil(it.qid) <= now }?.provider == Provider.GEMINI
+    }
+
+    private suspend fun chatJson(
+        system: String, user: String, maxTokens: Int = 200, hard: Boolean = false,
+        /** 回覆（含推理）的 token 上限；免費方案每分鐘上限約 8,000，輸入加回覆不能超過 */
+        cap: Int = 6000, effort: String = "medium",
+        task: AiTask = AiTask.NAMING,
+        /**
+         * 回覆的完整度（0～1）：不到 1 時換下一個模型再試同一份工作；全部都不完整時回傳最完整的那一份。
+         * 例如新聞標註要每一則都有標到、重點整理要每一則都歸到某個重點。
+         */
+        quality: ((JsonObject) -> Double)? = null,
+    ): JsonObject? = withContext(Dispatchers.IO) {
+        val s = LedgerlyApp.repo.settings.value
+        var best: JsonObject? = null
+        var bestScore = -1.0
+        // 每家平台這次失敗的原因（全部失敗時一起列出，不只顯示最後一家）
+        val errs = LinkedHashMap<String, String>()
+        var skippedGroq = false
+        // 回覆語言跟隨 App 介面語言（JSON 的鍵、清單裡指定的選項值、代號與商家原名不翻）
+        val system = if (com.enwei.ledgerly.ui.I18n.english && task.userText)
+            system + " Write every human-readable text value in English (keep JSON keys, values chosen from given lists, stock codes and original names unchanged)."
+        else system
+        val all = routes(task, system.length + user.length)
+        if (all.isEmpty()) return@withContext null
+        var now = System.currentTimeMillis()
+        val health = com.enwei.ledgerly.work.AiHealth
+        val gemRoutes = all.filter { it.provider == Provider.GEMINI }
+        // 資料太多、只有 Gemini 讀得下：Gemini 剛好被限流、幾分鐘內就恢復時，背景工作先等它恢復再送，
+        // 不要直接交給讀不下的 Groq 然後整份失敗
+        if (task != AiTask.CHAT && system.length + user.length > 5000 && gemRoutes.isNotEmpty() && gemRoutes.none { health.cooldownUntil(it.qid) <= now }) {
+            val soon = gemRoutes.minOf { health.cooldownUntil(it.qid) }
+            if (soon - now in 1..180_000L) { kotlinx.coroutines.delay(soon - now + 500); now = System.currentTimeMillis() }
+        }
+        // 剛被限流或沒回應的模型先跳過；全部都在暫停就照原順序再試
+        val ready0 = all.filter { health.cooldownUntil(it.qid) <= now }.ifEmpty { all }
+        // 依每個模型自己的額度排序：還有空間的先用（照原本的優先順序），快滿的排後面，今天用完的跳過
+        val estTokens = ((system.length + user.length) * 1.1).toInt() + maxTokens
+        val quota = com.enwei.ledgerly.work.AiQuota
+        val ready = ready0.mapNotNull { r -> (if (r.provider == Provider.LOCAL) 0L else quota.waitMs(r.qid, r.provider == Provider.GEMINI, estTokens))?.let { r to it } }
+            .sortedBy { (_, w) -> if (w <= 3_000) 0L else w }
+        if (ready.isEmpty()) lastError = "所有模型今天的免費額度都用完了：" + quota.todaySummary(all.map { it.qid to (it.provider == Provider.GEMINI) }).joinToString("；")
+        for ((r, w0) in ready) {
+            lastError = null
+            retryAfterMs = null
+            lastBody = null
+            val gem = r.provider == Provider.GEMINI
+            // 這個模型的每分鐘額度快滿：等到有空間再送（對話最多等 8 秒，否則換下一個模型）
+            val w = (if (r.provider == Provider.LOCAL) 0L else quota.waitMs(r.qid, gem, estTokens)) ?: continue
+            if (w > 0) {
+                if (task == AiTask.CHAT && w > 8_000 && r != ready.last().first) continue
+                kotlinx.coroutines.delay(minOf(w, 65_000L))
+            } else if (task != AiTask.CHAT) com.enwei.ledgerly.work.AiHealth.pace(r.provider.name,
+                when (r.provider) { Provider.GEMINI -> 1_000; Provider.GROQ -> 800; Provider.LOCAL -> 0 })
+            if (r.provider != Provider.LOCAL) quota.record(r.qid, gem, estTokens)
+            // 資料越多，模型讀得越久：依輸入長度給時間（大模型最多 170 秒）
+            val geminiTimeout = if (r.big) 170L else (60L + (system.length + user.length) / 1000 * 2).coerceAtMost(150L)
+            val out = when (r.provider) {
+                Provider.GEMINI -> callGemini(s.geminiKeys.getOrNull(r.key) ?: continue, r.model, system, user,
+                    // Gemini 的思考也算在輸出長度裡：大模型多留空間
+                    maxOf(2048, maxTokens * 4).let { if (r.big) maxOf(it, 12_000) else it }, timeoutSec = geminiTimeout)
+                // 不加全域鎖：鎖不能重複取得，外層若已持有就會永遠卡住；限流交給下面的暫停機制與各工作的批次間隔
+                Provider.GROQ -> groqJson(s, system, user, maxTokens, r.big || hard, cap, if (r.big) effort else "low", forceModel = r.model, key = s.groqKeys.getOrNull(r.key) ?: continue)
+                Provider.LOCAL -> LocalAi.chat(system, user, maxTokens) { parseLoose(it) }.also { if (it == null) lastError = "自架伺服器：" + LocalAi.lastError }
+            }
+            // Groq 讀不下這麼多資料是預期中的（只是跳過），不算失敗、不記錄
+            if (out == null && r.provider == Provider.GROQ && lastError?.contains("資料超過") == true) { skippedGroq = true; continue }
+            if (out == null) errs.putIfAbsent("${r.provider.label}「${r.model.substringAfterLast('/')}」", (lastError ?: "沒有回應").substringAfter("」").trimStart('：', ' ').take(60))
+            val score = if (out != null && quality != null) runCatching { quality(out) }.getOrDefault(0.0) else 1.0
+            ProviderLog.record(r.provider, r.qid,
+                if (out == null) lastError ?: "沒有回應" else if (score < 1.0) "回覆不完整（${(score * 100).toInt()}%），換下一個模型" else null)
+            if (out != null && score >= 1.0) return@withContext out
+            if (out != null) {
+                // 不完整：記住目前最好的，換下一個模型（這個模型沒壞，不暫停）
+                if (score > bestScore) { best = out; bestScore = score }
+                lastError = "${r.provider.label}「${r.model}」回覆不完整"
+                continue
+            }
+            // 額度用完或沒回應：這個模型先暫停，之後的呼叫直接用下一個
+            val err = lastError.orEmpty()
+            // 伺服器有說多久後再試（Retry-After）就照它，否則用預設時間；再加隨機間隔，暫停時間會保存到 App 重開後
+            if ("429" in err) lastBody?.let { quota.learnFrom429(r.qid, r.provider == Provider.GEMINI, it) }
+            if ("404" in err || "402" in err || "403" in err) { com.enwei.ledgerly.work.AiHealth.cooldown(r.qid, 24 * 3600_000L); continue }
+            // 503 是這個模型本身忙碌（和金鑰無關）：所有金鑰的同一個模型都先暫停，直接換別的模型
+            if ("503" in err) { all.filter { it.model == r.model }.forEach { com.enwei.ledgerly.work.AiHealth.cooldown(it.qid, retryAfterMs?.coerceIn(5_000L, 3600_000L) ?: 5 * 60_000L) }; continue }
+            if ("429" in err || "額度" in err) com.enwei.ledgerly.work.AiHealth.cooldown(r.qid,
+                retryAfterMs?.coerceIn(5_000L, 3600_000L) ?: if (r.provider == Provider.GEMINI) 15 * 60_000L else 2 * 60_000L)
+            else if ("逾時" in err || "timeout" in err.lowercase() || "503" in err || "404" in err) com.enwei.ledgerly.work.AiHealth.cooldown(r.qid,
+                retryAfterMs?.coerceIn(5_000L, 3600_000L) ?: 5 * 60_000L)
+            // 其他錯誤（金鑰、請求格式、伺服器錯誤）：這個模型先停 10 分鐘，下一份工作直接用別的；資料太長只是這份太大，不算模型壞掉
+            else if (err.isNotBlank() && "資料超過" !in err) com.enwei.ledgerly.work.AiHealth.cooldown(r.qid, 10 * 60_000L)
+        }
+        if (best == null && errs.isNotEmpty()) lastError = errs.entries.take(3).joinToString("；") { (p, e) -> "$p：$e" } +
+            (if (errs.size > 3) "；另 ${errs.size - 3} 個模型也失敗" else "")
+        else if (best == null && skippedGroq) lastError = when {
+            // 有填 Gemini 金鑰：說出 Gemini 這次為什麼沒用到，不是要你再填金鑰
+            gemRoutes.isEmpty() -> "資料太多，Groq 讀不下；需要 Gemini 金鑰"
+            gemRoutes.all { quota.waitMs(it.qid, true, estTokens) == null } ->
+                "資料太多，Groq 讀不下；Gemini 今天的免費額度已用完（${s.geminiKeys.size} 組金鑰都用完），明天會恢復"
+            else -> gemRoutes.minOf { health.cooldownUntil(it.qid) }.takeIf { it > System.currentTimeMillis() }?.let { until ->
+                "資料太多，Groq 讀不下；Gemini 暫時被限流，" +
+                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(until)) + " 後恢復，到時會自動重試"
+            } ?: "資料太多，Groq 讀不下；Gemini 這次沒有回應，稍後會自動重試"
+        }
+        best
+    }
+
+    /**
+     * 寬鬆解析 AI 回覆的 JSON：
+     * - 去掉 ```json 標記與前後的說明文字；
+     * - 回了一串物件「{…}, {…}」或陣列「[…]」而沒有外層：包回 {"p":[…], "r":[…], "o":[…], "items":[…]}（各工作讀自己的鍵）；
+     * - 後面多了文字或第二個物件：只取第一個完整的物件。
+     */
+    internal fun parseLoose(raw: String): JsonObject? {
+        val text = raw.replace("```json", "").replace("```", "").trim()
+        val a = text.indexOfFirst { it == '{' || it == '[' }
+        if (a < 0) return null
+        fun tryParse(t: String) = runCatching { Http.json.parseToJsonElement(t) }.getOrNull()
+        fun wrap(arr: kotlinx.serialization.json.JsonArray) = buildJsonObject {
+            put("p", arr); put("r", arr); put("o", arr); put("items", arr)
+        }
+        val end = maxOf(text.lastIndexOf('}'), text.lastIndexOf(']'))
+        if (end > a) {
+            when (val e = tryParse(text.substring(a, end + 1))) {
+                is JsonObject -> return e
+                is kotlinx.serialization.json.JsonArray -> return wrap(e)
+                else -> {}
+            }
+            // 一串物件沒有外層陣列
+            (tryParse("[" + text.substring(a, end + 1) + "]") as? kotlinx.serialization.json.JsonArray)?.let { arr ->
+                return if (arr.size == 1 && arr[0] is JsonObject) arr[0] as JsonObject else wrap(arr)
+            }
+        }
+        // 第一個完整（括號配對）的物件
+        if (text[a] == '{') {
+            var depth = 0; var inStr = false; var esc = false
+            for (i in a until text.length) {
+                val c = text[i]
+                if (inStr) { if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') inStr = false; continue }
+                when (c) {
+                    '"' -> inStr = true
+                    '{' -> depth++
+                    '}' -> { depth--; if (depth == 0) return tryParse(text.substring(a, i + 1)) as? JsonObject }
+                }
+            }
+        }
+        return null
+    }
+
+    /** 最近一次被限流時，伺服器建議等待的時間（Retry-After 標頭或 Gemini 的 retryDelay） */
+    @Volatile private var retryAfterMs: Long? = null
+
+    /** 最近一次 429 的原始回覆（用來學真正的上限） */
+    @Volatile private var lastBody: String? = null
+
+    /**
+     * 把 429 的回覆整理成看得懂的原因：哪個模型、哪一種上限（每分鐘／每日的請求數或 token 數）、多久後恢復。
+     * Groq 例："Rate limit reached for model `x` ... on tokens per minute (TPM): Limit 6000, Used 5800, Requested 900. Please try again in 7.5s"
+     */
+    private fun describeLimit(provider: String, model: String, body: String): String {
+        val kind = when {
+            Regex("tokens per day|TPD", RegexOption.IGNORE_CASE).containsMatchIn(body) -> "每日 token 上限"
+            Regex("requests per day|RPD", RegexOption.IGNORE_CASE).containsMatchIn(body) -> "每日請求次數上限"
+            Regex("tokens per minute|TPM", RegexOption.IGNORE_CASE).containsMatchIn(body) -> "每分鐘 token 上限"
+            Regex("requests per minute|RPM", RegexOption.IGNORE_CASE).containsMatchIn(body) -> "每分鐘請求次數上限"
+            body.contains("quota", true) || body.contains("RESOURCE_EXHAUSTED") -> "免費額度"
+            else -> "使用額度"
+        }
+        val limit = Regex("Limit\\s*(\\d+)").find(body)?.groupValues?.get(1)?.let { "，上限 $it" }.orEmpty()
+        val wait = Regex("try again in ((?:\\d+h)?(?:\\d+m)?[\\d.]+s)").find(body)?.groupValues?.get(1)?.let { "，約 $it 後恢復" }.orEmpty()
+        val daily = kind.startsWith("每日")
+        return "$provider「$model」達到$kind$limit（429）$wait" + if (daily && provider == "Groq") "；今天的額度用完了，可在 AI 設定加入 Gemini 金鑰分擔" else ""
+    }
+
+    private fun parseRetryAfter(header: String?, body: String): Long? {
+        header?.trim()?.toDoubleOrNull()?.let { return (it * 1000).toLong() }
+        // Gemini：「"retryDelay": "31s"」；Groq 文字：「Please try again in 1m2.5s」
+        Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(body)?.let { return (it.groupValues[1].toDouble() * 1000).toLong() }
+        Regex("try again in (?:(\\d+)m)?(\\d+(?:\\.\\d+)?)s").find(body)?.let {
+            return ((it.groupValues[1].toLongOrNull() ?: 0) * 60_000 + it.groupValues[2].toDouble() * 1000).toLong()
+        }
+        return null
+    }
+
+    /** 所有可用模型都被限流時，最早恢復的時間（狀態列顯示用）。 */
+    fun coolingUntil(): Long? {
+        val models = AiTask.entries.flatMap { t -> routes(t, 0).map { it.qid } }.distinct()
+        return com.enwei.ledgerly.work.AiHealth.allCoolingUntil(models)
+    }
+
+    private fun groqJson(
+        s: com.enwei.ledgerly.data.AppSettings, systemIn: String, userIn: String, maxTokens: Int, hard: Boolean, cap: Int, effort: String,
+        forceModel: String? = null,
+        key: String = s.groqKeys.firstOrNull().orEmpty(),
+    ): JsonObject? {
+        // Groq 每分鐘約 8,000 tokens：輸入超出預算時拒絕送出，不可靜默截斷資料。
+        val reserve = minOf(cap, maxOf(if (hard) 4096 else 1024, maxTokens * 4))
+        val budget = 7600 - reserve
+        val userBudget = maxOf(400, budget - systemIn.length)
+        if (systemIn.length > budget - 800 || userIn.length > userBudget) {
+            lastError = "資料超過 Groq 可安全讀取範圍，未送出；請分批處理或啟用 Gemini"
+            return null
+        }
+        val system = systemIn
+        val user = userIn
+        // 指定模型時只用那個（自動選模型會自己排下一個）；否則難題先用大模型，不行再用一般模型
+        if (forceModel == null && hard) {
+            val big = s.aiModelHard.trim().ifBlank { HARD_MODEL }
+            val (r, _) = call(key, big, true, system, user, maxTokens, effort = effort, cap = cap)
+            if (r != null) return r
+        }
+        var model = forceModel ?: s.aiModel.trim().ifBlank { DEFAULT_MODEL }.let { if (it in RETIRED_MODELS) DEFAULT_MODEL else it }
+        var jsonMode = true
+        repeat(3) {
+            val (result, fail) = call(key, model, jsonMode, system, user, maxTokens, effort = effort, cap = cap)
+            when (fail) {
+                Fail.NONE -> return result
+                Fail.MODEL_GONE -> if (forceModel == null && model != DEFAULT_MODEL) {
+                    model = DEFAULT_MODEL
+                    LedgerlyApp.repo.settings.update { it.copy(aiModel = DEFAULT_MODEL) }
+                } else return null
+                Fail.NO_JSON_MODE -> if (jsonMode) jsonMode = false else return null
+            }
+        }
+        return null
+    }
+
+    /** AI 呼叫可能要讀大量資料，等久一點。 */
+    private val aiClient by lazy { Http.client.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    /** Google Gemini（generateContent，JSON 模式）。失敗回傳 null 並記下原因。 */
+    private fun callGemini(key: String, model: String, system: String, user: String, maxOut: Int, timeoutSec: Long = 90): JsonObject? {
+        val body = buildJsonObject {
+            put("systemInstruction", buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) }) })
+            put("contents", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("parts", buildJsonArray {
+                        add(buildJsonObject { put("text", user) })
+                    })
+                })
+            })
+            put("generationConfig", buildJsonObject {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.2)
+                put("maxOutputTokens", minOf(maxOut, 16384))
+            })
+        }.toString()
+        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .header("x-goog-api-key", key)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        return runCatching {
+            aiClient.newBuilder().callTimeout(timeoutSec, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (resp.code == 429 || resp.code == 503) { retryAfterMs = parseRetryAfter(resp.header("Retry-After"), text); lastBody = text }
+                    lastError = when (resp.code) {
+                        400 -> if (text.contains("API_KEY") || text.contains("API key")) "Gemini 金鑰無效" else friendlyHttp("Gemini", model, 400, text)
+                        401, 403 -> "Gemini 金鑰無效或沒有權限（${resp.code}）"
+                        404 -> "Gemini 模型「$model」無法使用（404）"
+                        429 -> describeLimit("Gemini", model, text) + "，改用 Groq"
+                        else -> friendlyHttp("Gemini", model, resp.code, text)
+                    }
+                    return@use null
+                }
+                val root = Http.json.parseToJsonElement(text).jsonObject
+                val parts = ((root["candidates"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject)
+                    ?.get("content")?.let { it as? JsonObject }?.get("parts") as? kotlinx.serialization.json.JsonArray
+                val content = parts?.mapNotNull { p ->
+                    val o = p as? JsonObject ?: return@mapNotNull null
+                    if ((o["thought"] as? JsonPrimitive)?.contentOrNull == "true") null else (o["text"] as? JsonPrimitive)?.contentOrNull
+                }?.joinToString("")
+                if (content.isNullOrBlank()) { lastError = "Gemini 沒有回覆內容（可能被安全過濾或長度不足）"; return@use null }
+                lastError = null
+                parseLoose(content) ?: run { lastError = "Gemini 回覆的 JSON 格式不完整"; null }
+            }
+        }.getOrElse {
+            lastError = if (it is java.io.InterruptedIOException) "Gemini 逾時（$timeoutSec 秒沒有回應）" else "Gemini：" + (it.message ?: it.javaClass.simpleName)
+            null
+        }
+    }
+
+    /**
+     * 查詢這家平台目前可用的模型（id 與上下文長度）：
+     * Groq GET /openai/v1/models、Gemini GET /v1beta/models、
+     * 失敗時回傳 null 並記下原因。
+     */
+    suspend fun listModels(p: Provider): List<Pair<String, Int>>? = withContext(Dispatchers.IO) {
+        val s = LedgerlyApp.repo.settings.value
+        fun get(url: String, auth: Pair<String, String>?): JsonObject? = runCatching {
+            val req = Request.Builder().url(url).apply { auth?.let { header(it.first, it.second) } }.build()
+            Http.client.newCall(req).execute().use { r ->
+                val t = r.body?.string().orEmpty()
+                if (!r.isSuccessful) { lastError = "${p.label} HTTP ${r.code}：${t.take(120)}"; return@use null }
+                Http.json.parseToJsonElement(t).jsonObject
+            }
+        }.getOrElse { lastError = "${p.label}：" + (it.message ?: it.javaClass.simpleName); null }
+        fun num(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 0
+        fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+        when (p) {
+            Provider.GROQ -> get("https://api.groq.com/openai/v1/models", "Authorization" to "Bearer ${s.groqKeys.firstOrNull().orEmpty()}")
+                ?.let { (it["data"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e -> (e as? JsonObject)?.let { o ->
+                    str(o, "id")?.takeIf { id -> listOf("whisper", "tts", "guard", "playai").none { id.contains(it, true) } }?.let { it to num(o, "context_window") } } } }
+            Provider.LOCAL -> LocalAi.models().map { it to 0 }.ifEmpty { lastError = "自架伺服器：" + LocalAi.lastError; null }
+            Provider.GEMINI -> get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", "x-goog-api-key" to s.geminiKeys.firstOrNull().orEmpty())
+                ?.let { (it["models"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e -> (e as? JsonObject)?.let { o ->
+                    val methods = (o["supportedGenerationMethods"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { m -> (m as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                    str(o, "name")?.removePrefix("models/")?.takeIf { "generateContent" in methods }?.let { it to num(o, "inputTokenLimit") } } } }
+        }?.sortedBy { it.first }
+    }
+
+    /** 伺服器錯誤回覆裡的說明（OpenAI 相容格式的 error.message 或 detail） */
+    /** HTTP 錯誤轉成看得懂的一句話（不顯示原始 JSON）。 */
+    private fun friendlyHttp(name: String, model: String, code: Int, text: String): String = when (code) {
+        503 -> "$name「$model」目前使用人數過多、伺服器忙碌（503），不是你的額度用完；已換其他模型，稍後會自動再試"
+        500, 502, 504 -> "$name「$model」伺服器暫時出錯（$code），已換其他模型"
+        400 -> "$name 請求格式錯誤（400）：${serverMessage(text)}"
+        else -> "$name HTTP $code：${serverMessage(text)}"
+    }
+
+    private fun serverMessage(text: String): String = runCatching {
+        val o = Http.json.parseToJsonElement(text).jsonObject
+        ((o["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
+            ?: (o["detail"] as? JsonPrimitive)?.contentOrNull ?: (o["error"] as? JsonPrimitive)?.contentOrNull
+    }.getOrNull()?.take(120) ?: text.take(120)
+
+    /** 設定頁：測試這家的每一把金鑰。回傳 null 表示全部成功，否則列出失敗的金鑰。 */
+    suspend fun testProvider(p: Provider): String? = withContext(Dispatchers.IO) {
+        val s = LedgerlyApp.repo.settings.value
+        if (p == Provider.LOCAL) return@withContext LocalAi.test { parseLoose(it) }
+        val keys = if (p == Provider.GROQ) s.groqKeys else s.geminiKeys
+        if (keys.isEmpty()) return@withContext "還沒填 ${p.label} 金鑰"
+        val bad = keys.mapIndexedNotNull { i, k ->
+            val r = when (p) {
+                Provider.GROQ -> groqJson(s, "Reply with JSON only.", "Return {\"ok\": true} as JSON.", 20, false, 6000, "low", key = k)
+                Provider.GEMINI -> callGemini(k, s.geminiLiteModel.trim().ifBlank { "gemini-flash-lite-latest" }, "Reply with JSON only.", "Return {\"ok\": true} as JSON.", 256)
+                Provider.LOCAL -> null
+            }
+            if (r != null) null else (if (keys.size > 1) "金鑰 ${i + 1}：" else "") + (lastError ?: "沒有回應")
+        }
+        if (bad.isEmpty()) null else bad.joinToString("\n")
+    }
+
+    private fun call(
+        key: String, model: String, jsonMode: Boolean, system: String, user: String, maxTokens: Int, effort: String = "low",
+        cap: Int = 6000,
+    ): Pair<JsonObject?, Fail> {
+        // gpt-oss 等推理模型的思考過程也算在 max_tokens 裡，要多留空間並把推理強度調低
+        val reasoning = model.startsWith("openai/gpt-oss") || model.contains("qwen3") || model.contains("deepseek")
+        val body = buildJsonObject {
+            put("model", model)
+            put("temperature", if (reasoning) 0.2 else 0.0)
+            // 免費方案每分鐘 token 上限約 8,000（含輸入），回覆上限不超過 6,000
+            put("max_tokens", minOf(cap, if (reasoning) maxOf(if (effort == "low") 1024 else 4096, maxTokens * 4) else maxTokens))
+            if (reasoning && model.startsWith("openai/gpt-oss")) put("reasoning_effort", effort)
+            // Groq 的 Qwen3：簡單工作關掉思考，思考內容不放進回覆（避免 JSON 前面多一段 <think>）
+            if (model.contains("qwen3")) { put("reasoning_effort", if (effort == "low") "none" else "default"); put("reasoning_format", "hidden") }
+            if (jsonMode) put("response_format", buildJsonObject { put("type", "json_object") })
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", system) })
+                add(buildJsonObject { put("role", "user"); put("content", user) })
+            })
+        }.toString()
+        val req = Request.Builder().url(URL)
+            .header("Authorization", "Bearer $key")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        return runCatching {
+            Http.client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (resp.code == 429 || resp.code == 503) { retryAfterMs = parseRetryAfter(resp.header("Retry-After"), text); lastBody = text }
+                    lastError = when (resp.code) {
+                        401 -> "API 金鑰無效（401）"
+                        429 -> describeLimit("Groq", model, text)
+                        404 -> "模型「$model」無法使用（404）"
+                        else -> "HTTP ${resp.code}：${text.take(160)}"
+                    }
+                    val fail = when {
+                        resp.code == 404 || text.contains("model_not_found") || text.contains("decommissioned") -> Fail.MODEL_GONE
+                        resp.code == 400 && jsonMode && (text.contains("response_format") || text.contains("json")) -> Fail.NO_JSON_MODE
+                        else -> null
+                    }
+                    return@use null to (fail ?: Fail.NONE)
+                }
+                val root = Http.json.parseToJsonElement(text).jsonObject
+                val content = root["choices"]
+                    ?.let { (it as? kotlinx.serialization.json.JsonArray)?.firstOrNull() }
+                    ?.jsonObject?.get("message")?.jsonObject?.get("content")
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                if (content == null) { lastError = "模型沒有回覆內容（可能是回覆長度不足）"; return@use null to Fail.NONE }
+                // 只取第一個 { 到最後一個 } 之間，容許模型在 JSON 前後多說幾句
+                lastError = null
+                (parseLoose(content) ?: run { lastError = "模型回覆的 JSON 格式不完整"; null }) to Fail.NONE
+            }
+        }.getOrElse {
+            lastError = if (it is java.io.InterruptedIOException) "Groq 逾時（沒有回應）" else "Groq：" + (it.message ?: it.javaClass.simpleName)
+            null to Fail.NONE
+        }
+    }
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+
+    /** 設定頁的連線測試：回傳 null 表示成功，否則為錯誤訊息。 */
+    suspend fun test(): String? {
+        val r = chatJson("Reply with JSON only.", "Return {\"ok\": true} as JSON.", 20)
+        return if (r != null) null else lastError ?: "沒有回應"
+    }
+
+    /**
+     * 幫一筆消費取簡潔的商家名稱並挑分類。[categories] 為 (分類 id, 「大分類 / 子分類」)。
+     * 回傳 (名稱, 分類 id)，任一項可能為 null。
+     */
+    suspend fun nameAndCategory(merchant: String, hour: Int, categories: List<Pair<Long, String>>): Pair<String?, Long?> {
+        if (!enabled || merchant.isBlank()) return null to null
+        nameCache[merchant + "@" + hour / 6]?.let { return it }
+        val list = categories.joinToString("\n") { "${it.first}: ${it.second}" }
+        val system = "你是台灣記帳 App 的助理。根據消費的商家名稱，給出簡短好讀的商家名稱（繁體中文或原品牌名，去掉分店、代碼、星號），" +
+            "並從使用者的分類清單選一個最合適的分類 id；沒有合適的就填 null。只回 JSON：{\"name\": string, \"category_id\": number|null}。"
+        val user = "商家：$merchant\n消費時間：${hour} 點\n分類清單（id: 名稱）：\n$list"
+        val r = chatJson(system, user) ?: return null to null
+        val name = r.str("name")?.take(30)
+        val id = r.str("category_id")?.toDoubleOrNull()?.toLong()?.takeIf { id -> categories.any { it.first == id } }
+        return (name to id).also { nameCache[merchant + "@" + hour / 6] = it }
+    }
+
+    /** 一筆要請 AI 分類的交易：[desc] 為交易內容（日期時間、金額、帳戶、說明），[hints] 為類似情境過去常用的分類。 */
+    data class Unsorted(val id: Long, val desc: String, val hints: String)
+
+    /**
+     * 幫一批「不明」交易挑分類（一次最多約 10 筆，節省請求次數）。
+     * 回傳 交易 id → (分類 id, 理由)；判斷不出來的不回傳。只接受清單內的分類 id。
+     */
+    suspend fun suggestCategories(items: List<Unsorted>, categories: List<Pair<Long, String>>): Map<Long, Pair<Long, String>> {
+        if (!enabled || items.isEmpty()) return emptyMap()
+        val system = "你是台灣記帳 App 的助理，幫使用者把分類為「不明」的交易歸到最可能的分類。" +
+            "依交易的時間、金額、帳戶、說明，以及「這個人在類似情境的習慣」推測；沒有把握就填 null，不要硬猜。" +
+            "理由用繁體中文 15 字以內。只回 JSON：{\"results\": [{\"id\": number, \"category_id\": number|null, \"reason\": string}]}"
+        val user = "分類清單（id: 名稱）：\n" + categories.joinToString("\n") { "${it.first}: ${it.second}" } +
+            "\n\n交易：\n" + items.joinToString("\n") { "[${it.id}] ${it.desc}｜類似情境常用：${it.hints.ifBlank { "無" }}" }
+        val r = chatJson(system, user, 60 + 50 * items.size, hard = true, task = AiTask.UNKNOWN) ?: return emptyMap()
+        val arr = r["results"] as? kotlinx.serialization.json.JsonArray ?: return emptyMap()
+        val valid = categories.map { it.first }.toSet()
+        return arr.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o.str("id")?.toDoubleOrNull()?.toLong() ?: return@mapNotNull null
+            val cat = o.str("category_id")?.toDoubleOrNull()?.toLong()?.takeIf { it in valid } ?: return@mapNotNull null
+            if (items.none { it.id == id }) return@mapNotNull null
+            id to (cat to (o.str("reason")?.take(40) ?: ""))
+        }.toMap()
+    }
+
+    /** 規則看不懂的銀行／支付通知：請 AI 判讀是否為交易與內容。 */
+    suspend fun parseNotification(title: String?, text: String?, now: LocalDateTime = LocalDateTime.now()): ParsedTransaction? {
+        if (!enabled) return null
+        val full = listOfNotNull(title, text).joinToString("\n")
+        if (full.none { it.isDigit() }) return null
+        val system = "你是台灣記帳 App 的通知判讀器。判斷這則銀行或支付 App 的通知是否代表一筆已完成的金錢進出" +
+            "（驗證碼、登入、行銷、優惠、帳單提醒、未完成的交易都不是）。只回 JSON：" +
+            "{\"is_transaction\": boolean, \"type\": \"expense\"|\"income\"|\"transfer_out\"|\"transfer_in\", " +
+            "\"amount\": number, \"currency\": \"TWD\"等三碼代碼, \"merchant\": string|null, \"datetime\": \"yyyy-MM-dd HH:mm\"|null, " +
+            "\"sure\": boolean（金額、收支方向、商家或對象都清楚才填 true，有任何猜測填 false）}。" +
+            "轉出到別的帳戶用 transfer_out，從別的帳戶轉入用 transfer_in。今天是 ${now.toLocalDate()}。"
+        val r = chatJson(system, full, task = AiTask.NOTIFY) ?: return null
+        if (r.str("is_transaction") != "true") return null
+        val amount = r.str("amount")?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0 && it < 1e9 } ?: return null
+        val (type, kind) = when (r.str("type")) {
+            "income" -> ParsedType.INCOME to ParsedKind.NORMAL
+            "expense" -> ParsedType.EXPENSE to ParsedKind.NORMAL
+            "transfer_out" -> ParsedType.EXPENSE to ParsedKind.TRANSFER_OUT
+            "transfer_in" -> ParsedType.INCOME to ParsedKind.TRANSFER_IN
+            else -> return null
+        }
+        val at = r.str("datetime")?.let { runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) }.getOrNull() }
+            ?.takeIf { !it.isAfter(now.plusMinutes(5)) && it.isAfter(now.minusDays(7)) }
+        return ParsedTransaction(
+            type = type, amountMinor = Math.round(amount * 100), currency = r.str("currency")?.uppercase()?.take(3) ?: "TWD",
+            merchant = r.str("merchant")?.take(40), cardLast4 = null, kind = kind, occurredAt = at,
+            confident = r.str("sure") == "true",
+        )
+    }
+
+    /** 判斷卡費用：一張卡的名稱、末四碼、應繳金額（元）、繳款日、自動扣繳日 */
+    data class CardHint(val name: String, val last4: String?, val payable: Double, val due: java.time.LocalDate?, val autopay: java.time.LocalDate?)
+
+    /**
+     * 這筆扣款是不是在繳某張信用卡的卡費：看通知寫的商家或對象、金額和應繳金額接不接近（實際扣款常因退款、年費、入帳時間差幾十到幾百元）、
+     * 日期是否在繳款日前後。回傳 (卡片索引, 理由)；-1 表示不是卡費；null 表示 AI 沒有回覆。
+     */
+    suspend fun judgeCardPayment(text: String, amount: Double, day: java.time.LocalDate, cards: List<CardHint>): Pair<Int, String>? {
+        if (!enabled || cards.isEmpty()) return null
+        val system = "你是台灣記帳 App 的判讀器。判斷這則扣款通知是不是在繳下列某一張信用卡的卡費（自動扣繳、轉帳繳卡費、銀行代扣卡款都算）。" +
+            "依據：通知寫的商家、對象或用途；金額和某張卡的應繳金額是否接近（銀行實際扣款常因退款、年費、入帳時間差幾十到幾百元，不必完全相同）；" +
+            "日期是否在那張卡的繳款日或自動扣繳日前後。寫明是在商店、餐廳、網購等地方的消費就不是卡費。" +
+            "只回 JSON：{\"card\": 卡片編號（從 0 起）或 null, \"reason\": 一句理由}。"
+        val user = buildString {
+            appendLine("通知：$text")
+            appendLine("扣款金額：${"%.0f".format(amount)} 元，日期：$day")
+            appendLine("信用卡：")
+            cards.forEachIndexed { i, c ->
+                appendLine("$i. ${c.name}" + (c.last4?.let { "（末四碼 $it）" } ?: "") + "，應繳 ${"%.0f".format(c.payable)} 元" +
+                    (c.due?.let { "，繳款日 $it" } ?: "") + (c.autopay?.let { "，自動扣繳日 $it" } ?: ""))
+            }
+        }
+        val r = chatJson(system, user, task = AiTask.NOTIFY) ?: return null
+        val idx = r.str("card")?.toIntOrNull()?.takeIf { it in cards.indices } ?: -1
+        return idx to (r.str("reason")?.take(60) ?: "")
+    }
+
+    data class NotificationBatchResult(
+        val parsed: Map<Int, ParsedTransaction>,
+        val handled: Set<Int>,
+    )
+
+    /** 同一短時間收到的多則交易候選一起判讀；索引讓每一筆結果仍可對回原通知。 */
+    suspend fun parseNotificationBatch(
+        notices: List<Triple<Int, String?, String?>>,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): NotificationBatchResult {
+        if (!enabled || notices.isEmpty()) return NotificationBatchResult(emptyMap(), emptySet())
+        val output = LinkedHashMap<Int, ParsedTransaction>()
+        val handled = LinkedHashSet<Int>()
+        val groups = ArrayList<List<Triple<Int, String?, String?>>>()
+        var group = ArrayList<Triple<Int, String?, String?>>()
+        var length = 0
+        notices.forEach { notice ->
+            val textLength = (notice.second.orEmpty().length + notice.third.orEmpty().length)
+            if (textLength > 1_800) return@forEach
+            if (group.isNotEmpty() && (group.size >= 4 || length + textLength > 4_800)) {
+                groups += group
+                group = ArrayList()
+                length = 0
+            }
+            group += notice
+            length += textLength
+        }
+        if (group.isNotEmpty()) groups += group
+        for (batch in groups) {
+            val body = batch.joinToString("\n\n") { (index, title, text) ->
+                "通知 $index：\n" + listOfNotNull(title, text).joinToString("\n")
+            }
+            val system = "你是台灣記帳 App 的通知判讀器。這是一組同時收到的通知，請逐則判斷是否為已完成的金錢交易。" +
+                "利用彼此資訊辨別自己的帳戶轉帳：同金額、時間接近且一出一入時，兩則都標記為 transfer_out/transfer_in。" +
+                "登入、驗證碼、廣告、帳單提醒、未完成交易不得列入；行銷活動推播（例如「最高享 23% 回饋」「最後機會」「記得使用 XX 消費」）不是交易，is_transaction 一律 false。索引必須使用原通知編號，不可漏掉能判斷的交易。只回 JSON：" +
+                "{\"items\":[{\"index\":number,\"is_transaction\":boolean,\"type\":\"expense\"|\"income\"|\"transfer_out\"|\"transfer_in\"," +
+                "\"amount\":number,\"currency\":\"TWD\",\"merchant\":string|null,\"datetime\":\"yyyy-MM-dd HH:mm\"|null," +
+                "\"sure\":boolean（金額、方向、商家或對象都清楚才 true，有任何猜測 false）}]}。今天是 ${now.toLocalDate()}。"
+            val response = chatJson(system, body, maxTokens = 900, task = AiTask.NOTIFY) ?: continue
+            val items = response["items"] as? kotlinx.serialization.json.JsonArray ?: continue
+            items.forEach { element ->
+                val item = element as? JsonObject ?: return@forEach
+                val index = item.str("index")?.toDoubleOrNull()?.toInt() ?: return@forEach
+                if (batch.none { it.first == index }) return@forEach
+                when (item.str("is_transaction")) {
+                    "false" -> { handled += index; return@forEach }
+                    "true" -> Unit
+                    else -> return@forEach
+                }
+                val amount = item.str("amount")?.replace(",", "")?.toDoubleOrNull()
+                    ?.takeIf { it > 0 && it < 1e9 } ?: return@forEach
+                val typeAndKind = when (item.str("type")) {
+                    "income" -> ParsedType.INCOME to ParsedKind.NORMAL
+                    "expense" -> ParsedType.EXPENSE to ParsedKind.NORMAL
+                    "transfer_out" -> ParsedType.EXPENSE to ParsedKind.TRANSFER_OUT
+                    "transfer_in" -> ParsedType.INCOME to ParsedKind.TRANSFER_IN
+                    else -> return@forEach
+                }
+                val at = item.str("datetime")
+                    ?.let { runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) }.getOrNull() }
+                    ?.takeIf { !it.isAfter(now.plusMinutes(5)) && it.isAfter(now.minusDays(7)) }
+                output[index] = ParsedTransaction(
+                    type = typeAndKind.first,
+                    amountMinor = Math.round(amount * 100),
+                    currency = item.str("currency")?.uppercase()?.take(3) ?: "TWD",
+                    merchant = item.str("merchant")?.take(40),
+                    cardLast4 = null,
+                    kind = typeAndKind.second,
+                    occurredAt = at,
+                    confident = item.str("sure") == "true",
+                )
+                handled += index
+            }
+        }
+        return NotificationBatchResult(output, handled)
+    }
+
+    /** 「教它辨識」的 AI 建議：[mode] 0 支出、1 收入、2 轉出、3 轉入；帳戶從 [accounts]（id 與說明）挑。 */
+    data class TeachHint(val mode: Int, val accountId: Long?, val toAccountId: Long?, val reason: String)
+
+    suspend fun suggestTeach(title: String?, text: String?, accounts: List<Pair<Long, String>>): TeachHint? {
+        if (!enabled) return null
+        val full = listOfNotNull(title, text).joinToString("\n")
+        val system = "你是台灣記帳 App 的助理。使用者要教 App 辨識這種格式的通知。判斷它是支出(expense)、收入(income)、" +
+            "轉出到自己另一個帳戶或別人(transfer_out)、從別的帳戶轉入(transfer_in)；從帳戶清單挑出這則通知所屬的帳戶（依銀行名稱、卡號末四碼、App 名稱）；" +
+            "轉帳時若看得出另一端是清單裡的哪個帳戶也一併挑出。理由 20 字以內。只回 JSON：" +
+            "{\"type\": \"expense\"|\"income\"|\"transfer_out\"|\"transfer_in\", \"account_id\": number|null, \"other_account_id\": number|null, \"reason\": string}"
+        val user = "帳戶清單（id: 名稱｜類型｜說明）：\n" + accounts.joinToString("\n") { "${it.first}: ${it.second}" } + "\n\n通知：\n$full"
+        val r = chatJson(system, user, 160, task = AiTask.TEACH) ?: return null
+        val ids = accounts.map { it.first }.toSet()
+        val mode = when (r.str("type")) { "income" -> 1; "transfer_out" -> 2; "transfer_in" -> 3; else -> 0 }
+        return TeachHint(
+            mode,
+            r.str("account_id")?.toDoubleOrNull()?.toLong()?.takeIf { it in ids },
+            r.str("other_account_id")?.toDoubleOrNull()?.toLong()?.takeIf { it in ids },
+            r.str("reason")?.take(40) ?: "",
+        )
+    }
+
+    /**
+     * 錢包交易紀錄畫面的版面規則看不懂時，請 AI 從畫面文字整理出交易列表。
+     * 只送出勾選錢包 App 畫面上的文字。
+     */
+    suspend fun parseScreen(lines: List<String>, today: java.time.LocalDate): List<com.enwei.ledgerly.core.ScreenRecord> {
+        if (!enabled) return emptyList()
+        lastError = null
+        val chunks = ArrayList<String>()
+        var chunk = StringBuilder()
+        var totalLength = 0
+        for (line in lines) {
+            totalLength += line.length + 1
+            if (totalLength > 20_000) {
+                lastError = "錢包畫面內容過長，未送出 AI 判讀；請縮小交易紀錄範圍後重試"
+                return emptyList()
+            }
+            if (line.length > 1_900) {
+                lastError = "錢包畫面有單行內容超出安全判讀長度，未送出 AI 判讀"
+                return emptyList()
+            }
+            if (chunk.isNotEmpty() && chunk.length + line.length + 1 > 1_900) {
+                chunks += chunk.toString()
+                chunk = StringBuilder()
+            }
+            if (chunk.isNotEmpty()) chunk.append('\n')
+            chunk.append(line)
+        }
+        if (chunk.isNotEmpty()) chunks += chunk.toString()
+        if (chunks.isEmpty()) return emptyList()
+        val records = ArrayList<com.enwei.ledgerly.core.ScreenRecord>()
+        for (body in chunks) {
+            if (body.count { it.isDigit() } < 4) continue
+            val parsed = parseScreenChunk(body, today) ?: return emptyList()
+            records += parsed
+        }
+        return records
+    }
+
+    private suspend fun parseScreenChunk(body: String, today: java.time.LocalDate): List<com.enwei.ledgerly.core.ScreenRecord>? {
+        val system = "你是台灣記帳 App 的助理。以下是電子錢包 App「交易紀錄」畫面依順序讀到的文字。整理出畫面上每一筆已完成的交易；" +
+            "沒有交易紀錄（例如首頁、設定頁、廣告）就回空陣列。儲值、加值算 income 並把 label 設為「儲值」。年份沒寫時依今天推斷（今天是 $today），不可晚於今天。" +
+            "只回 JSON：{\"records\": [{\"date\": \"yyyy-MM-dd\", \"time\": \"HH:mm\"|null, \"merchant\": string|null, \"amount\": number, \"income\": boolean, \"label\": string|null}]}"
+        val r = chatJson(system, body, 900, task = AiTask.WALLET) ?: run {
+            if (lastError.isNullOrBlank()) lastError = "AI 未能完成錢包紀錄判讀，未匯入任何部分結果"
+            return null
+        }
+        val arr = r["records"] as? kotlinx.serialization.json.JsonArray ?: run {
+            lastError = "AI 錢包判讀回覆格式不完整，未匯入部分結果"
+            return null
+        }
+        val records = ArrayList<com.enwei.ledgerly.core.ScreenRecord>()
+        for (element in arr) {
+            val o = element as? JsonObject ?: run {
+                lastError = "AI 錢包判讀含有無效紀錄，未匯入部分結果"
+                return null
+            }
+            val date = o.str("date")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                ?.takeIf { !it.isAfter(today) && it.isAfter(today.minusYears(1)) } ?: run {
+                lastError = "AI 錢包判讀的日期無效，未匯入部分結果"
+                return null
+            }
+            val timeText = o.str("time")
+            val time = timeText?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+            if (timeText != null && time == null) {
+                lastError = "AI 錢包判讀的時間無效，未匯入部分結果"
+                return null
+            }
+            val amount = o.str("amount")?.replace(",", "")?.toDoubleOrNull()?.let { kotlin.math.abs(it) }?.takeIf { it > 0 && it < 1e7 } ?: run {
+                lastError = "AI 錢包判讀的金額無效，未匯入部分結果"
+                return null
+            }
+            val income = o.str("income")?.toBooleanStrictOrNull() ?: run {
+                lastError = "AI 錢包判讀的收支方向無效，未匯入部分結果"
+                return null
+            }
+            records += com.enwei.ledgerly.core.ScreenRecord(
+                time = date.atTime(time ?: java.time.LocalTime.MIDNIGHT), dateOnly = time == null,
+                merchant = o.str("merchant")?.take(40), amountMinor = Math.round(amount * 100), isIncome = income,
+                typeLabel = o.str("label")?.take(10),
+            )
+        }
+        return records
+    }
+
+    /**
+     * 收支檢討：讀總覽、商家彙總、習慣與逐筆重點交易，回覆固定格式（總評、多角度分析、做得好、需要改善、
+     * 針對特定交易的疑問、行動建議、下期目標）。[txnIds] 為重點交易編號對應的交易 id。
+     */
+    suspend fun review(input: String, base: String, txnIds: List<Long>): com.enwei.ledgerly.data.AiReview? {
+        if (!enabled) return null
+        // 語氣依「設定 → AI 語氣」：溫和教練、理性顧問或簡潔直接；資料規則與輸出格式三種都一樣
+        val system = tone().review + "請逐筆讀使用者的交易，" +
+            "從多個角度整理（消費習慣與頻率、時段（深夜／週末）、分類趨勢與上期／去年比較、固定支出），所有結論都要引用資料裡的數字或交易，不可編造。" +
+            "每個建議都要具體可執行，並寫出大約能省多少，讓使用者自己決定。" +
+            "不要反問使用者交易的用途，直接依資料給建議；使用者已標記過必要性的交易要尊重他的標記。金額單位為 $base 元。" +
+            "App 會用圖表呈現分類結構與每日支出。每個發現都必須有依據：basis 直接引用資料裡的數字、分類或交易（例如「訂閱 6,896，上月 1,818」），" +
+            "沒有資料支持的推測不要寫；不要寫空泛的口號（例如「平衡現金流」），建議要具體到分類、商家或金額。" +
+            "只回 JSON：{\"score\": 0～100 整數, \"headline\": 20 字內總評（含一個關鍵數字）, " +
+            "\"findings\": [{\"text\": 20 字內發現, \"basis\": 30 字內依據（資料裡的數字）, \"action\": 25 字內具體建議, \"saving\": 每月約可省金額整數或 null}]（2～4 點，依影響大小排序）, " +
+            "\"caps\": [{\"cat\": 大分類名稱（用資料裡的分類名）, \"cap\": 下期上限整數}]（2～4 個最需要控制的分類，上限以該分類前幾期的實際金額為基準，最多少 20%）, " +
+            "\"expense_cap\": 下期支出上限整數（以前三期平均支出為基準，最多比基準少 15%；這期還沒過完時不要用目前的金額推算，要合乎實際、做得到）, \"savings_target\": 下期儲蓄率數字, " +
+            "\"focus\": [圖表要標示、最值得注意的 1～3 個分類名稱，用資料裡的分類名]}"
+        val r = chatJson(system, input, 1500, hard = true, cap = 4000, effort = "low", task = AiTask.REVIEW) ?: return null
+        fun list(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.take(100) }.orEmpty()
+        fun objs(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val actions = objs("actions").mapNotNull { o ->
+            val a = o.str("action") ?: return@mapNotNull null
+            com.enwei.ledgerly.data.ReviewAction(a.take(60), o.str("saving")?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 }?.times(100))
+        }
+        val questions = objs("questions").mapNotNull { o ->
+            val ids = (o["t"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim('#')?.toDoubleOrNull()?.toInt()?.let { i -> txnIds.getOrNull(i) } }
+                ?: o.str("t")?.trim('#')?.toDoubleOrNull()?.toInt()?.let { i -> listOfNotNull(txnIds.getOrNull(i)) } ?: emptyList()
+            val q = o.str("q") ?: return@mapNotNull null
+            if (ids.isEmpty()) null else com.enwei.ledgerly.data.ReviewQuestion(ids.distinct().take(5), q.take(60), o.str("why")?.take(50).orEmpty())
+        }
+        return com.enwei.ledgerly.data.AiReview(
+            score = r.str("score")?.toDoubleOrNull()?.toInt()?.coerceIn(0, 100) ?: 0,
+            headline = r.str("headline")?.take(60).orEmpty(), good = list("good"), improve = list("improve"), actions = actions,
+            expenseCap = r.str("expense_cap")?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 }?.times(100),
+            savingsTarget = r.str("savings_target")?.toDoubleOrNull(), goals = list("goals"),
+            createdAt = System.currentTimeMillis(),
+            analysis = objs("analysis").mapNotNull { o -> o.str("title")?.let { t -> com.enwei.ledgerly.data.ReviewAngle(t.take(12), o.str("text")?.take(120).orEmpty()) } },
+            questions = questions,
+            focus = list("focus").take(3),
+            caps = objs("caps").mapNotNull { o ->
+                val c = o.str("cat")?.take(20) ?: return@mapNotNull null
+                val v = o.str("cap")?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.CategoryCap(c, v * 100)
+            }.take(4),
+            findings = objs("findings").mapNotNull { o ->
+                val t = o.str("text") ?: return@mapNotNull null
+                com.enwei.ledgerly.data.ReviewFinding(
+                    t.take(40), o.str("basis")?.take(60).orEmpty(), o.str("action")?.take(50).orEmpty(),
+                    o.str("saving")?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 }?.times(100),
+                )
+            }.take(4),
+        )
+    }
+
+    /**
+     * 投資分析：依大盤數據、新聞標題、持股與使用者的紀律／資金計畫，回傳固定格式的建議。
+     * 用進階模型（推理較深）；推薦標的只能來自新聞或大型權值股，之後會再查報價確認代號。
+     */
+    suspend fun advise(user: String): com.enwei.ledgerly.data.AdvisorReport? {
+        if (!enabled) return null
+        val system = "你是台灣股市分析助理，依使用者提供的市場資料、持倉與自行設定的投資原則提供中性分析。" +
+            "使用者沒有設定的資金限制、交易習慣或紀律不可自行假設；不要替使用者編造過往行為。" +
+            "請依提供的指數數據判斷大盤趨勢與所處階段；從新聞歸納目前市場資金追逐的需求類型與題材；" +
+            "逐檔給持股建議，動作只能是「續抱」「長抱」「分批停利 1/3」「減碼 1/3」「停損出場」「觀察」之一，要參考提供的規則停損價，長線部位不可因短期波動建議全賣；" +
+            "推薦 2 到 4 檔觀察標的，只能是新聞中出現的台股或台灣大型權值股／ETF，附四到六碼代號，標明長線或短線、進場條件與停損條件，不保證獲利；" +
+            "依資金計畫說明本週長線、短線可動用多少；列出交易前檢查清單，並依使用者的錯誤提醒。內容要具體、引用數字，不可編造新聞沒有的消息。" +
+            "只回 JSON：{\"trend\": 大盤趨勢一句話, \"stage\": 階段, \"demand\": [市場需求類型或題材 2-4 項], \"summary\": 整體看法 80 字內, " +
+            "\"holdings\": [{\"symbol\": 代號, \"action\": 動作, \"stop\": 停損價數字或 null, \"reason\": 30 字內}], " +
+            "\"ideas\": [{\"symbol\": 代號, \"name\": 名稱, \"style\": \"長線\"或\"短線\", \"reason\": 40 字內, \"entry\": 進場條件, \"stop\": 停損條件}], " +
+            "\"allocation\": 資金建議 80 字內, \"checklist\": [交易前檢查 3-5 項], \"warnings\": [依紀律的提醒 1-3 項]}"
+        val r = chatJson(system, user, 1000, hard = true, task = AiTask.REPORT) ?: return null
+        fun list(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.take(120) }.orEmpty()
+        fun objs(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val sym = Regex("[0-9]{4,6}[A-Z]?")
+        return com.enwei.ledgerly.data.AdvisorReport(
+            trend = r.str("trend")?.take(120).orEmpty(), stage = r.str("stage")?.take(20).orEmpty(), demand = list("demand"),
+            summary = r.str("summary")?.take(200).orEmpty(),
+            holdings = objs("holdings").mapNotNull { o ->
+                val code = o.str("symbol")?.let { sym.find(it)?.value } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.AdvisorHolding(code, o.str("action")?.take(12).orEmpty(), o.str("stop")?.toDoubleOrNull(), o.str("reason")?.take(80).orEmpty())
+            },
+            ideas = objs("ideas").mapNotNull { o ->
+                val code = o.str("symbol")?.let { sym.find(it)?.value } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.AdvisorIdea(
+                    code, o.str("name")?.take(20).orEmpty(), o.str("style")?.take(4).orEmpty(), o.str("reason")?.take(100).orEmpty(),
+                    o.str("entry")?.take(80).orEmpty(), o.str("stop")?.take(80).orEmpty(),
+                )
+            }.take(4),
+            allocation = r.str("allocation")?.take(200).orEmpty(), checklist = list("checklist"), warnings = list("warnings"),
+        )
+    }
+
+    private fun parsePick(o: JsonObject, sym: Regex): com.enwei.ledgerly.data.StockPick? {
+        val code = o.str("symbol")?.let { sym.find(it)?.value } ?: return null
+        return com.enwei.ledgerly.data.StockPick(
+            code, o.str("name")?.take(20).orEmpty(), o.str("style")?.take(4).orEmpty(), o.str("business")?.take(80).orEmpty(),
+            o.str("strength")?.take(6).orEmpty(), o.str("reason")?.take(120).orEmpty(), o.str("entry")?.take(80).orEmpty(),
+            o.str("stop")?.take(80).orEmpty(), o.str("amount")?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 },
+        )
+    }
+
+    /**
+     * AI 語氣（設定 → AI 語氣）：收支檢討、投資報告與股票助理共用。
+     * [review] 放在收支檢討的開頭，[advisor] 接在投資助理的角色說明後面。
+     */
+    /** [chat] 為對話回覆的寫法：結論怎麼寫、重點條列放什麼。 */
+    enum class AiTone(val label: String, val desc: String, val review: String, val advisor: String, val chat: String) {
+        GENTLE(
+            "溫和教練", "先肯定、提供替代方案，不質問",
+            "你是溫和、具建設性的個人理財教練，目標是陪使用者一起把錢花得更安心，而不是評判他。" +
+                "描述消費時只說事實與數字，不要使用「浪費」「衝動」「真的必要嗎」「為什麼要買」這類帶評價或質問的字眼。" +
+                "先寫做得好的地方，再寫可以調整的地方；建議用「可以考慮…」「如果想…可以試試…」並提供替代方案。" +
+                "想確認用途的交易用邀請的語氣（例如「想跟你確認這筆的用途，之後分析會更準」），不要反問必要性。",
+            "語氣溫和、具建設性：用「可以觀察」「可以考慮」「如果想保守一點」提出建議並說明理由與風險，不用命令句、不催促交易。",
+            "reply 先用一句同理或肯定使用者的狀況，再給結論；points 2～4 點，每點是「可以考慮的做法＋理由」，附數字（價位、比例、金額）。",
+        ),
+        ANALYST(
+            "理性顧問", "中立的報告口吻，列出選項與取捨",
+            "你是中立、重視數據的財務顧問，用研究報告的口吻寫，不帶情緒、不用反問句。" +
+                "每一點採「現況 → 影響 → 選項」：先寫數字與變化，再說明對儲蓄率的影響，最後給兩個可選做法與各自的取捨。" +
+                "想確認用途的交易以「待補充資訊」的語氣陳述需要補充什麼。",
+            "語氣中立、條理分明：每個建議都附「依據、風險、觀察條件」，不帶情緒、不用命令句。",
+            "reply 一句中立結論；points 2～4 點，每點寫成「選項：依據｜風險｜觀察條件」，數字要具體。",
+        ),
+        DIRECT(
+            "簡潔直接", "短句直接講重點與數字",
+            "你是直接、精簡的理財教練，用短句直接指出重點與數字，建議具體可執行；可以直白，但不羞辱、不說教。" +
+                "想確認用途的交易直接寫出想知道什麼。",
+            "語氣簡潔直接：用短句講重點、數字與條件，不寫客套話。",
+            "reply 一句直接結論（20 字內）；points 2～3 點，只寫動作與數字，例如「2330 回測 980 再分批，停損 940」。",
+        ),
+    }
+
+    fun tone(): AiTone = AiTone.entries.getOrElse(LedgerlyApp.repo.settings.value.aiTone) { AiTone.GENTLE }
+
+    private fun advisorRole() = "你是條理清楚的台灣股市資料助理，根據提供的市場資料、使用者持倉與使用者自行設定的投資原則回答。" +
+        tone().advisor + ADVISOR_RULES
+
+    private const val ADVISOR_RULES = "" +
+        "使用者沒有設定的資金限制、交易習慣或紀律不可自行假設；不要替使用者編造過往行為。" +
+        "只能根據提供的資料集、價格數據與新聞說話，不可編造；推薦的股票必須在資料集的個股統計或新聞中出現，附正確的台股代號；不保證獲利。"
+
+    /** 每日投資報告：讀整理過的新聞資料集（題材熱度、個股統計、重點新聞）＋大盤與持股，用進階模型產生。 */
+    suspend fun dailyReport(user: String): com.enwei.ledgerly.data.DailyReport? {
+        if (!enabled) return null
+        val system = advisorRole() + "請產生今天的投資報告，條理分明、容易閱讀：先用一句話說明今天的市場氣氛，再寫大盤趨勢與階段、目前市場資金追逐的題材（依資料集熱度與多空）、整體看法；" +
+            "今天可以考慮的 6～8 檔股票：只能從「候選股評分表」裡挑（App 已用全市場資料算好趨勢、法人籌碼、基本面、消息、風險五項分數與時光機模擬，數字都是真的）；" +
+            "依「大盤狀態」決定積極程度（空頭少推短線、偏好分數高且風險分高的）；時光機期望值為負或停損機率高於 45% 的不要當短線推；" +
+            "至少涵蓋 3 個不同產業、同一產業最多 2 檔，長線與短線都要有；「近幾份報告已推薦」的只有出現新依據才能再推；" +
+            "參考「過去推薦表現」「過去推薦逐檔檢討」調整標準：表現差的那一類（長線或短線、某種理由）提高門檻或少推，表現好的理由可以沿用；有「使用者上次檢討後的結論」時要照著調整；" +
+            "reason 一定要引用評分表裡的具體數字（例如外資連買天數、營收年增、EPS 年增、相對大盤、時光機機率）或新聞編號 [n]，40 字內，不要只寫題材名稱；" +
+            "（標明長線或短線、這家公司在做什麼、強勢／中性／弱勢、理由、進場條件、停損條件、依資金計畫建議投入金額）；" +
+            "逐檔持股動作（只能是「續抱」「長抱」「分批停利 1/3」「減碼 1/3」「停損出場」「觀察」，參考提供的規則停損價）；" +
+            "挑 3～6 則使用者一定要看的重點新聞（用新聞編號）並說明為什麼重要；資金分配建議；交易前檢查清單；依他過去錯誤的提醒。" +
+            "大盤部分依提供的加權指數均線與高低點，標出 2～4 個關鍵點位（支撐、壓力），並給短期展望。" +
+            "只回 JSON：{\"trend\": 一句話, \"stage\": 階段, \"outlook\": \"偏多\"或\"盤整\"或\"偏空\", \"levels\": [{\"k\": \"支撐\"或\"壓力\", \"p\": 指數點位}], \"themes\": [資金追逐的產業題材 2～5 項（要有相關個股，不可以是大盤漲跌或總經事件）], \"summary\": 100 字內, " +
+            "\"picks\": [{\"symbol\": 代號, \"name\": 名稱, \"style\": \"長線\"或\"短線\", \"business\": 公司做什麼 30 字內, \"strength\": \"強勢\"或\"中性\"或\"弱勢\", " +
+            "\"reason\": 40 字內, \"entry\": 進場條件, \"stop\": 停損條件, \"amount\": 建議投入元}]（6～8 檔）, " +
+            "\"holdings\": [{\"symbol\": 代號, \"action\": 動作, \"stop\": 數字或 null, \"reason\": 30 字內}], " +
+            "\"news\": [{\"n\": 新聞編號, \"why\": 30 字內}], \"alloc\": [{\"k\": 類別（例如現金、長線、短線、債券）, \"p\": 百分比}]（合計 100）, \"allocation\": 40 字內, \"checklist\": [3～5 項], \"warnings\": [1～3 項]}"
+        val r = chatJson(system, user, 3500, hard = true, cap = 6000, effort = "low", task = AiTask.REPORT) ?: return null
+        fun list(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.take(120) }.orEmpty()
+        fun objs(k: String) = (r[k] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val sym = Regex("[0-9]{4,6}[A-Z]?")
+        return com.enwei.ledgerly.data.DailyReport(
+            trend = r.str("trend")?.take(120).orEmpty(), stage = r.str("stage")?.take(20).orEmpty(), themes = list("themes"),
+            summary = r.str("summary")?.take(240).orEmpty(),
+            alloc = objs("alloc").mapNotNull { o ->
+                val k = o.str("k")?.take(10) ?: return@mapNotNull null
+                val p = o.str("p")?.trimEnd('%')?.toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.AllocSlice(k, p)
+            }.take(6),
+            picks = objs("picks").mapNotNull { parsePick(it, sym) }.distinctBy { it.symbol }.take(10),
+            holdings = objs("holdings").mapNotNull { o ->
+                val code = o.str("symbol")?.let { sym.find(it)?.value } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.AdvisorHolding(code, o.str("action")?.take(12).orEmpty(), o.str("stop")?.toDoubleOrNull(), o.str("reason")?.take(80).orEmpty())
+            },
+            // 新聞編號先放在 id，呼叫端換成真正的新聞 id
+            keyNews = objs("news").mapNotNull { o -> o.str("n")?.toDoubleOrNull()?.toInt()?.let { com.enwei.ledgerly.data.KeyNews(it.toString(), o.str("why")?.take(60).orEmpty()) } },
+            outlook = r.str("outlook")?.take(4).orEmpty(),
+            levels = objs("levels").mapNotNull { o ->
+                val k = o.str("k")?.take(6) ?: return@mapNotNull null
+                val p = o.str("p")?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                com.enwei.ledgerly.data.KeyLevel(k, p)
+            }.take(4),
+            allocation = r.str("allocation")?.take(200).orEmpty(), checklist = list("checklist"), warnings = list("warnings"),
+        )
+    }
+
+    /** 投資助理對話：依資料集與使用者狀況回答，需要時附股票卡片與新聞編號。 */
+    suspend fun advisorChat(context: String, history: List<Pair<Boolean, String>>, question: String, focused: Boolean = false): com.enwei.ledgerly.data.ChatMsg? {
+        if (!enabled) return null
+        val contextLimit = chatContextLimit()
+        if (context.length > contextLimit) {
+            lastError = "AI 對話資料超過安全上下文上限（${context.length}/$contextLimit 字元），未截斷或送出；請稍後重試"
+            return null
+        }
+        val system = advisorRole() + "以下是資料與使用者狀況，請回答他的問題。字要少、多用圖表：結論 reply 40 字內，重點 points 最多 3 點（列股票清單時最多 5 點）、每點 40 字內；" +
+            tone().chat + "cards 只放回覆文字裡實際討論到的個股（App 會在卡片上畫近期 K 線，文字不必描述走勢）；問大盤或整體市場時不要硬放個股，改用指數的 compare 圖；" +
+            "資料裡有「即時行情」時，引用指數與匯率要用那裡的數字；" +
+            "需要比較或呈現時加 charts（App 用實際資料畫）：{\"kind\": \"compare\", \"items\": [2～5 個代號或指數]} 比較走勢（指數用 ^TWII 加權、^TWOII 櫃買、^SOX 費半、^IXIC 那斯達克、^GSPC 標普、^DJI 道瓊）、" +
+            "{\"kind\": \"themes\", \"items\": [題材名稱]} 題材熱度與多空、{\"kind\": \"signals\", \"items\": [1～3 個代號]} 個股 K 線框出紀律買賣點與依據、{\"kind\": \"revenue\", \"items\": [2～6 個代號]} 月營收年增率比較、{\"kind\": \"holdings\", \"items\": []} 使用者持股損益；" +
+            "直接回答問題本身，不要揣測或評論使用者的情緒。" +
+            "資料裡有「App 實際查到的資料」時：這題要靠那些數字回答——先用一句話說查到幾檔、條件是什麼，points 列出最值得看的 3～5 檔（代號 名稱 與關鍵數字，例如股價、漲跌、殖利率、營收年增），" +
+            "並把其中 3～5 檔做成 cards（reason 寫查到的數字）；只能用查到的代號與數字，查不到就說查不到，不要說「資料集中沒有」或叫使用者自己去找。" +
+            "引用新聞時在句子後面用 [編號] 標出（只寫數字），並把編號放進 news；個股、紀律、營收等資料直接寫出數字即可，不要用方括號標註資料來源。" +
+            (if (focused) "這題有 App 搜尋到的相關新聞（部分附全文摘錄）：結論與每個重點都要根據這些新聞的具體內容（事件、數字、日期、公司），不要寫泛泛的看法；" +
+                "新聞提到的個股都做成 cards，reason 寫新聞裡的具體依據並附 [編號]；新聞沒有提到的就說資料不足，不要猜。" else "") +
+            "只回 JSON：{\"reply\": 結論, \"points\": [重點], \"charts\": [圖表], \"cards\": [{\"symbol\": 代號, \"name\": 名稱, \"style\": \"長線\"或\"短線\"或空, \"business\": 公司做什麼, \"strength\": 強勢/中性/弱勢, \"reason\": 40 字內}], \"news\": [編號]}\n\n" +
+            context
+        val convo = history.takeLast(6).joinToString("\n") { (u, t) -> (if (u) "使用者：" else "助理：") + t.take(300) }
+        val r = chatJson(system, (if (convo.isNotBlank()) "先前對話：\n$convo\n\n" else "") + "問題：$question", 1200, hard = true, cap = 3000, effort = "low", task = AiTask.CHAT) ?: return null
+        val sym = Regex("[0-9]{4,6}[A-Z]?")
+        val cards = (r["cards"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> parsePick(o, sym) } }.orEmpty().distinctBy { it.symbol }.take(8)
+        val charts = (r["charts"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val kind = o.str("kind")?.takeIf { it in setOf("compare", "themes", "holdings", "revenue", "signals") } ?: return@mapNotNull null
+            val items = (o["items"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(40) }.orEmpty()
+            com.enwei.ledgerly.data.ChatChart(kind, when (kind) {
+                // 走勢比較可放個股代號或指數（^TWII 加權、^SOX 費半…）
+                "compare" -> items.mapNotNull { Regex("\\^[A-Z0-9]{2,6}").find(it.uppercase())?.value ?: sym.find(it)?.value }.distinct().take(5)
+                "revenue", "signals" -> items.mapNotNull { sym.find(it)?.value }.distinct().take(if (kind == "signals") 3 else 5)
+                else -> items.take(10)
+            })
+        }.orEmpty().take(3)
+        val news = (r["news"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt()?.toString() }.orEmpty()
+        val points = (r["points"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(120)?.takeIf { s -> s.isNotEmpty() } }.orEmpty().take(5)
+        return com.enwei.ledgerly.data.ChatMsg(false, r.str("reply")?.take(300) ?: return null, points = points.take(5), charts = charts, cards = cards, newsIds = news)
+    }
+
+    /** 對話可以帶的資料量（字元）：Gemini 可讀大量資料，Groq 每分鐘 token 有限。 */
+    /** 問 AI 前的規劃：要呼叫哪些工具（App 實際去查資料），最多 4 個。 */
+    data class ToolCall(val tool: String, val args: Map<String, String>)
+
+    suspend fun planTools(question: String, history: List<Pair<Boolean, String>>): List<ToolCall> {
+        val system = """你是台股助理的「查資料規劃員」。根據使用者的問題，決定要叫 App 查哪些資料（App 會真的去查，再把結果交給回答的 AI）。
+可用工具（args 的值一律用字串）：
+- screen：全市場篩選上市櫃股票。args：price_min、price_max（股價）、pct_min、pct_max（今日漲跌%）、industry（產業關鍵字，例如 半導體、金融、航運、生技）、etf（"yes" 只要 ETF、"no" 排除 ETF）、sort（value 成交值大到小、pct 漲幅大到小、-pct 跌幅大到小、price 股價高到低、-price 股價低到高）、limit（最多 20）
+- valuation：用本益比、殖利率、股價淨值比篩選。args：pe_max、pe_min、yield_min、pb_max、sort（yield 殖利率高到低、pe 本益比低到高、pb）、limit
+- revenue：用最新月營收年增率篩選。args：yoy_min、mom_min、sort（yoy、mom）、limit
+- institutional：近幾天三大法人買賣超排行。args：days（1～10）、who（foreign 外資、trust 投信、total 合計）、side（buy 買超、sell 賣超）、limit
+- sectors：今天各產業類股的漲跌與成交值排行。args：無
+- stock：查單一個股的完整資料（現價、漲跌、本益比、殖利率、營收年增、法人近 5 日、近 20 日報酬、月線季線）。args：symbol（代號或名稱）
+- spending：使用者自己的記帳支出（依分類）。args：month（"0" 本月、"1" 上個月）
+只問新聞、大盤消息或一般觀念時不用工具（calls 給空陣列）。數字條件要從問題推出來，例如「價位個位數」＝ price_max 10、「百元以下」＝ price_max 100、「高殖利率」＝ yield_min 5。
+只回 JSON：{"calls":[{"tool":"screen","args":{"price_max":"10","sort":"value","limit":"15"}}]}"""
+        val convo = history.takeLast(4).joinToString("\n") { (u, t) -> (if (u) "使用者：" else "助理：") + t.take(150) }
+        val r = chatJson(system, (if (convo.isNotBlank()) "先前對話：\n$convo\n\n" else "") + "問題：$question", 300, task = AiTask.NAMING) ?: return emptyList()
+        return (r["calls"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val tool = (o["tool"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+            val args = (o["args"] as? JsonObject)?.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty() }.orEmpty()
+            ToolCall(tool, args)
+        }.take(4)
+    }
+
+    fun chatContextLimit(): Int = if (bigContext(AiTask.CHAT)) 80_000 else 3500
+
+    /**
+     * 從使用者寫的投資原則讀出紀律參數（%）；原則沒提到的項目回 null，維持原設定。
+     * 回傳 key：shortStopPct、shortTrailPct、longTrailPct、takeProfitPct、guardTrailPct，以及 note（一句話說明怎麼對應）。
+     */
+    suspend fun disciplineFromRules(rules: List<String>): Pair<Map<String, Double>, String>? {
+        if (!enabled || rules.isEmpty()) return null
+        val r = chatJson(
+            "你是投資紀律設定助理。讀使用者的投資原則，換算成下列參數（百分比數字），原則沒有提到的填 null，不要自己編：" +
+                "shortStopPct 短線停損（跌破買進價幾 %）、shortTrailPct 短線移動停損（從高點回落幾 %）、longTrailPct 長線移動停損、" +
+                "takeProfitPct 分批停利門檻（獲利幾 % 先賣一部分）、guardTrailPct 保本＋移動停利的回落 %。" +
+                "note 用一句繁體中文說明每個參數來自哪條原則。只回 JSON：{\"shortStopPct\":數字或null,\"shortTrailPct\":…,\"longTrailPct\":…,\"takeProfitPct\":…,\"guardTrailPct\":…,\"note\":字串}",
+            rules.joinToString("\n").take(3000), 400, task = AiTask.COMPANY,
+        ) ?: return null
+        val keys = listOf("shortStopPct", "shortTrailPct", "longTrailPct", "takeProfitPct", "guardTrailPct")
+        val out = keys.mapNotNull { k -> (r[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it > 0 && it < 200 }?.let { k to it } }.toMap()
+        return out to r.str("note").orEmpty().take(200)
+    }
+
+    /**
+     * 檢討過去的推薦：找出選得好與不好的共同點，產生之後選股要照做的具體規則。
+     * [previous] 是上一次的規則（有的話），讓 AI 判斷要保留、修改還是刪除。
+     */
+    suspend fun reviewPicks(data: String, previous: List<String>): Pair<String, List<String>>? {
+        if (!enabled) return null
+        val r = chatJson(
+            "你是台股選股策略的檢討助理。讀使用者過去推薦股票的實際表現，找出「選得好」和「選得不好」的共同特徵，" +
+                "再寫出之後每日選股要照做的 3～6 條具體規則（可直接執行，例如：避開近 20 日已漲超過 30% 的小型股；短線股跌破 10 日線就不再推薦）。" +
+                (if (previous.isNotEmpty()) "上一次的規則如下，依這次的成績決定保留、修改或刪除：${previous.joinToString("；")}。" else "") +
+                "不要寫投資建議或保證獲利，不要逐檔重述數字。summary 用一兩句繁體中文總結這次學到什麼。只回 JSON：{\"summary\":字串,\"rules\":[字串]}",
+            data.take(6000), 900, task = AiTask.REPORT,
+        ) ?: return null
+        val rules = (r["rules"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }.orEmpty().take(6)
+        val summary = r.str("summary").orEmpty().trim()
+        if (rules.isEmpty() && summary.isEmpty()) return null
+        return summary to rules
+    }
+
+    /** 從促銷通知擷取 3～5 個辨識同類促銷的關鍵詞（活動名稱、宣傳用語），不含金額、日期、卡號、人名。 */
+    suspend fun promoPhrases(text: String): List<String>? {
+        if (!enabled) return null
+        val r = chatJson(
+            "使用者說這則通知是促銷廣告、不是交易。請擷取 3～5 個能辨識「同一類促銷通知」的關鍵詞（活動名稱、宣傳用語，每個 2～10 字，要原文裡出現的字）；" +
+                "不要金額、數字、日期、卡號、人名或帳號。只回 JSON：{\"phrases\": [字串]}",
+            text.take(800), 200, task = AiTask.NOTIFY,
+        ) ?: return null
+        return (r["phrases"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+            ?.filter { p -> p.length in 2..12 && p.none { it.isDigit() } && text.contains(p) }?.distinct()?.take(5)
+    }
+
+    /** 公司概況（股票資訊頁用，結果會快取）。 */
+    suspend fun describeCompany(symbol: String, name: String): String? = describeCompany(symbol, name, "")?.first
+
+    /**
+     * 依資料整理公司說明：[data] 是 App 整理好的產業類別、近期新聞與月營收。
+     * 回傳（業務說明, 近況）；近況只根據資料，資料沒有就空白。
+     */
+    suspend fun describeCompany(symbol: String, name: String, data: String): Pair<String, String>? {
+        if (!enabled) return null
+        // 固定格式：每家公司都是同樣三項，用正式、精簡的書面語；並回報描述的是哪家公司，名稱對不上就不採用（避免講成別家）
+        val r = chatJson(
+            "你是台股資料助理，以繁體中文、正式精簡的書面語整理台灣上市櫃公司「$symbol $name」的概況。" +
+                "只描述這家公司本身：資料裡的新聞可能提到客戶、同業或其他公司，不可把其他公司的業務當成這家公司的。" +
+                "欄位：company＝你描述的公司簡稱（必須是「$name」）；main＝主要業務與所屬產業，25 字內，以名詞片語開頭（例如「統包工程服務，屬油電燃氣業」），不要以公司名稱或「這家公司」開頭；" +
+                "products＝主要產品或服務，以頓號分隔，25 字內；market＝主要客戶或市場，20 字內；" +
+                "recent＝近況，40 字內，只根據資料裡的新聞與營收並附具體數字，資料沒有就空字串。" +
+                "不確定的欄位回空字串，不要編造。只回 JSON：{\"company\": 簡稱, \"main\": 主要業務, \"products\": 產品服務, \"market\": 主要市場, \"recent\": 近況}",
+            "$symbol $name\n$data".take(2500), 350, task = AiTask.COMPANY,
+        ) ?: return null
+        fun norm(x: String) = x.replace(Regex("[\\s　股份有限公司-]|-KY|KY"), "")
+        val who = norm(r.str("company").orEmpty())
+        if (name.isNotBlank() && who.isNotEmpty() && !(who.contains(norm(name)) || norm(name).contains(who))) return null
+        fun clean(k: String, n: Int) = r.str(k)?.trim()?.trimEnd('。')?.take(n).orEmpty()
+        val main = clean("main", 40)
+        if (main.isEmpty()) return null
+        val d = listOf("主要業務" to main, "產品服務" to clean("products", 40), "主要市場" to clean("market", 32))
+            .filter { it.second.isNotEmpty() }.joinToString("\n") { "${it.first}：${it.second}" }
+        return d to r.str("recent")?.trim()?.take(80).orEmpty()
+    }
+
+    /** 內文太長時只取開頭 200 字與結尾 200 字（新聞的重點多在開頭，結論在結尾） */
+    fun headTail(text: String, n: Int = 200): String {
+        val t = text.replace(Regex("\\s+"), " ").trim()
+        return if (t.length <= n * 2 + 10) t else t.take(n) + " … " + t.takeLast(n)
+    }
+}

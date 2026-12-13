@@ -3,11 +3,11 @@
 -dontnote kotlinx.serialization.**
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
 -keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
--keep,includedescriptorclasses class com.enwei.moneymanager.**$$serializer { *; }
--keepclassmembers class com.enwei.moneymanager.** {
+-keep,includedescriptorclasses class com.enwei.ledgerly.**$$serializer { *; }
+-keepclassmembers class com.enwei.ledgerly.** {
     *** Companion;
 }
--keepclasseswithmembers class com.enwei.moneymanager.** {
+-keepclasseswithmembers class com.enwei.ledgerly.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 -dontwarn okhttp3.internal.platform.**
@@ -23,6 +23,10 @@
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# SQLCipher
+-keep class net.zetetic.** { *; }
+-dontwarn net.zetetic.**
 
 # R8 的最佳化把 Repository.ingestNotification（大型 suspend 函式）編譯成 Android 無法驗證的程式碼，2.3.9 一開就閃退（VerifyError）。
 # 關閉最佳化（仍保留縮減與混淆）。

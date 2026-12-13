@@ -10,6 +10,8 @@ export interface Env {
   PUBLIC: R2Bucket;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  GROQ_MODEL?: string;
+  GEMINI_MODEL?: string;
   /** Firebase 專案 ID：驗證 App 的 Google 登入 */
   FIREBASE_PROJECT_ID?: string;
   /** 管理 API 的權杖（wrangler secret） */

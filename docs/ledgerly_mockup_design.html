@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ledgerly — Audited Flagship Prototype</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            forest: { 950: '#0D1E16', 900: '#13281E', 800: '#1C3A2B', 100: '#E8EFEA', 50: '#F4F6F1' },
+            volt: '#DDF273',
+            twUp: '#D94343',
+            twDown: '#1B8A4B'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
+    html, body {
+      height: 100%; margin: 0; padding: 0;
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tnum { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .app-shell { width: 100%; height: 100dvh; position: relative; overflow: hidden; }
+    @media (min-width: 640px) {
+      .app-shell {
+        max-width: 404px; height: min(836px, 94dvh);
+        border-radius: 44px; border: 7px solid #14241C;
+        box-shadow: 0 40px 100px -20px rgba(13, 30, 22, 0.58);
+      }
+    }
+    .fg-bg { background-color: #F4F6F1; color: #13281E; }
+    .dark .fg-bg { background-color: #0B1711; color: #EFF4F0; }
+    .fg-card {
+      background-color: #FFFFFF;
+      border: 1px solid rgba(19, 40, 30, 0.07);
+      box-shadow: 0 2px 12px -4px rgba(19, 40, 30, 0.05);
+    }
+    .dark .fg-card { background-color: #13261D; border: 1px solid rgba(255, 255, 255, 0.07); box-shadow: none; }
+    .fg-hero {
+      background: linear-gradient(155deg, #163024 0%, #10231A 100%);
+      color: #F4F6F1;
+      box-shadow: 0 18px 36px -12px rgba(19, 40, 30, 0.42);
+    }
+    .dark .fg-hero { background: linear-gradient(155deg, #193729 0%, #11261C 100%); border: 1px solid rgba(221, 242, 115, 0.16); }
+    .fg-sub { background-color: #E7EEE9; }
+    .dark .fg-sub { background-color: rgba(255, 255, 255, 0.07); }
+    .fg-div { border-color: rgba(19, 40, 30, 0.06); }
+    .dark .fg-div { border-color: rgba(255, 255, 255, 0.06); }
+    .fg-dock {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(19, 40, 30, 0.08);
+      box-shadow: 0 14px 34px -8px rgba(19, 40, 30, 0.16);
+    }
+    .dark .fg-dock { background: rgba(18, 37, 28, 0.94); border: 1px solid rgba(255, 255, 255, 0.09); }
+    .dock-fade { background: linear-gradient(to top, #F4F6F1 64%, rgba(244, 246, 241, 0) 100%); }
+    .dark .dock-fade { background: linear-gradient(to top, #0B1711 64%, rgba(11, 23, 17, 0) 100%); }
+    @keyframes sheetUp { from { transform: translateY(22px); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
+    .sheet-anim { animation: sheetUp 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes toastIn { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+    .toast-anim { animation: toastIn 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .scale-130 .phone-ui { font-size: 114%; line-height: 1.38; }
+    .mini-phone .app-shell { max-width: 320px !important; }
+  </style>
+</head>
+<body class="bg-stone-200 dark:bg-zinc-950 flex items-center justify-center sm:p-4 transition-colors duration-200">
+  <div class="app-shell fg-bg flex flex-col">
+    <!-- Floating Undo Toast -->
+    <div id="toastWrap" class="hidden absolute bottom-[84px] left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-[364px]"></div>
+
+    <!-- Main Viewport -->
+    <div id="viewport" class="phone-ui no-scrollbar flex-1 overflow-y-auto px-5 pt-3.5 pb-36 space-y-5"></div>
+
+    <!-- Tall Bottom Fade Mask -->
+    <div class="dock-fade pointer-events-none absolute bottom-0 inset-x-0 h-28 z-10"></div>
+
+    <!-- Quick Actions Scrim + Stack -->
+    <div id="qaBackdrop" onclick="toggleQuickActions(false)" class="hidden absolute inset-0 z-20 bg-[#0B1711]/75 backdrop-blur-sm flex flex-col justify-end pb-24 px-4">
+      <div id="qaMenu" onclick="event.stopPropagation()" class="space-y-2.5"></div>
+    </div>
+
+    <!-- Bottom 4-Tab Pill + Detached Handedness FAB -->
+    <div id="bottomBarWrap" class="absolute bottom-3 inset-x-4 z-30 flex items-center gap-2.5">
+      <nav id="bottomNav" class="flex-1 fg-dock rounded-full p-1.5 grid grid-cols-4 gap-1"></nav>
+      <button id="fabBtn" onclick="toggleQuickActions()" class="w-14 h-14 rounded-[20px] bg-volt text-[#13281E] shadow-lg flex items-center justify-center shrink-0 hover:scale-[1.03] active:scale-[0.95] transition"></button>
+    </div>
+
+    <!-- Bottom Sheet Overlay -->
+    <div id="sheetBackdrop" onclick="if(event.target===this) closeSheet()" class="hidden absolute inset-0 z-40 bg-[#0B1711]/65 backdrop-blur-sm flex flex-col justify-end">
+      <div id="sheetBody" class="phone-ui sheet-anim fg-bg rounded-t-[30px] max-h-[92%] flex flex-col overflow-hidden shadow-2xl"></div>
+    </div>
+  </div>
+
+  <script>
+    const ICONS = {
+      ledger: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>',
+      assets: '<path stroke-linecap="round" stroke-linejoin="round" d="M21 12a2.25 2.25 0 00-2.25-2.25H15a3 3 0 11-6 0H5.25A2.25 2.25 0 003 12m18 0v6a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 18v-6m18 0V9M3 12V9m18 0a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 9"/>',
+      stocks: '<path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22"/>',
+      settings: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/>',
+      plus: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>',
+      close: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>',
+      search: '<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>',
+      coffee: '<path stroke-linecap="round" stroke-linejoin="round" d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zm4-4v2m4-2v2m4-2v2"/>',
+      metro: '<path stroke-linecap="round" stroke-linejoin="round" d="M8 17l-2 3m10-3l2 3M6 3h12a2 2 0 012 2v9a3 3 0 01-3 3H7a3 3 0 01-3-3V5a2 2 0 012-2zm0 7h12"/>',
+      bag: '<path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z"/>',
+      inbox: '<path stroke-linecap="round" stroke-linejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 012.012 1.244l.256.512a2.25 2.25 0 002.013 1.244h3.218a2.25 2.25 0 002.013-1.244l.256-.512a2.25 2.25 0 012.013-1.244h3.859M12 3v8.25m0 0l-3-3m3 3l3-3"/>',
+      calc: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>',
+      tpl: '<path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z"/>',
+      lock: '<path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>',
+      back: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/>',
+      cal: '<path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/>',
+      chart: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 107.5 7.5h-7.5V6z"/><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0013.5 3v7.5z"/>'
+    };
+
+    function svgIcon(name, cls = 'w-5 h-5') {
+      return `<svg class="${cls}" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
+    }
+
+    const CAT_CONFIG = {
+      'Food & drink': { zh: '餐飲', acc: 'Cash', presets: [65, 95, 150, 300], icon: 'coffee', tint: 'bg-amber-500/12 text-amber-700 dark:text-amber-300', bar: 'bg-amber-500' },
+      'Transport':    { zh: '交通', acc: 'EasyCard', presets: [15, 35, 50, 120], icon: 'metro', tint: 'bg-sky-500/12 text-sky-700 dark:text-sky-300', bar: 'bg-sky-500' },
+      'Groceries':    { zh: '採買', acc: 'Cathay card', presets: [150, 350, 680, 1200], icon: 'bag', tint: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300', bar: 'bg-emerald-500' },
+      'Split':        { zh: '代墊分帳', acc: 'Cash', presets: [300, 600, 1200, 2400], icon: 'bag', tint: 'bg-violet-500/12 text-violet-700 dark:text-violet-300', bar: 'bg-violet-500' }
+    };
+
+    const ACC_ZH = { 'Cash': '現金', 'EasyCard': '悠遊卡', 'Cathay card': '國泰卡', 'SinoPac Bank': '永豐銀行', 'Cathay Bank': '國泰銀行', 'Wallet Cash': '錢包現金' };
+    const CAT_ZH = { 'Food & drink': '餐飲', 'Transport': '交通', 'Groceries': '採買', 'Split': '代墊分帳', 'Transfer': '轉帳' };
+    const DIST_ZH = { 'Da-an': '台北市大安區', 'Xinyi': '台北市信義區', 'Zhongshan': '台北市中山區' };
+
+    const STK_RANGES = {
+      '1W':  { pnl: 18400, pct: '+2.10%', pts: [36,34,30,32,25,20,16], labels: ['OCT 05','OCT 08','OCT 12'] },
+      '1M':  { pnl: 86240, pct: '+10.68%', pts: [48,42,45,28,34,16,10], labels: ['SEP 12','SEP 26','OCT 12'] },
+      '3M':  { pnl: 142800, pct: '+18.95%', pts: [52,46,38,44,31,22,10], labels: ['JUL 12','AUG 26','OCT 12'] },
+      'YTD': { pnl: 214500, pct: '+31.56%', pts: [54,48,50,36,28,19,8], labels: ['JAN 02','MAY 20','OCT 12'] }
+    };
+
+    const state = {
+      tab: 'ledger',
+      ledgerView: 'list',
+      calSelectedDay: 12,
+      insightsTab: 'stats',
+      stocksSubTab: 'holdings',
+      handed: 'right',
+      dark: false,
+      scale130: false,
+      stressMode: false,
+      lang: 'en',
+      privacy: false,
+      appLock: 'Biometric',
+      inputOrderIdx: 0,
+      monthStartDay: 1,
+      fxIdx: 0,
+      shizukuEnabled: false,
+      locationTagging: true,
+      sharedLedger: false,
+      notifSources: { Cathay: true, SinoPac: true, LinePay: true, EasyCard: true },
+      qaOpen: false,
+      searchOpen: false,
+      searchQuery: '',
+      searchAllMonths: false,
+      searchTypeFilter: 'all',
+      selectedDayBar: 11,
+      monthlyIncome: 48200,
+      savingsGoal: 15000,
+      dailyBudget: 1500,
+      feeDiscount: 0.4,
+      stkRange: '1M',
+      stkPtIdx: 6,
+      kIdx: 11,
+      stkSheetTab: 'overview',
+      stkSearch: '',
+      inputType: 'Expense',
+      inputExpr: '80+15',
+      inputAcc: 'Cash',
+      inputToAcc: 'Cathay card',
+      inputCat: 'Food & drink',
+      inputNote: '',
+      inputRepeat: 'once',
+      splitCount: 1,
+      editingTxnId: null,
+      stkIdx: 0,
+      stkSide: 'buy',
+      stkMode: 'shares',
+      stkShares: 10,
+      stkPrice: 1200,
+      stkBudget: 12000,
+      baseIn: 48200,
+      baseOut: 20810,
+      cardDebt: 10874,
+      undoStack: null,
+      toastTimer: null,
+      days: [
+        { d: '01', spend: 680 }, { d: '02', spend: 1350 }, { d: '03', spend: 520 },
+        { d: '04', spend: 1480 }, { d: '05', spend: 920 }, { d: '06', spend: 1940 },
+        { d: '07', spend: 1120 }, { d: '08', spend: 640 }, { d: '09', spend: 2150 },
+        { d: '10', spend: 1420 }, { d: '11', spend: 1890 }, { d: '12', spend: 810 }
+      ],
+      txns: [
+        { id: 1, icon: 'coffee', title: 'Morning coffee', titleZh: '晨間咖啡', acc: 'Cash', cat: 'Food & drink', amount: -95, netExpense: 95, type: 'expense', month: 'OCT', dayNum: 12, district: 'Da-an' },
+        { id: 2, icon: 'metro', title: 'Taipei Metro', titleZh: '台北捷運', acc: 'EasyCard', cat: 'Transport', amount: -35, netExpense: 35, type: 'expense', month: 'OCT', dayNum: 12, district: 'Xinyi' },
+        { id: 3, icon: 'bag', title: 'PX Mart', titleZh: '全聯福利中心', acc: 'Cathay card', cat: 'Groceries', amount: -680, netExpense: 680, type: 'expense', month: 'OCT', dayNum: 12, district: 'Da-an' },
+        { id: 4, icon: 'bag', title: 'SinoPac Card Autopay', titleZh: '永豐卡自動扣繳', acc: 'SinoPac Bank', cat: 'Transfer', amount: 3464, netExpense: 0, type: 'transfer', month: 'OCT', dayNum: 9, district: '' },
+        { id: 5, icon: 'metro', title: 'City Parking Lot', titleZh: '市區停車場', acc: 'EasyCard', cat: 'Transport', amount: -120, netExpense: 120, type: 'expense', month: 'SEP', dayNum: 28, district: 'Zhongshan' },
+        { id: 6, icon: 'coffee', title: 'Louisa Coffee', titleZh: '路易莎咖啡', acc: 'Cathay card', cat: 'Food & drink', amount: -115, netExpense: 115, type: 'expense', month: 'SEP', dayNum: 24, district: 'Da-an' }
+      ],
+      recurring: [
+        { id: 'r1', title: 'Chunghwa 5G Plan', titleZh: '中華電信月租', acc: 'Cathay card', cat: 'Groceries', amount: 699, due: 'OCT 15' },
+        { id: 'r2', title: 'iCloud+ 200GB', titleZh: 'iCloud 訂閱', acc: 'Cathay card', cat: 'Groceries', amount: 90, due: 'OCT 18' }
+      ],
+      debts: [
+        { id: 'd1', person: 'Alex Chen', personZh: '陳亞歷', kind: 'receivable', note: 'Hotpot split', noteZh: '火鍋代墊', amount: 600 },
+        { id: 'd2', person: 'Sam Lin', personZh: '林山姆', kind: 'payable', note: 'Movie tickets', noteZh: '電影票代買', amount: 350 }
+      ],
+      drafts: [
+        { id: 101, merchant: '7-Eleven', acc: 'Cathay card', cat: 'Groceries', amount: -142, time: '09:18', alwaysRule: true, dedup: 'Merged: LINE Pay + Cathay', dedupZh: '已自動合併：LINE Pay + 國泰通知' },
+        { id: 102, merchant: 'Taipei City Bus', acc: 'EasyCard', cat: 'Transport', amount: -15, time: '08:42', alwaysRule: true, dedup: 'Single: EasyCard tap', dedupZh: '單一來源：悠遊卡扣款通知' }
+      ],
+      accounts: [
+        { id: 'cash', name: 'Wallet Cash', alias: 'Cash', bal: 2870 },
+        { id: 'easy', name: 'EasyCard', alias: 'EasyCard', bal: 640 },
+        { id: 'cathay', name: 'Cathay Bank', alias: 'Cathay card', bal: 65890 },
+        { id: 'sinopac', name: 'SinoPac Bank', alias: 'SinoPac Bank', bal: 8731 }
+      ],
+      stocks: [
+        { code: '2330', name: 'TSMC', nameZh: '台積電', shares: 530, avgCost: 1067, price: 1200, val: 636000, pct: '+12.4%', up: true, divYield: '1.35%', exDiv: 'DEC 12', revYoY: '+29.2%', alertPrice: 1250 },
+        { code: '0050', name: 'Yuanta Taiwan 50', nameZh: '元大台灣50', shares: 700, avgCost: 184, price: 197, val: 138000, pct: '+6.8%', up: true, divYield: '2.95%', exDiv: 'JAN 17', revYoY: 'ETF', alertPrice: 205 },
+        { code: '2317', name: 'Hon Hai', nameZh: '鴻海', shares: 600, avgCost: 188, price: 200, val: 120000, pct: '+6.5%', up: true, divYield: '2.70%', exDiv: 'JUL 02', revYoY: '+14.8%', alertPrice: 220 }
+      ],
+      marketList: [
+        { code: '2454', name: 'MediaTek', nameZh: '聯發科', price: 1310, chg: '+1.5%', up: true },
+        { code: '2881', name: 'Fubon Financial', nameZh: '富邦金', price: 91.2, chg: '+0.8%', up: true },
+        { code: '00878', name: 'Cathay ESG ETF', nameZh: '國泰永續高股息', price: 23.1, chg: '-0.3%', up: false }
+      ],
+      stockNews: [
+        { code: '2330', title: 'TSMC reports Sept revenue NT$ 251.8B (+39.6% YoY)', titleZh: '台積電 9 月營收 2,518 億元（年增 39.6%）', time: '2h ago' },
+        { code: '0050', title: 'Yuanta 0050 semi-annual dividend schedule announced', titleZh: '元大台灣50 公布半年配息時程', time: '5h ago' }
+      ]
+    };
+
+    function t(en, zh) { return state.lang === 'zh' ? zh : en; }
+    function tAcc(a) { return state.lang === 'zh' ? (ACC_ZH[a] || a) : a; }
+    function tCat(c) { return state.lang === 'zh' ? (CAT_ZH[c] || c) : c; }
+    function tTitle(it) { return state.lang === 'zh' ? (it.titleZh || it.title) : it.title; }
+    function fmtNT(n) { return state.privacy ? 'NT$ ••••' : 'NT$ ' + Math.abs(Math.round(n)).toLocaleString(); }
+
+    function snapshotForUndo() {
+      state.undoStack = JSON.stringify({
+        txns: state.txns, drafts: state.drafts, accounts: state.accounts,
+        stocks: state.stocks, cardDebt: state.cardDebt, debts: state.debts, recurring: state.recurring
+      });
+    }
+
+    function showToast(msg) {
+      const wrap = document.getElementById('toastWrap');
+      clearTimeout(state.toastTimer);
+      wrap.innerHTML = `
+        <div class="toast-anim fg-hero rounded-full px-4 py-2.5 flex items-center justify-between gap-3 text-xs shadow-2xl border border-white/10">
+          <span class="font-semibold truncate">${msg}</span>
+          ${state.undoStack ? `<button onclick="triggerUndo()" class="text-volt font-extrabold uppercase tracking-wider shrink-0">${t('Undo','復原')}</button>` : ''}
+        </div>
+      `;
+      wrap.classList.remove('hidden');
+      state.toastTimer = setTimeout(() => wrap.classList.add('hidden'), 4200);
+    }
+
+    function triggerUndo() {
+      if (!state.undoStack) return;
+      const snap = JSON.parse(state.undoStack);
+      state.txns = snap.txns; state.drafts = snap.drafts; state.accounts = snap.accounts;
+      state.stocks = snap.stocks; state.cardDebt = snap.cardDebt; state.debts = snap.debts; state.recurring = snap.recurring;
+      state.undoStack = null;
+      document.getElementById('toastWrap').classList.add('hidden');
+      render();
+    }
+
+    function applyAppearance() {
+      document.documentElement.classList.toggle('dark', state.dark);
+      document.body.classList.toggle('scale-130', state.scale130);
+      document.body.classList.toggle('mini-phone', state.stressMode);
+    }
+    function toggleStressMode() {
+      state.stressMode = !state.stressMode;
+      if (state.stressMode) {
+        state.accounts[2].bal = 12450000;
+        state.days[5].spend = 28000;
+      } else {
+        state.accounts[2].bal = 65890;
+        state.days[5].spend = 1940;
+      }
+      applyAppearance(); render();
+      showToast(state.stressMode ? t('Stress test ON: 320px + NT$ 12.4M + Rent spike','已開啟極端測試：320px＋千萬資產＋房租暴衝') : t('Restored normal data','已還原一般範例資料'));
+    }
+
+    function switchTab(tab) { state.tab = tab; state.searchOpen = false; toggleQuickActions(false); render(); }
+
+    function toggleQuickActions(force) {
+      state.qaOpen = typeof force === 'boolean' ? force : !state.qaOpen;
+      document.getElementById('qaBackdrop').classList.toggle('hidden', !state.qaOpen);
+      document.getElementById('fabBtn').innerHTML = svgIcon(state.qaOpen ? 'close' : 'plus', 'w-6 h-6');
+      if (state.qaOpen) renderQuickActions();
+    }
+
+    function renderQuickActions() {
+      const align = state.handed === 'left' ? 'items-start' : 'items-end';
+      const dir = state.handed === 'left' ? 'flex-row-reverse' : 'flex-row';
+      const items = [
+        { label: t('Instant entry', '即時記帳'), icon: 'calc', primary: true, fn: 'state.editingTxnId=null;openEntrySheet()' },
+        { label: t('Templates', '常用範本'), icon: 'tpl', primary: false, fn: 'openTemplatesSheet()' },
+        { label: state.drafts.length ? t(`Review queue · ${state.drafts.length}`, `待確認佇列 · ${state.drafts.length}`) : t('Review queue', '待確認佇列'), icon: 'inbox', primary: false, fn: 'openReviewSheet()' },
+        { label: t('Log stock', '記錄台股'), icon: 'stocks', primary: false, fn: 'openStockLogSheet()' }
+      ];
+      document.getElementById('qaMenu').innerHTML = `
+        <div class="flex flex-col ${align} gap-2.5">
+          <div class="text-xl font-bold text-white px-1 pb-0.5">${t('Quick actions', '快速操作')}</div>
+          ${items.map(it => `
+            <button onclick="toggleQuickActions(false);${it.fn}" class="flex ${dir} items-center gap-3 pl-4 pr-2 py-2 rounded-full shadow-xl transition active:scale-95 ${it.primary ? 'bg-volt text-[#13281E]' : 'bg-white text-[#13281E]'}">
+              <span class="text-xs font-bold whitespace-nowrap">${it.label}</span>
+              <span class="w-8 h-8 rounded-full ${it.primary ? 'bg-[#13281E]/10' : 'bg-[#E8EFEA]'} flex items-center justify-center">${svgIcon(it.icon,'w-4 h-4')}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderBottomBar() {
+      const wrap = document.getElementById('bottomBarWrap');
+      wrap.className = `absolute bottom-3 inset-x-4 z-30 flex items-center gap-2.5 ${state.handed === 'left' ? 'flex-row-reverse' : 'flex-row'}`;
+      const tabs = [
+        { id: 'ledger', en: 'Ledger', zh: '帳本' },
+        { id: 'assets', en: 'Assets', zh: '資產' },
+        { id: 'stocks', en: 'Stocks', zh: '台股' },
+        { id: 'settings', en: 'Settings', zh: '設定' }
+      ];
+      document.getElementById('bottomNav').innerHTML = tabs.map(tb => {
+        const active = state.tab === tb.id;
+        return `
+          <button onclick="switchTab('${tb.id}')" class="flex flex-col items-center py-1.5 rounded-full text-[10px] font-semibold transition ${active ? 'bg-[#E8EFEA] dark:bg-white/10 text-[#13281E] dark:text-volt' : 'opacity-50 hover:opacity-85'}">
+            ${svgIcon(tb.id, 'w-[18px] h-[18px] mb-0.5')}
+            <span class="whitespace-nowrap px-0.5 truncate max-w-full">${t(tb.en, tb.zh)}</span>
+          </button>
+        `;
+      }).join('');
+      document.getElementById('fabBtn').innerHTML = svgIcon(state.qaOpen ? 'close' : 'plus', 'w-6 h-6');
+    }
+
+    function render() {
+      renderBottomBar();
+      const vp = document.getElementById('viewport');
+      if (state.searchOpen) { vp.innerHTML = renderSearchShell(); updateSearchResults(); return; }
+      if (state.tab === 'ledger') vp.innerHTML = renderLedger();
+      else if (state.tab === 'assets') vp.innerHTML = renderAssets();
+      else if (state.tab === 'stocks') vp.innerHTML = renderStocks();
+      else vp.innerHTML = renderSettings();
+    }
+
+    function renderLedger() {
+      const octTxns = state.txns.filter(x => x.month === 'OCT');
+      const totalOut = state.baseOut + octTxns.filter(x => x.type === 'expense').reduce((s, x) => s + (x.netExpense ?? Math.abs(x.amount)), 0);
+      const totalIn = state.baseIn + octTxns.filter(x => x.type === 'income').reduce((s, x) => s + Math.abs(x.amount), 0);
+      const net = totalIn - totalOut;
+      const selDay = state.days[state.selectedDayBar];
+      const chartCeiling = Math.max(state.dailyBudget * 2.2, 2400);
+      const budgetY = Math.min(54, Math.round((state.dailyBudget / chartCeiling) * 56));
+      const overDays = state.days.filter(d => d.spend > state.dailyBudget).length;
+
+      return `
+        <div class="flex items-center justify-between gap-2 min-h-[44px]">
+          <div class="flex items-baseline gap-2 min-w-0">
+            <h1 class="text-xl font-extrabold tracking-tight truncate">${t('Ledger', '帳理')}</h1>
+            <span class="text-xs opacity-55 font-semibold whitespace-nowrap">${t('Oct 12 · Mon', '10/12 週一')}</span>
+          </div>
+          <button onclick="state.privacy=!state.privacy;render()" class="w-11 h-11 rounded-2xl fg-hero flex items-center justify-center text-volt text-xs font-bold shrink-0" title="Privacy">${state.privacy ? '••' : 'NT$'}</button>
+        </div>
+
+        <div class="fg-hero rounded-3xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] tracking-wider uppercase">
+            <span class="text-volt font-bold whitespace-nowrap">${t('Oct Cash Flow', '10 月現金流')}</span>
+            <button onclick="openInsightsSheet()" class="opacity-85 hover:opacity-100 font-bold whitespace-nowrap flex items-center gap-1">${t('Cap','上限')} ${state.dailyBudget.toLocaleString()} · <span class="text-volt">${t('Insights ›','分析 ›')}</span></button>
+          </div>
+          <div>
+            <div class="text-[clamp(1.5rem,7vw,2.1rem)] font-extrabold leading-none tnum">${fmtNT(net)}</div>
+            <div class="flex items-center justify-between gap-2 text-xs mt-2 tnum">
+              <span class="opacity-65">${t('Net cash flow', '本月淨現金流')}</span>
+              <span class="text-volt font-bold whitespace-nowrap">OCT ${selDay.d}: ${fmtNT(selDay.spend)}${selDay.spend>chartCeiling?' ⚡':''}</span>
+            </div>
+          </div>
+          <div class="relative pt-1">
+            <div class="absolute inset-x-0 border-t border-dashed border-volt/50 pointer-events-none" style="bottom:${budgetY + 20}px"></div>
+            <div class="h-16 flex items-end justify-between gap-1.5">
+              ${state.days.map((d, idx) => {
+                const clamped = Math.min(d.spend, chartCeiling);
+                const h = Math.max(10, Math.round((clamped / chartCeiling) * 56));
+                const active = idx === state.selectedDayBar;
+                const over = d.spend > state.dailyBudget;
+                const clipped = d.spend > chartCeiling;
+                return `
+                  <button onclick="state.selectedDayBar=${idx};render()" class="flex-1 h-full flex flex-col justify-end items-center group" title="OCT ${d.d}: NT$ ${d.spend.toLocaleString()}">
+                    <div class="w-full rounded-md transition-all ${active ? 'bg-volt shadow-[0_0_12px_rgba(221,242,115,0.45)]' : over ? 'bg-amber-400/75' : 'bg-white/25 group-hover:bg-white/40'} ${clipped ? 'ring-1 ring-amber-200/80' : ''}" style="height:${h}px"></div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <div class="flex justify-between text-[10px] opacity-60 tnum mt-2">
+              <span>01 OCT</span>
+              <span>12 OCT</span>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-white/10 flex flex-wrap justify-between items-center text-[clamp(0.68rem,3.1vw,0.75rem)] tnum gap-x-3 gap-y-1">
+            <span class="whitespace-nowrap"><span class="opacity-65">${t('Income','收入')}</span> <strong class="ml-1 whitespace-nowrap">${fmtNT(totalIn)}</strong></span>
+            <span class="whitespace-nowrap"><span class="opacity-65">${t('Net Spend','淨支出')}</span> <strong class="ml-1 whitespace-nowrap">${fmtNT(totalOut)}</strong></span>
+          </div>
+        </div>
+
+        ${state.drafts.length > 0 ? `
+          <button onclick="openReviewSheet()" class="w-full px-5 py-3.5 rounded-2xl fg-sub flex items-center justify-between text-xs">
+            <span class="flex items-center gap-2.5 font-bold min-w-0 truncate">${svgIcon('inbox','w-4 h-4 shrink-0')}<span>${t('Review captures', '待確認自動記帳')}</span></span>
+            <span class="px-2.5 py-1 rounded-full bg-[#13281E] text-volt font-bold tnum whitespace-nowrap shrink-0">${state.drafts.length} ${t('drafts', '筆草稿')} ›</span>
+          </button>
+        ` : ''}
+
+        <div class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between gap-2 min-h-[44px]">
+            <h2 class="text-base font-extrabold whitespace-nowrap">${t('Activity', '交易')}</h2>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="state.ledgerView=state.ledgerView==='list'?'calendar':'list';render()" class="h-10 px-3.5 rounded-2xl fg-sub text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">${svgIcon('cal','w-4 h-4')}<span>${state.ledgerView==='list'?t('Calendar','日曆'):t('List','列表')}</span></button>
+              <button onclick="state.searchOpen=true;render()" class="w-10 h-10 rounded-2xl fg-sub flex items-center justify-center shrink-0" aria-label="Search">${svgIcon('search','w-4 h-4')}</button>
+            </div>
+          </div>
+
+          ${state.ledgerView === 'calendar' ? renderCalendarView(octTxns) : `
+            <div class="fg-card rounded-3xl divide-y fg-div">
+              ${octTxns.map(it => `
+                <button onclick="openTxnDetail(${it.id})" class="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
+                  <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <div class="w-10 h-10 rounded-2xl fg-sub flex items-center justify-center shrink-0 opacity-85">${svgIcon(it.icon,'w-4 h-4')}</div>
+                    <div class="min-w-0 flex-1">
+                      <div class="font-bold text-sm truncate">${tTitle(it)}</div>
+                      <div class="text-xs opacity-60 truncate mt-0.5">${tCat(it.cat)} · ${tAcc(it.acc)}${it.splitInfo?` · ${it.splitInfo}`:''}${it.repeatInfo?` · ${it.repeatInfo}`:''}</div>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="font-bold text-sm tnum whitespace-nowrap ${it.type==='income'?'text-twDown':''}">${state.privacy?'••••':(it.type==='expense'?'-':it.type==='income'?'+':'⇄ ')+fmtNT(it.amount)}</div>
+                    ${it.netExpense && it.netExpense !== Math.abs(it.amount) ? `<div class="text-[10px] opacity-60 tnum whitespace-nowrap mt-0.5">${t('Net','實付')} ${fmtNT(it.netExpense)}</div>` : ''}
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        ${state.recurring.length > 0 ? `
+          <div class="space-y-2.5 pt-2">
+            <div class="text-xs font-bold opacity-60 px-1">${t('Due soon · Recurring','近期即將扣款')}</div>
+            <div class="fg-card rounded-3xl divide-y fg-div">
+              ${state.recurring.map(r => `
+                <div class="px-5 py-3.5 flex items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0 flex-1"><div class="font-bold truncate">${t(r.title, r.titleZh)}</div><div class="opacity-55 mt-0.5">${r.due} · ${tAcc(r.acc)}</div></div>
+                  <button onclick="logRecurring('${r.id}')" class="px-3.5 py-2 rounded-2xl fg-sub font-bold tnum whitespace-nowrap shrink-0">${t('Log','入帳')} NT$ ${r.amount}</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function renderCalendarView(octTxns) {
+      const dayCells = Array.from({ length: 31 }, (_, i) => i + 1);
+      const dayItems = octTxns.filter(x => (x.dayNum || 12) === state.calSelectedDay);
+      const daySummary = state.days.find(x => Number(x.d) === state.calSelectedDay);
+      return `
+        <div class="fg-card rounded-[24px] p-4 space-y-3">
+          <div class="flex justify-between items-center text-xs font-bold">
+            <span>OCT 2026</span>
+            <span class="opacity-60">${t('Tap date to view entries','點擊日期查看明細')}</span>
+          </div>
+          <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold opacity-45">
+            <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+          </div>
+          <div class="grid grid-cols-7 gap-1 text-center text-xs tnum">
+            <span></span><span></span><span></span><span></span>
+            ${dayCells.map(d => {
+              const info = state.days.find(x => Number(x.d) === d);
+              const sel = state.calSelectedDay === d;
+              return `
+                <button onclick="state.calSelectedDay=${d};render()" class="py-1.5 rounded-xl flex flex-col items-center ${sel ? 'bg-[#13281E] text-volt font-extrabold' : 'hover:bg-black/5 dark:hover:bg-white/5'}">
+                  <span>${d}</span>
+                  <span class="w-1 h-1 rounded-full mt-0.5 ${info ? (info.spend > state.dailyBudget ? 'bg-amber-400' : 'bg-emerald-500') : 'opacity-0'}"></span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <div class="pt-2 border-t fg-div space-y-1.5 text-xs">
+            <div class="flex justify-between font-bold opacity-75">
+              <span>OCT ${String(state.calSelectedDay).padStart(2,'0')}</span>
+              ${daySummary ? `<span class="tnum">${t('Daily total','當日合計')} ${fmtNT(daySummary.spend)}</span>` : ''}
+            </div>
+            ${dayItems.length ? dayItems.map(it => `
+              <button onclick="openTxnDetail(${it.id})" class="w-full flex justify-between py-1 text-left"><span class="font-semibold">${tTitle(it)}</span><span class="font-bold tnum">${fmtNT(it.amount)}</span></button>
+            `).join('') : daySummary ? `<div class="opacity-60 py-1">${t('Aggregated daily spend recorded; tap + to add itemized note.','當日已有彙總支出；點右下角 ＋ 可補記明細。')}</div>` : `<div class="opacity-55 py-1">${t('No entries on this day.','當日尚無紀錄。')}</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function logRecurring(id) {
+      const idx = state.recurring.findIndex(r => r.id === id);
+      if (idx < 0) return;
+      snapshotForUndo();
+      const r = state.recurring.splice(idx, 1)[0];
+      const acc = state.accounts.find(a => a.alias === r.acc);
+      if (acc) acc.bal -= r.amount;
+      state.txns.unshift({ id: Date.now(), icon: 'bag', title: r.title, titleZh: r.titleZh, acc: r.acc, cat: r.cat, amount: -r.amount, netExpense: r.amount, repeatInfo: t('Recurring','固定'), type: 'expense', month: 'OCT', dayNum: 12, district: '' });
+      render();
+      showToast(t(`Logged ${r.title}`, `已入帳 ${r.titleZh}`));
+    }
+
+    function getFilteredTxns() {
+      const q = state.searchQuery.trim().toLowerCase();
+      return state.txns.filter(x => {
+        if (!state.searchAllMonths && x.month !== 'OCT') return false;
+        if (state.searchTypeFilter === 'gt500' && Math.abs(x.amount) < 500) return false;
+        if (!q) return true;
+        return x.title.toLowerCase().includes(q) || (x.titleZh||'').includes(q) || x.cat.toLowerCase().includes(q) || x.acc.toLowerCase().includes(q) || String(Math.abs(x.amount)).includes(q);
+      });
+    }
+
+    function countForQuery(testQ) {
+      return state.txns.filter(x => (state.searchAllMonths || x.month === 'OCT') && (x.title.toLowerCase().includes(testQ) || (x.titleZh||'').includes(testQ) || x.cat.toLowerCase().includes(testQ) || x.acc.toLowerCase().includes(testQ))).length;
+    }
+
+    function renderSearchShell() {
+      return `
+        <div class="flex items-center gap-3">
+          <button onclick="state.searchOpen=false;state.searchQuery='';render()" class="w-10 h-10 rounded-2xl fg-sub flex items-center justify-center">${svgIcon('back','w-4 h-4')}</button>
+          <div>
+            <div class="text-[10px] font-bold tracking-widest uppercase opacity-60">${t('Ledger','帳本')}</div>
+            <h1 class="text-2xl font-extrabold">${t('Search','搜尋交易')}</h1>
+          </div>
+        </div>
+        <div class="fg-card rounded-2xl px-4 py-3 flex items-center gap-2.5">
+          <span class="opacity-50">${svgIcon('search','w-4 h-4')}</span>
+          <input id="searchInp" type="text" value="${state.searchQuery}" oninput="state.searchQuery=this.value;updateSearchResults()" placeholder="${t('Search merchant, account, category, or amount…','搜尋商家、帳戶、分類或金額…')}" class="bg-transparent flex-1 text-sm outline-none" />
+          <button id="searchClrBtn" onclick="state.searchQuery='';document.getElementById('searchInp').value='';updateSearchResults()" class="${state.searchQuery?'':'hidden'} text-xs opacity-60 font-bold">✕</button>
+        </div>
+        <div id="searchChips" class="flex flex-wrap gap-1.5 text-xs"></div>
+        <div id="searchResults"></div>
+      `;
+    }
+
+    function updateSearchResults() {
+      const clr = document.getElementById('searchClrBtn');
+      if (clr) clr.classList.toggle('hidden', !state.searchQuery);
+      const chipsEl = document.getElementById('searchChips');
+      if (chipsEl) {
+        const keywords = ['Cathay', 'Cash', 'Coffee', 'Parking'];
+        const gt500Cnt = state.txns.filter(x => (state.searchAllMonths || x.month === 'OCT') && Math.abs(x.amount) >= 500).length;
+        chipsEl.innerHTML = `
+          <button onclick="state.searchAllMonths=!state.searchAllMonths;updateSearchResults()" class="px-3 py-1.5 rounded-full font-semibold ${state.searchAllMonths?'bg-[#13281E] text-volt':'fg-sub'}">${t('All Months','跨所有月份')} (${state.txns.length})</button>
+          <button onclick="state.searchTypeFilter=state.searchTypeFilter==='gt500'?'all':'gt500';updateSearchResults()" class="px-3 py-1.5 rounded-full font-semibold ${state.searchTypeFilter==='gt500'?'bg-[#13281E] text-volt':'fg-sub'}">&ge; NT$ 500 (${gt500Cnt})</button>
+          ${keywords.map(k => {
+            const c = countForQuery(k.toLowerCase());
+            return `<button onclick="state.searchQuery='${k}';document.getElementById('searchInp').value='${k}';updateSearchResults()" class="px-3 py-1.5 rounded-full fg-sub font-medium ${c===0?'opacity-45':''}">${k} (${c})</button>`;
+          }).join('')}
+        `;
+      }
+      const hits = getFilteredTxns();
+      const resEl = document.getElementById('searchResults');
+      if (!resEl) return;
+      if (hits.length === 0) {
+        resEl.innerHTML = `
+          <div class="py-10 text-center space-y-3">
+            <div class="w-14 h-14 rounded-2xl fg-sub mx-auto flex items-center justify-center opacity-75">${svgIcon('search','w-6 h-6')}</div>
+            <div class="font-bold text-lg">${t('No matching entries','找不到符合的紀錄')}</div>
+            <div class="text-xs opacity-60 max-w-[250px] mx-auto leading-relaxed">${state.searchAllMonths ? t('Try another keyword or clear filters.','試著更換關鍵字或清除條件。') : t('Nothing in October — try enabling All Months above.','10 月找不到紀錄，試試點上方「跨所有月份」。')}</div>
+            <button onclick="state.searchQuery='';state.searchTypeFilter='all';document.getElementById('searchInp').value='';updateSearchResults()" class="px-5 py-2.5 rounded-full fg-hero text-xs font-bold">${t('Clear search','清除搜尋')}</button>
+          </div>
+        `;
+      } else {
+        resEl.innerHTML = `
+          <div class="text-[11px] font-bold opacity-60 pb-2">${hits.length} ${t('matching entries','筆符合條件')}</div>
+          <div class="fg-card rounded-[24px] divide-y fg-div">
+            ${hits.map(it => `
+              <button onclick="openTxnDetail(${it.id})" class="w-full px-4 py-3.5 flex items-center justify-between text-left text-sm">
+                <div><div class="font-bold">${tTitle(it)}</div><div class="text-xs opacity-60">${it.month} · ${tCat(it.cat)} · ${tAcc(it.acc)}</div></div>
+                <div class="font-bold tnum whitespace-nowrap">${fmtNT(it.amount)}</div>
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    function renderAssets() {
+      const cashTotal = state.accounts.reduce((s, a) => s + a.bal, 0);
+      const stockTotal = state.stocks.reduce((s, x) => s + x.val, 0);
+      const netWorth = cashTotal + stockTotal - state.cardDebt;
+      return `
+        <div class="flex items-center justify-between gap-2 min-h-[44px]">
+          <h1 class="text-xl font-extrabold tracking-tight">${t('Assets','資產')}</h1>
+          <button onclick="state.privacy=!state.privacy;render()" class="w-11 h-11 rounded-2xl fg-hero flex items-center justify-center text-volt text-xs font-bold shrink-0">${state.privacy ? '••' : 'NT$'}</button>
+        </div>
+        <button onclick="openNetWorthTrendSheet()" class="w-full text-left fg-hero rounded-3xl p-5 space-y-3">
+          <div class="flex justify-between items-center text-[11px] text-volt font-bold uppercase tracking-wider">
+            <span>${t('Total Net Worth','總淨資產')}</span>
+            <span class="opacity-80">${t('Trend ›','走勢 ›')}</span>
+          </div>
+          <div class="text-[clamp(1.45rem,6.6vw,2rem)] font-extrabold tnum leading-tight">${fmtNT(netWorth)}</div>
+          <div class="pt-3 border-t border-white/10 grid grid-cols-3 gap-1.5 text-center tnum">
+            <div class="min-w-0"><div class="text-[11px] opacity-60">${t('Cash','現金銀行')}</div><div class="text-[clamp(0.7rem,3vw,0.82rem)] font-bold mt-0.5 truncate">${fmtNT(cashTotal)}</div></div>
+            <div class="min-w-0"><div class="text-[11px] opacity-60">${t('Stocks','台股部位')}</div><div class="text-[clamp(0.7rem,3vw,0.82rem)] font-bold mt-0.5 truncate">${fmtNT(stockTotal)}</div></div>
+            <div class="min-w-0"><div class="text-[11px] opacity-60">${t('Card Debt','待繳卡費')}</div><div class="text-[clamp(0.7rem,3vw,0.82rem)] font-bold text-twUp mt-0.5 truncate">${fmtNT(state.cardDebt)}</div></div>
+          </div>
+        </button>
+        ${state.cardDebt > 0 ? `
+          <button onclick="payCardBill()" class="w-full p-4 rounded-[22px] fg-sub flex justify-between items-center text-left gap-2">
+            <div><div class="font-bold text-sm">${t('Cathay Card Bill Due','國泰卡費待繳（結帳 05 · 繳款 22）')}</div><div class="text-xs opacity-60 mt-0.5">${t('Tap to pay from Cathay Bank as Transfer','點擊從國泰銀行繳款（自動記為轉帳）')}</div></div>
+            <span class="px-3 py-1 rounded-full bg-[#13281E] text-volt text-xs font-bold tnum whitespace-nowrap shrink-0">${fmtNT(state.cardDebt)}</span>
+          </button>
+        ` : ''}
+        <div class="p-3.5 rounded-[20px] fg-sub flex items-center justify-between gap-2.5 text-xs">
+          <div class="leading-relaxed">
+            <div class="font-bold">${t('Missed a few days? No stress.','漏記幾天沒關係，隨時從今天重啟')}</div>
+            <div class="opacity-65 text-[11px] mt-0.5">${t('Tap any account below to sync your real balance in 2 taps.','點擊下方任一帳戶 2 步核對實際餘額，不必硬補舊發票。')}</div>
+          </div>
+          <button onclick="openReconcileSheet('cash')" class="px-3 py-1.5 rounded-full bg-[#13281E] text-volt font-bold shrink-0">${t('Sync Cash','對帳現金')}</button>
+        </div>
+        <div class="space-y-2">
+          <div class="text-xs font-bold opacity-60">${t('Accounts','帳戶')}</div>
+          <div class="fg-card rounded-[24px] divide-y fg-div">
+            ${state.accounts.map(a => `
+              <button onclick="openReconcileSheet('${a.id}')" class="w-full px-4 py-3.5 flex justify-between items-center text-left">
+                <div><div class="font-bold text-sm">${tAcc(a.name)}</div><div class="text-xs opacity-55 mt-0.5">${t('Tap to reconcile','點擊核對實際餘額')}</div></div>
+                <span class="font-bold tnum text-sm whitespace-nowrap">${fmtNT(a.bal)} ›</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex justify-between items-center text-xs font-bold opacity-60">
+            <span>${t('Lending & Borrowing','往來借還')}</span>
+            <button onclick="state.sharedLedger=!state.sharedLedger;render()" class="underline">${state.sharedLedger?t('Shared ON','共用帳開啟'):t('Shared OFF','共用帳關閉')}</button>
+          </div>
+          <div class="fg-card rounded-[24px] divide-y fg-div">
+            ${state.debts.length ? state.debts.map(d => `
+              <button onclick="openDebtSettleSheet('${d.id}')" class="w-full px-4 py-3.5 flex justify-between items-center text-left">
+                <div><div class="font-bold text-sm">${t(d.person, d.personZh)}</div><div class="text-xs opacity-55">${d.kind==='receivable'?t('Owes you','應收款'):t('You owe','應付款')} · ${t(d.note, d.noteZh)}</div></div>
+                <span class="font-bold text-sm tnum whitespace-nowrap ${d.kind==='receivable'?'text-twDown':'text-twUp'}">${d.kind==='receivable'?'+':'-'}${fmtNT(d.amount)}</span>
+              </button>
+            `).join('') : `<div class="p-4 text-xs opacity-60">${t('All lending settled.','目前無待結算的往來款項。')}</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function openNetWorthTrendSheet() {
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('Assets History','資產走勢'), t('6-Month Net Worth','近 6 個月淨資產變化'))}
+        <div class="px-5 pb-5 space-y-3 text-xs">
+          <div class="fg-hero rounded-2xl p-4">
+            <svg viewBox="0 0 280 70" class="w-full h-16">
+              <path d="M0,58 L55,50 L110,46 L165,34 L220,24 L280,10" fill="none" stroke="#DDF273" stroke-width="2.5" stroke-linecap="round"/>
+            </svg>
+            <div class="flex justify-between text-[10px] opacity-70 tnum mt-1"><span>MAY</span><span>JUL</span><span>OCT +NT$ 124,600</span></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openDebtSettleSheet(id) {
+      const d = state.debts.find(x => x.id === id);
+      if (!d) return;
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('Lending Settlement','往來還款結算'), t(d.person, d.personZh))}
+        <div class="px-5 pb-5 space-y-3 text-xs">
+          <div class="fg-card rounded-2xl p-4 flex justify-between items-center">
+            <span>${t('Settle amount','結算金額')}</span>
+            <input id="debtAmt" type="number" value="${d.amount}" class="w-28 text-right font-bold text-base tnum bg-transparent outline-none"/>
+          </div>
+          <div class="opacity-65">${t('Updates Wallet Cash without affecting your monthly budget stats.','還款僅更新帳戶餘額，不會扭曲本月收支統計。')}</div>
+          <button onclick="commitDebtSettle('${d.id}')" class="w-full py-3.5 rounded-full fg-hero font-bold">${t('Confirm settlement','確認還款入帳')}</button>
+        </div>
+      `;
+    }
+
+    function commitDebtSettle(id) {
+      const idx = state.debts.findIndex(x => x.id === id);
+      if (idx < 0) return;
+      const amt = Math.max(0, Number(document.getElementById('debtAmt').value || 0));
+      if (!amt) return;
+      snapshotForUndo();
+      const d = state.debts[idx];
+      const cash = state.accounts.find(a => a.id === 'cash');
+      if (cash) cash.bal += d.kind === 'receivable' ? amt : -amt;
+      d.amount -= amt;
+      if (d.amount <= 0) state.debts.splice(idx, 1);
+      closeSheet(); render();
+      showToast(t(`Settled NT$ ${amt.toLocaleString()} with ${d.person}`, `已結算 ${d.personZh} NT$ ${amt.toLocaleString()}`));
+    }
+
+    function payCardBill() {
+      if (state.cardDebt <= 0) return;
+      snapshotForUndo();
+      const amt = state.cardDebt;
+      const bank = state.accounts.find(a => a.id === 'cathay');
+      if (bank) bank.bal -= amt;
+      state.cardDebt = 0;
+      state.txns.unshift({ id: Date.now(), icon: 'bag', title: 'Cathay Card Bill (Transfer)', titleZh: '國泰卡費繳款（轉帳）', acc: 'Cathay Bank', cat: 'Transfer', amount: amt, netExpense: 0, type: 'transfer', month: 'OCT', dayNum: 12, district: '' });
+      render();
+      showToast(t(`Paid NT$ ${amt.toLocaleString()} as Transfer`, `已繳卡費 NT$ ${amt.toLocaleString()}（記為轉帳）`));
+    }
+
+    function renderStocks() {
+      const totalVal = state.stocks.reduce((s, x) => s + x.val, 0);
+      const totalCost = state.stocks.reduce((s, x) => s + x.shares * x.avgCost, 0);
+      const unrealized = totalVal - totalCost;
+      const rng = STK_RANGES[state.stkRange];
+      const pts = rng.pts;
+      const pathD = pts.map((y, i) => `${i===0?'M':'L'}${i*46},${y}`).join(' ');
+      const areaD = `${pathD} L276,56 L0,56 Z`;
+      const cx = state.stkPtIdx * 46;
+      const cy = pts[state.stkPtIdx] ?? 10;
+      const displayPnl = state.stkRange === '1M' ? unrealized : rng.pnl;
+
+      return `
+        <div class="flex items-center justify-between min-h-[44px]">
+          <h1 class="text-xl font-extrabold tracking-tight">${t('TW Stocks','台股')}</h1>
+          <button onclick="openStockLogSheet()" class="h-10 px-3.5 rounded-2xl fg-hero text-volt text-xs font-bold">+ ${t('Log Trade','記錄買賣')}</button>
+        </div>
+        <div class="fg-hero rounded-[28px] p-5 space-y-3">
+          <div class="flex justify-between items-center">
+            <span class="text-[11px] text-volt font-bold uppercase tracking-wider">${t('Portfolio Value','持股市值')}</span>
+            <div class="flex gap-1 text-[10px] font-bold">
+              ${['1W','1M','3M','YTD'].map(r => `<button onclick="state.stkRange='${r}';render()" class="px-2 py-0.5 rounded-full ${state.stkRange===r?'bg-volt text-[#13281E]':'opacity-60'}">${r}</button>`).join('')}
+            </div>
+          </div>
+          <div class="text-3xl font-extrabold tnum">${fmtNT(totalVal)}</div>
+          <div class="text-xs opacity-70">${t('Objective P&L after broker fee discount','已計入手續費折讓之客觀損益')}</div>
+          <div class="relative">
+            <svg viewBox="0 0 276 56" class="w-full h-14 overflow-visible">
+              <defs><linearGradient id="stkArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#D94343" stop-opacity="0.30"/><stop offset="100%" stop-color="#D94343" stop-opacity="0"/></linearGradient></defs>
+              <path d="${areaD}" fill="url(#stkArea)"/>
+              <path d="${pathD}" fill="none" stroke="#F27474" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="${cx}" y1="0" x2="${cx}" y2="56" stroke="rgba(221,242,115,0.4)" stroke-dasharray="2,2"/>
+              <circle cx="${cx}" cy="${cy}" r="4" fill="#DDF273" stroke="#13281E" stroke-width="1.5"/>
+            </svg>
+            <div class="grid grid-cols-7 absolute inset-0">${pts.map((_,i)=>`<button onclick="state.stkPtIdx=${i};render()" class="h-full" aria-label="Point ${i}"></button>`).join('')}</div>
+          </div>
+          <div class="flex justify-between items-center text-[10px] opacity-65 tnum">
+            <span>${rng.labels[0]}</span><span>${rng.labels[1]}</span><span>${rng.labels[2]}</span>
+          </div>
+          <div class="text-xs font-bold text-[#F27474] tnum pt-1">+${fmtNT(displayPnl)} · ${rng.pct}</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-full fg-sub text-xs font-bold">
+          ${[['holdings','Holdings','持股明細'],['discover','Find Stock','找股票'],['news','News','財經新聞']].map(([k,en,zh]) => `
+            <button onclick="state.stocksSubTab='${k}';render()" class="py-1.5 rounded-full ${state.stocksSubTab===k?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t(en,zh)}</button>
+          `).join('')}
+        </div>
+
+        ${state.stocksSubTab === 'holdings' ? `
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold">${t('Your positions','目前持股')}</h2>
+            <button onclick="state.stkSheetTab='trade';openStockDetailSheet(0)" class="px-3 py-1 rounded-full fg-sub text-xs font-bold">+ ${t('Log trade','記錄買賣')}</button>
+          </div>
+          <div class="fg-card rounded-[24px] divide-y fg-div">
+            ${state.stocks.map((s, idx) => {
+              const wt = Math.round((s.val / Math.max(1, totalVal)) * 100);
+              return `
+                <button onclick="state.stkSheetTab='overview';openStockDetailSheet(${idx})" class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-2xl fg-sub flex items-center justify-center shrink-0 font-extrabold text-xs tnum">${wt}%</div>
+                    <div class="min-w-0"><div class="font-bold text-sm truncate">${t(s.name, s.nameZh)}</div><div class="text-xs opacity-55 tnum">${s.code} · ${s.shares}${t('sh','股')} · ${t('Div','殖利率')} ${s.divYield}</div></div>
+                  </div>
+                  <div class="text-right tnum shrink-0">
+                    <div class="font-bold text-sm whitespace-nowrap">${fmtNT(s.val)}</div>
+                    <div class="text-xs font-semibold ${s.up?'text-twUp':'text-twDown'}">${s.pct}</div>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <button onclick="state.feeDiscount=state.feeDiscount===0.4?0.28:0.4;render()" class="w-full p-4 rounded-[22px] fg-sub flex justify-between items-center text-left">
+            <div><div class="font-bold text-sm">${t('Broker fee & monthly rebate','手續費折讓與月退')}</div><div class="text-xs opacity-60 mt-0.5">${Math.round(state.feeDiscount*100)}% ${t('applied · Est. rebate NT$ 310','折讓中 · 本月預估月退 NT$ 310')}</div></div>
+            <span class="font-bold text-xs">✓</span>
+          </button>
+        ` : state.stocksSubTab === 'discover' ? `
+          <div class="fg-card rounded-2xl px-3.5 py-2.5 flex items-center gap-2">
+            ${svgIcon('search','w-4 h-4 opacity-50')}
+            <input type="text" value="${state.stkSearch}" oninput="state.stkSearch=this.value;updateMarketList()" placeholder="${t('Search TWSE code or name (e.g. 2454)…','搜尋台股代號或名稱（如 2454）…')}" class="bg-transparent flex-1 text-xs outline-none"/>
+          </div>
+          <div id="marketListEl" class="fg-card rounded-[24px] divide-y fg-div">${renderMarketRows()}</div>
+        ` : `
+          <div class="fg-card rounded-[24px] divide-y fg-div">
+            ${state.stockNews.map(n => `
+              <div class="px-4 py-3.5 space-y-1">
+                <div class="text-[10px] font-bold opacity-55">${n.code} · ${n.time}</div>
+                <div class="text-sm font-bold leading-snug">${t(n.title, n.titleZh)}</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      `;
+    }
+
+    function renderMarketRows() {
+      const q = state.stkSearch.trim().toLowerCase();
+      return state.marketList.filter(m => !q || m.code.includes(q) || m.name.toLowerCase().includes(q) || m.nameZh.includes(q)).map(m => `
+        <button onclick="addMarketStock('${m.code}')" class="w-full px-4 py-3.5 flex justify-between items-center text-left text-sm">
+          <div><div class="font-bold">${t(m.name, m.nameZh)}</div><div class="text-xs opacity-55 tnum">${m.code} · ${t('Tap to add & log','點擊加入持股')}</div></div>
+          <div class="text-right tnum"><div class="font-bold">NT$ ${m.price}</div><div class="text-xs font-semibold ${m.up?'text-twUp':'text-twDown'}">${m.chg}</div></div>
+        </button>
+      `).join('');
+    }
+    function updateMarketList() {
+      const el = document.getElementById('marketListEl');
+      if (el) el.innerHTML = renderMarketRows();
+    }
+    function addMarketStock(code) {
+      const m = state.marketList.find(x => x.code === code);
+      if (!m) return;
+      let idx = state.stocks.findIndex(s => s.code === code);
+      if (idx < 0) {
+        state.stocks.push({ code: m.code, name: m.name, nameZh: m.nameZh, shares: 0, avgCost: m.price, price: m.price, val: 0, pct: m.chg, up: m.up, divYield: '3.20%', exDiv: 'JUN 15', revYoY: '+11.2%', alertPrice: Math.round(m.price * 1.05) });
+        idx = state.stocks.length - 1;
+      }
+      state.stkSheetTab = 'trade';
+      openStockDetailSheet(idx);
+    }
+
+    function openStockLogSheet() { state.stkSheetTab = 'trade'; openStockDetailSheet(state.stkIdx); }
+
+    function buildCandles(basePrice) {
+      const ratios = [
+        [-0.038,-0.025,-0.044,-0.029,42], [-0.029,-0.031,-0.040,-0.033,38],
+        [-0.032,-0.018,-0.036,-0.021,54], [-0.020,-0.024,-0.029,-0.026,41],
+        [-0.026,-0.010,-0.030,-0.014,62], [-0.014,-0.006,-0.020,-0.008,58],
+        [-0.009,-0.015,-0.019,-0.013,47], [-0.013,-0.001,-0.017,-0.003,69],
+        [-0.003, 0.006,-0.008, 0.002,64], [ 0.002,-0.007,-0.010,-0.005,51],
+        [-0.004, 0.008,-0.009, 0.005,72], [ 0.004, 0.010,-0.004, 0.000,78]
+      ];
+      return ratios.map(([o,h,l,c,vol], i) => {
+        const rnd = v => Math.round(basePrice * (1 + v) * 10) / 10;
+        return { d: `10/${String(i+1).padStart(2,'0')}`, o: rnd(o), h: rnd(h), l: rnd(l), c: i===11 ? basePrice : rnd(c), vol };
+      });
+    }
+
+    function renderKLineCard(stk) {
+      const candles = buildCandles(stk.price);
+      const sel = candles[state.kIdx] || candles[candles.length - 1];
+      const hi = Math.max(...candles.map(c => c.h));
+      const lo = Math.min(...candles.map(c => c.l));
+      const span = Math.max(0.1, hi - lo);
+      const yOf = p => 6 + Math.round(((hi - p) / span) * 62);
+      const ma5 = candles.map((_, i) => {
+        const sl = candles.slice(Math.max(0, i - 4), i + 1);
+        const avg = sl.reduce((s, x) => s + x.c, 0) / sl.length;
+        return `${i * 23 + 11},${yOf(avg)}`;
+      }).join(' ');
+      const maxVol = Math.max(...candles.map(c => c.vol));
+      return `
+        <div class="fg-hero rounded-2xl p-3.5 space-y-2 tnum">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="text-volt font-bold uppercase tracking-wider">${t('Daily K-Line · MA5','日 K 線圖 · 五日線')}</span>
+            <span class="opacity-75">${sel.d} · ${t('Vol','量')} ${sel.vol}K</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1 text-[10px] bg-white/5 rounded-xl px-2.5 py-1.5">
+            <div><span class="opacity-55">${t('O','開')}</span> <strong class="ml-0.5">${sel.o}</strong></div>
+            <div><span class="opacity-55">${t('H','高')}</span> <strong class="ml-0.5 text-twUp">${sel.h}</strong></div>
+            <div><span class="opacity-55">${t('L','低')}</span> <strong class="ml-0.5 text-twDown">${sel.l}</strong></div>
+            <div><span class="opacity-55">${t('C','收')}</span> <strong class="ml-0.5 ${sel.c>=sel.o?'text-twUp':'text-twDown'}">${sel.c}</strong></div>
+          </div>
+          <svg viewBox="0 0 276 96" class="w-full h-24 overflow-visible">
+            <polyline fill="none" stroke="#F2B84B" stroke-width="1.3" stroke-dasharray="2,2" points="${ma5}" opacity="0.85"/>
+            ${candles.map((c, i) => {
+              const x = i * 23 + 11;
+              const up = c.c >= c.o;
+              const col = up ? '#D94343' : '#1B8A4B';
+              const top = Math.min(yOf(c.o), yOf(c.c));
+              const bodyH = Math.max(3, Math.abs(yOf(c.o) - yOf(c.c)));
+              const vh = Math.max(3, Math.round((c.vol / maxVol) * 16));
+              const active = i === state.kIdx;
+              return `
+                <g onclick="state.kIdx=${i};openStockDetailSheet(${state.stkIdx})" class="cursor-pointer">
+                  ${active ? `<rect x="${x-9}" y="0" width="18" height="96" rx="4" fill="rgba(221,242,115,0.12)"/>` : ''}
+                  <line x1="${x}" y1="${yOf(c.h)}" x2="${x}" y2="${yOf(c.l)}" stroke="${col}" stroke-width="1.4"/>
+                  <rect x="${x-4.5}" y="${top}" width="9" height="${bodyH}" rx="1.5" fill="${col}"/>
+                  <rect x="${x-3.5}" y="${94 - vh}" width="7" height="${vh}" rx="1" fill="${col}" opacity="0.55"/>
+                </g>
+              `;
+            }).join('')}
+          </svg>
+        </div>
+      `;
+    }
+
+    function openStockDetailSheet(idx) {
+      state.stkIdx = idx;
+      const stk = state.stocks[state.stkIdx] || state.stocks[0];
+      state.stkPrice = stk.price;
+      const calcShares = state.stkMode === 'budget' ? Math.max(1, Math.floor(state.stkBudget / Math.max(1, state.stkPrice))) : state.stkShares;
+      const gross = calcShares * state.stkPrice;
+      const fee = Math.max(1, Math.round(gross * 0.001425 * state.feeDiscount));
+      const tax = state.stkSide === 'sell' ? Math.round(gross * 0.003) : 0;
+      const totalCash = state.stkSide === 'buy' ? gross + fee : gross - fee - tax;
+      const newAvg = state.stkSide === 'buy' && (stk.shares + calcShares) > 0 ? Math.round(((stk.shares * stk.avgCost) + totalCash) / (stk.shares + calcShares)) : stk.avgCost;
+
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(`${stk.code} · ${t(stk.name, stk.nameZh)}`, t('Position & Trade','持股資訊與紀錄'))}
+        <div class="px-5 pb-5 space-y-3 text-xs overflow-y-auto">
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-full fg-sub font-bold">
+            <button onclick="state.stkSheetTab='overview';openStockDetailSheet(${idx})" class="py-1.5 rounded-full ${state.stkSheetTab==='overview'?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t('Fundamentals & Alert','基本面與提醒')}</button>
+            <button onclick="state.stkSheetTab='trade';openStockDetailSheet(${idx})" class="py-1.5 rounded-full ${state.stkSheetTab==='trade'?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t('Log Trade','記錄買賣')}</button>
+          </div>
+          ${state.stkSheetTab === 'overview' ? `
+            ${renderKLineCard(stk)}
+            <div class="grid grid-cols-3 gap-2 text-center tnum">
+              <div class="fg-card rounded-2xl p-3"><div class="text-[10px] opacity-55 font-bold">${t('Ex-Div','除權息')}</div><div class="font-extrabold mt-1">${stk.exDiv}</div></div>
+              <div class="fg-card rounded-2xl p-3"><div class="text-[10px] opacity-55 font-bold">${t('Yield','殖利率')}</div><div class="font-extrabold mt-1">${stk.divYield}</div></div>
+              <div class="fg-card rounded-2xl p-3"><div class="text-[10px] opacity-55 font-bold">${t('Rev YoY','月營收年增')}</div><div class="font-extrabold text-twUp mt-1">${stk.revYoY}</div></div>
+            </div>
+            <div class="fg-card rounded-2xl p-3.5 flex justify-between items-center">
+              <div><div class="font-bold">${t('Your price alert (User-set)','自訂價格提醒')}</div><div class="opacity-60 mt-0.5">${t('Notify when price reaches','股價觸及此價位時通知')}</div></div>
+              <input type="number" value="${stk.alertPrice}" onchange="state.stocks[${idx}].alertPrice=Number(this.value||0);showToast(t('Alert updated','已更新提醒價位'))" class="w-20 text-right font-extrabold text-sm tnum fg-sub px-2.5 py-1.5 rounded-xl outline-none"/>
+            </div>
+            <button onclick="state.stkSheetTab='trade';openStockDetailSheet(${idx})" class="w-full py-3.5 rounded-full fg-hero font-bold text-sm">${t('Log buy / sell for','記錄此檔買賣')} ${stk.code}</button>
+          ` : `
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-full fg-sub font-bold">
+              <button onclick="state.stkSide='buy';openStockDetailSheet(${idx})" class="py-1.5 rounded-full ${state.stkSide==='buy'?'bg-white dark:bg-[#13281E] shadow-sm text-twUp':'opacity-60'}">${t('Buy','買進')}</button>
+              <button onclick="state.stkSide='sell';openStockDetailSheet(${idx})" class="py-1.5 rounded-full ${state.stkSide==='sell'?'bg-white dark:bg-[#13281E] shadow-sm text-twDown':'opacity-60'}">${t('Sell','賣出')}</button>
+            </div>
+            <div class="flex gap-1.5 text-[11px] font-bold">
+              <button onclick="state.stkMode='shares';openStockDetailSheet(${idx})" class="px-3 py-1 rounded-full ${state.stkMode==='shares'?'bg-[#13281E] text-volt':'fg-sub'}">${t('By Shares','依股數輸入')}</button>
+              <button onclick="state.stkMode='budget';openStockDetailSheet(${idx})" class="px-3 py-1 rounded-full ${state.stkMode==='budget'?'bg-[#13281E] text-volt':'fg-sub'}">${t('By Budget (NT$)','依投入金額反推')}</button>
+            </div>
+            ${state.stkMode === 'shares' ? `
+              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                ${[[10,'10股'],[50,'50股'],[100,'100股'],[1000,'1張']].map(([sh,zh]) => `
+                  <button onclick="state.stkShares=${sh};openStockDetailSheet(${idx})" class="px-3 py-1.5 rounded-full font-bold tnum shrink-0 ${state.stkShares===sh?'bg-volt text-[#13281E]':'fg-sub'}">${t(sh+' sh', zh)}</button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="fg-card rounded-2xl p-3"><div class="text-[10px] font-bold opacity-55 uppercase">${t('Shares','股數')}</div><input id="stkSh" type="number" value="${state.stkShares}" oninput="state.stkShares=Number(this.value||0);updStkPreview()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/></div>
+                <div class="fg-card rounded-2xl p-3"><div class="text-[10px] font-bold opacity-55 uppercase">${t('Price','成交價')}</div><input id="stkPr" type="number" value="${state.stkPrice}" oninput="state.stkPrice=Number(this.value||0);updStkPreview()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/></div>
+              </div>
+            ` : `
+              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                ${[3000, 5000, 10000, 30000].map(b => `
+                  <button onclick="state.stkBudget=${b};openStockDetailSheet(${idx})" class="px-3 py-1.5 rounded-full font-bold tnum shrink-0 ${state.stkBudget===b?'bg-volt text-[#13281E]':'fg-sub'}">NT$ ${b.toLocaleString()}</button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="fg-card rounded-2xl p-3"><div class="text-[10px] font-bold opacity-55 uppercase">${t('Target Budget','預計投入金額')}</div><input id="stkBud" type="number" value="${state.stkBudget}" oninput="state.stkBudget=Number(this.value||0);updStkPreview()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/></div>
+                <div class="fg-card rounded-2xl p-3"><div class="text-[10px] font-bold opacity-55 uppercase">${t('Price','參考股價')}</div><input id="stkPr" type="number" value="${state.stkPrice}" oninput="state.stkPrice=Number(this.value||0);updStkPreview()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/></div>
+              </div>
+            `}
+            <div id="stkSummaryBox" class="p-3 rounded-2xl fg-sub space-y-1 font-bold tnum">
+              <div class="flex justify-between items-center">
+                <span>${calcShares} ${t('sh','股')} · ${t('Fee','手續費')} NT$ ${fee}${tax?` · ${t('Tax','稅')} NT$ ${tax}`:''}</span>
+                <span>NT$ ${totalCash.toLocaleString()}</span>
+              </div>
+              ${state.stkSide==='buy' ? `<div class="text-[11px] opacity-70 font-semibold">${t('Est. avg cost','買後預估均價')}: NT$ ${stk.avgCost.toLocaleString()} → NT$ ${newAvg.toLocaleString()}</div>` : ''}
+            </div>
+            <button id="stkSaveBtn" onclick="commitStockLog()" class="w-full py-3.5 rounded-full fg-hero font-bold text-sm tnum">✓ ${t(state.stkSide==='buy'?'Log Buy':'Log Sell', state.stkSide==='buy'?'確認買進':'確認賣出')} · NT$ ${totalCash.toLocaleString()}</button>
+          `}
+        </div>
+      `;
+    }
+
+    function updStkPreview() {
+      const stk = state.stocks[state.stkIdx];
+      stk.price = state.stkPrice;
+      const calcShares = state.stkMode === 'budget' ? Math.max(1, Math.floor(state.stkBudget / Math.max(1, state.stkPrice))) : state.stkShares;
+      const gross = calcShares * state.stkPrice;
+      const fee = Math.max(1, Math.round(gross * 0.001425 * state.feeDiscount));
+      const tax = state.stkSide === 'sell' ? Math.round(gross * 0.003) : 0;
+      const totalCash = state.stkSide === 'buy' ? gross + fee : gross - fee - tax;
+      const newAvg = state.stkSide === 'buy' && (stk.shares + calcShares) > 0 ? Math.round(((stk.shares * stk.avgCost) + totalCash) / (stk.shares + calcShares)) : stk.avgCost;
+      document.getElementById('stkSummaryBox').innerHTML = `<div class="flex justify-between items-center"><span>${calcShares} ${t('sh','股')} · ${t('Fee','手續費')} NT$ ${fee}${tax?` · ${t('Tax','稅')} NT$ ${tax}`:''}</span><span>NT$ ${totalCash.toLocaleString()}</span></div>${state.stkSide==='buy' ? `<div class="text-[11px] opacity-70 font-semibold">${t('Est. avg cost','買後預估均價')}: NT$ ${stk.avgCost.toLocaleString()} → NT$ ${newAvg.toLocaleString()}</div>` : ''}`;
+      document.getElementById('stkSaveBtn').textContent = `✓ ${t(state.stkSide==='buy'?'Log Buy':'Log Sell', state.stkSide==='buy'?'確認買進':'確認賣出')} · NT$ ${totalCash.toLocaleString()}`;
+    }
+
+    function commitStockLog() {
+      const stk = state.stocks[state.stkIdx];
+      const sh = state.stkMode === 'budget' ? Math.max(1, Math.floor(state.stkBudget / Math.max(1, state.stkPrice))) : state.stkShares;
+      if (sh <= 0) return;
+      snapshotForUndo();
+      if (state.stkSide === 'buy') { stk.avgCost = Math.round(((stk.shares * stk.avgCost) + (sh * state.stkPrice)) / (stk.shares + sh)); stk.shares += sh; stk.val += sh * state.stkPrice; }
+      else { stk.shares = Math.max(0, stk.shares - sh); stk.val = Math.max(0, stk.val - sh * state.stkPrice); }
+      closeSheet(); switchTab('stocks');
+      showToast(t(`Logged ${stk.code} · ${sh} sh`, `已記錄 ${stk.code} · ${sh} 股`));
+    }
+
+    function renderSettings() {
+      return `
+        <div class="flex items-center justify-between min-h-[44px]">
+          <h1 class="text-xl font-extrabold tracking-tight">${t('Settings','設定')}</h1>
+          <button onclick="toggleStressMode()" class="h-9 px-3 rounded-2xl text-[11px] font-bold ${state.stressMode?'bg-volt text-[#13281E]':'fg-sub'}">${state.stressMode?t('Stress Test: ON','極端測試：開'):t('Stress Test','極端排版測試')}</button>
+        </div>
+        <div class="fg-card rounded-[26px] p-4 space-y-3">
+          <div class="text-[10px] font-bold tracking-widest uppercase opacity-60">${t('One-handed mode','單手操作模式')}</div>
+          <div class="font-bold text-base">${t('Which hand do you use?','你習慣用哪隻手？')}</div>
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            ${[['left',t('Left-handed','左手模式')],['right',t('Right-handed','右手模式')]].map(([h, lbl]) => `
+              <button onclick="state.handed='${h}';render()" class="p-3 rounded-2xl border-2 text-center space-y-2 transition ${state.handed===h ? 'border-[#13281E] dark:border-volt fg-sub font-bold' : 'border-transparent fg-sub opacity-65'}">
+                <div class="flex items-center justify-center gap-1.5 ${h==='left'?'flex-row':'flex-row-reverse'}">
+                  <span class="w-5 h-5 rounded-full bg-[#13281E] text-volt text-xs flex items-center justify-center font-bold">+</span>
+                  <span class="w-12 h-2.5 rounded-full bg-current opacity-20"></span>
+                </div>
+                <div class="text-xs">${lbl}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-sm font-bold">${t('Quick Display','外觀與語言')}</div>
+          <div class="fg-card rounded-[24px] divide-y fg-div text-sm">
+            <button onclick="state.dark=!state.dark;applyAppearance();render()" class="w-full px-4 py-3 flex justify-between items-center"><span>${t('Appearance','外觀模式')}</span><span class="opacity-65 text-xs font-semibold">${state.dark?t('Forest Dark','森林深色'):t('Warm Light','暖紙淺色')}</span></button>
+            <button onclick="state.lang=state.lang==='en'?'zh':'en';render()" class="w-full px-4 py-3 flex justify-between items-center"><span>${t('Language','介面語言')}</span><span class="opacity-65 text-xs font-semibold">${state.lang==='en'?'English':'繁體中文'}</span></button>
+            <button onclick="state.scale130=!state.scale130;applyAppearance();render()" class="w-full px-4 py-3 flex justify-between items-center"><span>${t('Text scale','字體大小')}</span><span class="opacity-65 text-xs font-semibold tnum">${state.scale130?'130%':'100%'}</span></button>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-sm font-bold">${t('5 Core System Groups','系統功能（5 大分組）')}</div>
+          <div class="fg-card rounded-[24px] divide-y fg-div text-sm">
+            <button onclick="openSettingsGroup('accounts')" class="w-full px-4 py-3.5 flex justify-between items-center text-left"><div><div class="font-bold">${t('Accounts & Categories','帳戶與分類')}</div><div class="text-xs opacity-55">${t('Account groups, Categories, Billing cycles','帳戶群組、分類管理、結帳日')}</div></div><span>›</span></button>
+            <button onclick="openSettingsGroup('bookkeeping')" class="w-full px-4 py-3.5 flex justify-between items-center text-left"><div><div class="font-bold">${t('Bookkeeping Rules','記帳規則與匯率')}</div><div class="text-xs opacity-55">${t('Input order, Start day, Multi-currency FX','輸入順序、期初日、多幣別匯率')}</div></div><span>›</span></button>
+            <button onclick="openSettingsGroup('appearance')" class="w-full px-4 py-3.5 flex justify-between items-center text-left"><div><div class="font-bold">${t('Widgets & Display','桌面小工具與進階外觀')}</div><div class="text-xs opacity-55">${t('Home screen widgets, Layout density','桌面快速記帳小工具、版面設定')}</div></div><span>›</span></button>
+            <button onclick="openSettingsGroup('features')" class="w-full px-4 py-3.5 flex justify-between items-center text-left"><div><div class="font-bold">${t('Features, Auto-Capture & AI','功能、通知自動記帳與 AI')}</div><div class="text-xs opacity-55">${t('User mode, Shizuku advanced, Location, Stocks','使用模式、解除通知隱藏、定位、台股')}</div></div><span>›</span></button>
+            <button onclick="openSettingsGroup('security')" class="w-full px-4 py-3.5 flex justify-between items-center text-left"><div><div class="font-bold">${t('Backup, Pro Plan & Security','備份、方案與密碼鎖')}</div><div class="text-xs opacity-55">${t('1-month trial ($60/mo · $990), Backup, PIN','免費試用、匯出還原、搬家匯入與隱私')}</div></div><span>›</span></button>
+          </div>
+        </div>
+        <div class="px-4 py-3 rounded-2xl fg-sub flex items-center gap-2.5 text-xs font-medium">
+          ${svgIcon('lock','w-4 h-4')}
+          <span>${t('Your data stays on this device.','所有帳務資料僅儲存在你的裝置上。')}</span>
+        </div>
+      `;
+    }
+
+    function openSettingsGroup(grp) {
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      let body = '';
+      if (grp === 'accounts') {
+        body = `
+          ${sheetHead(t('Group 1 of 5','設定第 1 組'), t('Accounts & Categories','帳戶與分類管理'))}
+          <div class="px-5 pb-5 space-y-2.5 text-xs overflow-y-auto">
+            <div class="fg-card rounded-2xl p-3.5 flex justify-between items-center"><span>${t('Active Accounts','已建立帳戶')}</span><span class="font-bold">${state.accounts.length} ${t('accounts','個')}</span></div>
+            <div class="fg-card rounded-2xl p-3.5 flex justify-between items-center"><span>${t('Expense Categories','支出分類')}</span><span class="font-bold">${Object.keys(CAT_CONFIG).length} ${t('categories','類')}</span></div>
+            <button onclick="closeSheet();showToast(t('Added new category slot','已新增自訂分類欄位'))" class="w-full py-3 rounded-full fg-hero font-bold">+ ${t('Add Category / Account','新增分類或帳戶')}</button>
+          </div>
+        `;
+      } else if (grp === 'bookkeeping') {
+        const orderLabel = state.inputOrderIdx === 0 ? t('Amount → Category → Account','金額 → 分類 → 帳戶') : t('Category → Amount → Account','分類 → 金額 → 帳戶');
+        const fxLabel = state.fxIdx === 0 ? t('TWD (USD 32.1)','新台幣 (USD 32.1)') : t('TWD (JPY 0.21)','新台幣 (JPY 0.21)');
+        body = `
+          ${sheetHead(t('Group 2 of 5','設定第 2 組'), t('Bookkeeping & FX','記帳規則與匯率'))}
+          <div class="px-5 pb-5 space-y-2.5 text-xs overflow-y-auto">
+            <button onclick="state.inputOrderIdx=1-state.inputOrderIdx;openSettingsGroup('bookkeeping')" class="w-full p-3.5 rounded-2xl fg-card flex justify-between items-center"><span>${t('Input order','記帳輸入順序')}</span><span class="font-bold">${orderLabel}</span></button>
+            <button onclick="state.monthStartDay=state.monthStartDay===1?5:1;openSettingsGroup('bookkeeping')" class="w-full p-3.5 rounded-2xl fg-card flex justify-between items-center"><span>${t('Monthly cycle start','每月結算起始日')}</span><span class="font-bold tnum">${state.monthStartDay}${t('','日')}</span></button>
+            <button onclick="state.fxIdx=1-state.fxIdx;openSettingsGroup('bookkeeping')" class="w-full p-3.5 rounded-2xl fg-card flex justify-between items-center"><span>${t('Multi-currency FX','多幣別與匯率')}</span><span class="font-bold tnum">${fxLabel}</span></button>
+          </div>
+        `;
+      } else if (grp === 'appearance') {
+        body = `
+          ${sheetHead(t('Group 3 of 5','設定第 3 組'), t('Widgets & Display','桌面小工具與外觀'))}
+          <div class="px-5 pb-5 space-y-2.5 text-xs">
+            <div class="fg-card rounded-2xl p-4 space-y-1">
+              <div class="font-bold text-sm">${t('Android Home Widgets','桌面快速記帳小工具')}</div>
+              <div class="opacity-65">${t('2×1 Quick Entry & 4×2 Monthly Budget bar ready for launcher.','支援 2×1 快速記一筆與 4×2 本月預算條桌面小工具。')}</div>
+            </div>
+            <button onclick="closeSheet();showToast(t('Widget preview pinned','已預覽桌面小工具設定'))" class="w-full py-3 rounded-full fg-hero font-bold">${t('Configure Home Widget','設定桌面小工具')}</button>
+          </div>
+        `;
+      } else if (grp === 'features') {
+        body = `
+          ${sheetHead(t('Group 4 of 5','設定第 4 組'), t('Features & Auto-Capture','功能、自動記帳與 AI'))}
+          <div class="px-5 pb-5 space-y-2 text-xs overflow-y-auto">
+            <div class="fg-card rounded-2xl p-3.5 flex justify-between items-center"><span>${t('User mode','使用模式')}</span><span class="font-bold">${t('Manual + Auto + Stocks','手動＋通知＋台股')}</span></div>
+            <div class="text-[11px] font-bold opacity-60 pt-1">${t('On-Device Notification Parsers','本機通知辨識來源')}</div>
+            ${Object.keys(state.notifSources).map(k => `
+              <button onclick="state.notifSources['${k}']=!state.notifSources['${k}'];openSettingsGroup('features')" class="w-full p-3 rounded-2xl fg-card flex justify-between items-center">
+                <span class="font-bold">${k}</span>
+                <span class="px-2.5 py-0.5 rounded-full font-bold ${state.notifSources[k]?'bg-[#13281E] text-volt':'fg-sub opacity-60'}">${state.notifSources[k]?'ON':'OFF'}</span>
+              </button>
+            `).join('')}
+            <button onclick="state.shizukuEnabled=!state.shizukuEnabled;openSettingsGroup('features')" class="w-full p-3 rounded-2xl fg-sub flex justify-between items-center"><span>${t('Advanced: Shizuku unhide','進階：Shizuku 解除通知隱藏')}</span><span class="font-bold">${state.shizukuEnabled?'ON':'OFF'}</span></button>
+            <button onclick="state.locationTagging=!state.locationTagging;openSettingsGroup('features')" class="w-full p-3 rounded-2xl fg-sub flex justify-between items-center"><span>${t('Location tagging (for map)','記錄消費地點（統計地圖用）')}</span><span class="font-bold">${state.locationTagging?'ON':'OFF'}</span></button>
+          </div>
+        `;
+      } else {
+        body = `
+          ${sheetHead(t('Group 5 of 5','設定第 5 組'), t('Backup, Pro Plan & Lock','備份、方案與密碼鎖'))}
+          <div class="px-5 pb-5 space-y-2.5 text-xs overflow-y-auto">
+            <div class="fg-hero rounded-2xl p-4 space-y-1">
+              <div class="text-[10px] text-volt font-bold uppercase">${t('Free Trial · 24 Days Left','免費試用中 · 剩餘 24 天')}</div>
+              <div class="font-bold text-sm">${t('Ledgerly Pro: NT$ 60/mo or NT$ 990 Lifetime','帳理 Pro：每月 NT$ 60 或終身 NT$ 990')}</div>
+              <div class="opacity-70">${t('Optional tip support · Zero intrusive paywalls','另支援自由贊助 · 絕不彈窗干擾記帳')}</div>
+            </div>
+            <button onclick="state.appLock=state.appLock==='Biometric'?'Off':'Biometric';openSettingsGroup('security')" class="w-full p-3.5 rounded-2xl fg-card flex justify-between items-center"><span>${t('App lock','密碼鎖')}</span><span class="font-bold">${state.appLock==='Biometric'?t('Biometric','生物辨識'):t('Off','關閉')}</span></button>
+            <button onclick="closeSheet();showToast(t('Exported ledgerly_backup.json','已匯出本機備份檔 ledgerly_backup.json'))" class="w-full p-3.5 rounded-2xl fg-sub font-bold text-left flex justify-between items-center"><span>${t('Export Local Backup (.json)','匯出完整本機備份 (.json)')}</span><span>↓</span></button>
+            <button onclick="closeSheet();showToast(t('Money Manager import ready','已開啟 Money Manager 匯入精靈'))" class="w-full p-3.5 rounded-2xl fg-card font-bold text-left flex justify-between items-center"><span>${t('Import from Money Manager','從 Money Manager 匯入帳本')}</span><span>↑</span></button>
+          </div>
+        `;
+      }
+      document.getElementById('sheetBody').innerHTML = body;
+    }
+
+    function sheetHead(kicker, title) {
+      return `
+        <div class="pt-3 pb-1 flex justify-center shrink-0"><div class="w-10 h-1 rounded-full bg-current opacity-20"></div></div>
+        <div class="px-5 pb-2 shrink-0">
+          <div class="text-[10px] font-bold tracking-widest uppercase opacity-60">${kicker}</div>
+          <h3 class="text-xl font-extrabold mt-0.5">${title}</h3>
+        </div>
+      `;
+    }
+
+    function evalExpr(expr) {
+      const m = String(expr).replace(/[^0-9.+\-*/]/g, '').match(/(\d+(?:\.\d+)?|[+\-*/])/g);
+      if (!m) return 0;
+      let res = parseFloat(m[0]) || 0;
+      for (let i = 1; i < m.length; i += 2) {
+        const v = parseFloat(m[i + 1]);
+        if (isNaN(v)) break;
+        if (m[i] === '+') res += v;
+        else if (m[i] === '-') res -= v;
+        else if (m[i] === '*') res *= v;
+        else if (m[i] === '/' && v) res /= v;
+      }
+      return Math.max(0, Math.round(res));
+    }
+
+    function openEntrySheet() {
+      const val = evalExpr(state.inputExpr);
+      const cfg = CAT_CONFIG[state.inputCat] || CAT_CONFIG['Food & drink'];
+      const netShare = state.inputType === 'Expense' && state.splitCount > 1 ? Math.round(val / state.splitCount) : val;
+      const todaySpend = state.txns.filter(x => x.month === 'OCT' && x.dayNum === 12 && x.type === 'expense').reduce((s, x) => s + (x.netExpense ?? Math.abs(x.amount)), 0);
+      const remBefore = state.dailyBudget - todaySpend;
+      const remAfter = remBefore - netShare;
+      const presets = state.inputType === 'Income' ? [500, 1500, 48200] : cfg.presets;
+      const isEdit = state.editingTxnId !== null;
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(isEdit ? t('Edit Entry','編輯交易') : t('New Transaction','新增記帳'), isEdit ? t('Update transaction','修改這筆紀錄') : t('Instant entry','即時記一筆'))}
+        <div class="px-5 pb-5 space-y-2.5 overflow-y-auto">
+          <div class="grid grid-cols-3 gap-1 p-1 rounded-full fg-sub text-xs font-bold">
+            ${[['Expense','支出'],['Income','收入'],['Transfer','轉帳']].map(([k,zh]) => `
+              <button onclick="state.inputType='${k}';openEntrySheet()" class="py-1.5 rounded-full transition ${state.inputType===k?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t(k,zh)}</button>
+            `).join('')}
+          </div>
+          <div class="fg-hero rounded-2xl px-4 py-3">
+            <div class="flex justify-between items-baseline">
+              <div class="text-[clamp(1.4rem,6.5vw,1.9rem)] font-extrabold tnum">NT$ ${val.toLocaleString()}</div>
+              <span class="text-xs opacity-70 tnum">${state.inputExpr}</span>
+            </div>
+            ${state.inputType==='Expense' && netShare>0 ? `<div class="text-[11px] font-semibold mt-1 tnum ${remAfter<0?'text-amber-300':'text-volt'}">${remAfter>=0 ? `${t('Today left','今日剩餘額度')}: NT$ ${remBefore.toLocaleString()} → NT$ ${remAfter.toLocaleString()}` : `${t('Over daily cap by','超出今日上限')} NT$ ${Math.abs(remAfter).toLocaleString()}`}</div>` : ''}
+            ${state.inputType==='Transfer' ? `<div class="text-[11px] text-volt font-semibold mt-1">${t('Moves funds between accounts · excluded from spend','帳戶間互轉，不計入本月支出')}</div>` : ''}
+            ${state.inputType==='Expense' && state.splitCount>1 ? `<div class="text-[11px] text-volt font-semibold mt-0.5 tnum">${t('Account pays','帳戶實扣')} NT$ ${val.toLocaleString()} · ${t('Your net budget','計入預算')} NT$ ${netShare.toLocaleString()}</div>` : ''}
+            ${state.inputRepeat==='3x' && val>0 ? `<div class="text-[11px] text-volt font-semibold mt-0.5 tnum">${t('3x Installment','分 3 期')}: NT$ ${Math.round(val/3).toLocaleString()} / mo</div>` : ''}
+          </div>
+          ${state.inputType==='Transfer' ? `
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <button onclick="const a=['Cash','EasyCard','Cathay card','SinoPac Bank'];state.inputAcc=a[(a.indexOf(state.inputAcc)+1)%a.length];openEntrySheet()" class="px-3.5 py-2 rounded-2xl fg-card text-left"><div class="text-[10px] opacity-55 uppercase font-bold">${t('From','轉出帳戶')}</div><div class="font-bold mt-0.5">${tAcc(state.inputAcc)} ▾</div></button>
+              <button onclick="const a=['Cash','EasyCard','Cathay card','SinoPac Bank'];state.inputToAcc=a[(a.indexOf(state.inputToAcc)+1)%a.length];openEntrySheet()" class="px-3.5 py-2 rounded-2xl fg-card text-left"><div class="text-[10px] opacity-55 uppercase font-bold">${t('To','轉入帳戶')}</div><div class="font-bold mt-0.5">${tAcc(state.inputToAcc)} ▾</div></button>
+            </div>
+          ` : `
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <button onclick="const a=['Cash','EasyCard','Cathay card','SinoPac Bank'];state.inputAcc=a[(a.indexOf(state.inputAcc)+1)%a.length];openEntrySheet()" class="px-3.5 py-2 rounded-2xl fg-card text-left"><div class="text-[10px] opacity-55 uppercase font-bold">${t('Account','帳戶')}</div><div class="font-bold mt-0.5">${tAcc(state.inputAcc)} ▾</div></button>
+              <button onclick="const c=Object.keys(CAT_CONFIG);state.inputCat=c[(c.indexOf(state.inputCat)+1)%c.length];state.inputAcc=CAT_CONFIG[state.inputCat].acc;state.splitCount=state.inputCat==='Split'?2:1;openEntrySheet()" class="px-3.5 py-2 rounded-2xl fg-card text-left"><div class="text-[10px] opacity-55 uppercase font-bold">${t('Category','分類')}</div><div class="font-bold mt-0.5">${t(state.inputCat, cfg.zh)} ▾</div></button>
+            </div>
+          `}
+          <input type="text" value="${state.inputNote}" oninput="state.inputNote=this.value" placeholder="${t('Optional note (e.g. Starbucks, Lunch)…','備註或商家（選填，如：星巴克、午餐）…')}" class="w-full px-3.5 py-2 rounded-xl fg-sub text-xs outline-none" />
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
+            ${presets.map(p => `<button onclick="state.inputExpr='${p}';openEntrySheet()" class="px-3 py-1.5 rounded-full fg-sub font-bold tnum shrink-0 active:scale-95">NT$ ${p}</button>`).join('')}
+            ${state.inputType==='Expense' ? `<button onclick="state.splitCount=state.splitCount===1?2:state.splitCount===2?3:1;openEntrySheet()" class="px-3 py-1.5 rounded-full font-bold shrink-0 ${state.splitCount>1?'bg-volt text-[#13281E]':'fg-sub'}">${state.splitCount>1?`${t('Split','分帳')} ÷${state.splitCount}`:t('Split?','分帳')}</button>` : ''}
+            <button onclick="state.inputRepeat=state.inputRepeat==='once'?'monthly':state.inputRepeat==='monthly'?'3x':'once';openEntrySheet()" class="px-3 py-1.5 rounded-full font-bold shrink-0 ${state.inputRepeat!=='once'?'bg-[#13281E] text-volt':'fg-sub'}">${state.inputRepeat==='once'?t('Repeat?','週期/分期'):state.inputRepeat==='monthly'?t('Monthly','每月固定'):t('3x Split','分3期')}</button>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-base font-bold tnum">
+            ${['7','8','9','÷','4','5','6','×','1','2','3','−','.','0','⌫','+'].map(k => `
+              <button onclick="tapKey('${k}')" class="h-[clamp(2.3rem,5.2dvh,2.75rem)] rounded-2xl ${k==='⌫'?'bg-volt text-[#13281E]':'fg-card'} active:scale-95 transition">${k}</button>
+            `).join('')}
+          </div>
+          <button onclick="saveEntry()" class="w-full py-3 rounded-full fg-hero font-bold text-sm tnum">✓ ${isEdit?t('Update','更新'):t('Save','儲存')} ${t(state.inputType, state.inputType==='Expense'?'支出':state.inputType==='Income'?'收入':'轉帳')} · NT$ ${val.toLocaleString()}</button>
+        </div>
+      `;
+    }
+
+    function tapKey(k) {
+      if (k === '⌫') state.inputExpr = state.inputExpr.length > 1 ? state.inputExpr.slice(0, -1) : '0';
+      else if (k === '÷') state.inputExpr += '/';
+      else if (k === '×') state.inputExpr += '*';
+      else if (k === '−') state.inputExpr += '-';
+      else state.inputExpr = state.inputExpr === '0' ? k : state.inputExpr + k;
+      openEntrySheet();
+    }
+
+    function saveEntry() {
+      const val = evalExpr(state.inputExpr);
+      if (val <= 0) return;
+      if (state.inputType === 'Transfer' && state.inputAcc === state.inputToAcc) {
+        showToast(t('Choose a different destination account','轉出與轉入帳戶不能相同'));
+        return;
+      }
+      snapshotForUndo();
+      if (state.editingTxnId !== null) {
+        const oldIdx = state.txns.findIndex(x => x.id === state.editingTxnId);
+        if (oldIdx >= 0) {
+          const old = state.txns[oldIdx];
+          const oldAcc = state.accounts.find(a => a.alias === old.acc);
+          if (oldAcc && old.type !== 'transfer') oldAcc.bal -= old.amount;
+          state.txns.splice(oldIdx, 1);
+        }
+      }
+      const cfg = CAT_CONFIG[state.inputCat] || CAT_CONFIG['Food & drink'];
+      const isExp = state.inputType === 'Expense';
+      const isInc = state.inputType === 'Income';
+      const netExp = isExp ? (state.splitCount > 1 ? Math.round(val / state.splitCount) : val) : 0;
+
+      const srcAcc = state.accounts.find(a => a.alias === state.inputAcc);
+      if (srcAcc) srcAcc.bal += isInc ? val : -val;
+      if (state.inputType === 'Transfer') {
+        const dstAcc = state.accounts.find(a => a.alias === state.inputToAcc);
+        if (dstAcc) dstAcc.bal += val;
+      }
+
+      const label = state.inputNote.trim() || (state.inputType === 'Transfer' ? `${tAcc(state.inputAcc)} → ${tAcc(state.inputToAcc)}` : t(state.inputCat, cfg.zh));
+      state.txns.unshift({
+        id: state.editingTxnId || Date.now(), icon: cfg.icon, title: label, titleZh: label,
+        acc: state.inputAcc, cat: state.inputType === 'Transfer' ? 'Transfer' : state.inputCat,
+        amount: isExp ? -val : val, netExpense: netExp,
+        splitInfo: isExp && state.splitCount > 1 ? `1/${state.splitCount}` : '',
+        repeatInfo: state.inputRepeat === 'monthly' ? t('Monthly','每月') : state.inputRepeat === '3x' ? t('1/3 Inst.','第1/3期') : '',
+        type: state.inputType.toLowerCase(), month: 'OCT', dayNum: 12, district: 'Da-an'
+      });
+      state.editingTxnId = null; state.inputExpr = '0'; state.inputNote = ''; state.splitCount = 1; state.inputRepeat = 'once';
+      closeSheet(); render();
+      showToast(t(`Saved ${label} · NT$ ${val.toLocaleString()}`, `已記錄 ${label} · NT$ ${val.toLocaleString()}`));
+    }
+
+    function openReviewSheet() {
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      const d = state.drafts[0];
+      if (!d) {
+        document.getElementById('sheetBody').innerHTML = `${sheetHead(t('On-Device Queue','本機佇列'), t('All caught up','已全部核對'))}<div class="px-5 pb-6 text-xs opacity-65">${t('No pending notification drafts right now.','目前沒有待確認的自動記帳草稿。')}</div>`;
+        return;
+      }
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('On-Device Queue','本機辨識佇列'), t('Review captures','核對自動記帳'))}
+        <div class="px-5 pb-5 space-y-3 text-xs">
+          <div class="p-3 rounded-2xl fg-sub flex items-center justify-between gap-2">
+            <span class="flex items-center gap-2">${svgIcon('lock','w-4 h-4 shrink-0')}<span>${t('Nothing saved until approved.','核對前不會寫入帳本。')}</span></span>
+            ${state.drafts.length > 1 ? `<button onclick="approveAllDrafts()" class="font-extrabold underline shrink-0">${t('Approve all','全部入帳')}</button>` : ''}
+          </div>
+          <div class="fg-card rounded-2xl p-4 space-y-2.5">
+            <div class="flex justify-between text-[10px] font-bold opacity-60"><span>${t(`DRAFT 1 OF ${state.drafts.length}`, `第 1 / ${state.drafts.length} 筆草稿`)}</span><span>${d.time}</span></div>
+            <div class="flex justify-between items-baseline"><span class="text-lg font-extrabold">${d.merchant}</span><span class="text-lg font-extrabold tnum">NT$ ${Math.abs(d.amount)}</span></div>
+            ${d.dedup ? `<div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#DDF273]/25 text-[10px] font-bold">${svgIcon('check','w-3 h-3')}<span>${t(d.dedup, d.dedupZh)}</span></div>` : ''}
+            <div class="flex flex-wrap gap-1.5 pt-0.5">
+              <button onclick="const a=['Cathay card','EasyCard','Cash','SinoPac Bank'];state.drafts[0].acc=a[(a.indexOf(state.drafts[0].acc)+1)%a.length];openReviewSheet()" class="px-2.5 py-1 rounded-full fg-sub font-semibold">${tAcc(d.acc)} ▾</button>
+              <button onclick="const c=Object.keys(CAT_CONFIG);state.drafts[0].cat=c[(c.indexOf(state.drafts[0].cat)+1)%c.length];openReviewSheet()" class="px-2.5 py-1 rounded-full fg-sub font-semibold">${tCat(d.cat)} ▾</button>
+            </div>
+            <button onclick="state.drafts[0].alwaysRule=!state.drafts[0].alwaysRule;openReviewSheet()" class="pt-1 flex items-center gap-2 text-[11px] opacity-75">
+              <span class="w-4 h-4 rounded flex items-center justify-center ${d.alwaysRule?'bg-[#13281E] text-volt':'fg-sub'}">${d.alwaysRule?'✓':''}</span>
+              <span>${t(`Always auto-tag "${d.merchant}" as ${d.cat}`, `記住規則：「${d.merchant}」下次自動歸類為 ${tCat(d.cat)}`)}</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button onclick="snapshotForUndo();state.drafts.shift();openReviewSheet();render();showToast(t('Draft dismissed','已略過草稿'))" class="py-3 rounded-full fg-sub font-bold">${t('Dismiss','略過')}</button>
+            <button onclick="snapshotForUndo();const ok=state.drafts.shift();const acc=state.accounts.find(a=>a.alias===ok.acc);if(acc)acc.bal+=ok.amount;state.txns.unshift({id:Date.now(),icon:'bag',title:ok.merchant,titleZh:ok.merchant,acc:ok.acc,cat:ok.cat,amount:ok.amount,netExpense:Math.abs(ok.amount),type:'expense',month:'OCT',dayNum:12,district:'Da-an'});openReviewSheet();render();showToast(t('Approved '+ok.merchant,'已入帳 '+ok.merchant))" class="py-3 rounded-full fg-hero font-bold">✓ ${t('Approve','確認')} · NT$ ${Math.abs(d.amount)}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function approveAllDrafts() {
+      if (!state.drafts.length) return;
+      snapshotForUndo();
+      const cnt = state.drafts.length;
+      while (state.drafts.length) {
+        const ok = state.drafts.shift();
+        const acc = state.accounts.find(a => a.alias === ok.acc);
+        if (acc) acc.bal += ok.amount;
+        state.txns.unshift({ id: Date.now() + Math.random(), icon: 'bag', title: ok.merchant, titleZh: ok.merchant, acc: ok.acc, cat: ok.cat, amount: ok.amount, netExpense: Math.abs(ok.amount), type: 'expense', month: 'OCT', dayNum: 12, district: 'Da-an' });
+      }
+      closeSheet(); render();
+      showToast(t(`Approved ${cnt} drafts`, `已全數入帳 ${cnt} 筆草稿`));
+    }
+
+    function openTemplatesSheet() {
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('1-Tap Templates','一鍵範本'), t('Templates','常用快速記帳'))}
+        <div class="px-5 pb-5 space-y-2 text-xs">
+          ${[['Morning coffee','晨間咖啡','Cash','Food & drink',95,'coffee'],['Taipei Metro','台北捷運','EasyCard','Transport',35,'metro'],['Lunch Bento','午餐便當','Cash','Food & drink',120,'bag']].map(([title,titleZh,acc,cat,amt,ic]) => `
+            <button onclick="snapshotForUndo();const a=state.accounts.find(x=>x.alias==='${acc}');if(a)a.bal-=${amt};state.txns.unshift({id:Date.now(),icon:'${ic}',title:'${title}',titleZh:'${titleZh}',acc:'${acc}',cat:'${cat}',amount:-${amt},netExpense:${amt},type:'expense',month:'OCT',dayNum:12,district:'Da-an'});closeSheet();render();showToast(t('Saved ${title}','已記錄 ${titleZh}'))" class="w-full p-4 rounded-2xl fg-card flex justify-between items-center text-left">
+              <div><div class="font-bold text-sm">${t(title, titleZh)}</div><div class="opacity-60 mt-0.5">${tCat(cat)} · ${tAcc(acc)}</div></div>
+              <span class="font-bold tnum text-sm">NT$ ${amt}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function openInsightsSheet() {
+      const octExp = state.txns.filter(x => x.month === 'OCT' && x.type === 'expense');
+      const catTotals = {};
+      const distTotals = {};
+      octExp.forEach(x => {
+        const v = x.netExpense ?? Math.abs(x.amount);
+        catTotals[x.cat] = (catTotals[x.cat] || 0) + v;
+        if (x.district) distTotals[x.district] = (distTotals[x.district] || 0) + v;
+      });
+      const sumCat = Object.values(catTotals).reduce((a, b) => a + b, 0) || 1;
+      const overDays = state.days.filter(d => d.spend > state.dailyBudget).length;
+
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('Analytics, Locations & Budget','分類、地點與預算'), t('Insights','消費分析'))}
+        <div class="px-5 pb-5 space-y-3 text-xs overflow-y-auto">
+          <div class="grid grid-cols-3 gap-1 p-1 rounded-full fg-sub font-bold">
+            <button onclick="state.insightsTab='stats';openInsightsSheet()" class="py-1.5 rounded-full ${state.insightsTab==='stats'?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t('Categories','分類佔比')}</button>
+            <button onclick="state.insightsTab='places';openInsightsSheet()" class="py-1.5 rounded-full ${state.insightsTab==='places'?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t('Locations','消費地點')}</button>
+            <button onclick="state.insightsTab='budget';openInsightsSheet()" class="py-1.5 rounded-full ${state.insightsTab==='budget'?'bg-white dark:bg-[#13281E] shadow-sm':'opacity-60'}">${t('Budget','反推預算')}</button>
+          </div>
+          ${state.insightsTab === 'stats' ? `
+            <div class="fg-card rounded-2xl p-4 space-y-3">
+              ${Object.entries(catTotals).sort((a,b)=>b[1]-a[1]).map(([cat, amt]) => {
+                const pct = Math.round((amt / sumCat) * 100);
+                const barCls = (CAT_CONFIG[cat] && CAT_CONFIG[cat].bar) || 'bg-[#13281E]';
+                return `
+                  <div class="space-y-1">
+                    <div class="flex justify-between font-bold"><span>${tCat(cat)}</span><span class="tnum">${fmtNT(amt)} (${pct}%)</span></div>
+                    <div class="h-2 rounded-full fg-sub overflow-hidden"><div class="h-full rounded-full ${barCls}" style="width:${pct}%"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : state.insightsTab === 'places' ? `
+            <div class="fg-card rounded-2xl p-4 space-y-2.5">
+              <div class="font-bold opacity-65">${t('Top Spending Districts (Merged Map + Merchant)','主要消費熱區（店家位置＋支出地圖合併）')}</div>
+              ${Object.entries(distTotals).sort((a,b)=>b[1]-a[1]).map(([dist, amt]) => `
+                <div class="flex justify-between items-center py-1.5 border-b fg-div last:border-0">
+                  <span class="font-bold">${t(`${dist} District, Taipei`, DIST_ZH[dist] || dist)}</span>
+                  <span class="font-bold tnum">${fmtNT(amt)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="grid grid-cols-2 gap-2">
+              <div class="fg-card rounded-2xl p-3">
+                <div class="text-[10px] font-bold opacity-55 uppercase">${t('Monthly Income','每月收入')}</div>
+                <input type="number" value="${state.monthlyIncome}" oninput="state.monthlyIncome=Number(this.value||0);recalcDailyBudget()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/>
+              </div>
+              <div class="fg-card rounded-2xl p-3">
+                <div class="text-[10px] font-bold opacity-55 uppercase">${t('Savings Goal','每月想存下')}</div>
+                <input type="number" value="${state.savingsGoal}" oninput="state.savingsGoal=Number(this.value||0);recalcDailyBudget()" class="w-full bg-transparent font-bold text-sm tnum mt-0.5 outline-none"/>
+              </div>
+            </div>
+            <div class="fg-hero rounded-2xl p-4 flex justify-between items-center tnum">
+              <div><div class="text-[10px] text-volt font-bold uppercase">${t('Daily Limit','每日可用額度')}</div><div id="budOverInfo" class="text-[11px] opacity-70 mt-0.5">${overDays} / 12 ${t('days exceed this line','天超過此基準線')}</div></div>
+              <span id="budDisp" class="text-2xl font-extrabold text-volt">NT$ ${state.dailyBudget.toLocaleString()}</span>
+            </div>
+            <input id="budSlider" type="range" min="600" max="3500" step="50" value="${state.dailyBudget}" oninput="state.dailyBudget=Number(this.value);updBudgetDisplay();render()" class="w-full accent-[#13281E]" />
+          `}
+        </div>
+      `;
+    }
+
+    function recalcDailyBudget() {
+      state.dailyBudget = Math.max(400, Math.round((state.monthlyIncome - state.savingsGoal) / 31));
+      const sl = document.getElementById('budSlider');
+      if (sl) sl.value = Math.min(3500, Math.max(600, state.dailyBudget));
+      updBudgetDisplay(); render();
+    }
+    function updBudgetDisplay() {
+      const overDays = state.days.filter(d => d.spend > state.dailyBudget).length;
+      const disp = document.getElementById('budDisp');
+      const info = document.getElementById('budOverInfo');
+      if (disp) disp.textContent = 'NT$ ' + state.dailyBudget.toLocaleString();
+      if (info) info.textContent = `${overDays} / 12 ${t('days exceed this line','天超過此基準線')}`;
+    }
+
+    function openTxnDetail(id) {
+      const it = state.txns.find(x => x.id === id);
+      if (!it) return;
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(tCat(it.cat), tTitle(it))}
+        <div class="px-5 pb-5 space-y-2.5 text-xs">
+          <div class="fg-card rounded-2xl p-4 flex justify-between items-center">
+            <span class="opacity-65">${tAcc(it.acc)} · ${it.month}</span>
+            <span class="text-xl font-extrabold tnum">${fmtNT(it.amount)}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="startEditTxn(${it.id})" class="py-3 rounded-full fg-sub font-bold">${t('Edit entry','編輯內容')}</button>
+            <button onclick="deleteTxn(${it.id})" class="py-3 rounded-full bg-twUp/15 text-twUp font-bold">${t('Delete','刪除紀錄')}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function startEditTxn(id) {
+      const it = state.txns.find(x => x.id === id);
+      if (!it) return;
+      state.editingTxnId = id;
+      state.inputType = it.type === 'income' ? 'Income' : it.type === 'transfer' ? 'Transfer' : 'Expense';
+      state.inputExpr = String(Math.abs(it.amount));
+      state.inputAcc = it.acc;
+      if (CAT_CONFIG[it.cat]) state.inputCat = it.cat;
+      state.inputNote = tTitle(it);
+      openEntrySheet();
+    }
+
+    function deleteTxn(id) {
+      const idx = state.txns.findIndex(x => x.id === id);
+      if (idx < 0) return;
+      snapshotForUndo();
+      const it = state.txns[idx];
+      const acc = state.accounts.find(a => a.alias === it.acc);
+      if (acc && it.type !== 'transfer') acc.bal -= it.amount;
+      state.txns.splice(idx, 1);
+      closeSheet(); render();
+      showToast(t('Deleted & reverted balance','已刪除並還原帳戶餘額'));
+    }
+
+    function openReconcileSheet(id) {
+      const acc = state.accounts.find(x => x.id === id);
+      document.getElementById('sheetBackdrop').classList.remove('hidden');
+      document.getElementById('sheetBody').innerHTML = `
+        ${sheetHead(t('Balance Check','餘額核對'), tAcc(acc.name))}
+        <div class="px-5 pb-5 space-y-3 text-xs">
+          <div class="fg-card rounded-2xl p-4 flex justify-between items-center"><span>${t('Actual balance','實際餘額')}</span><input id="recInput" type="number" value="${acc.bal}" oninput="const d=Number(this.value||0)-${acc.bal};document.getElementById('recDiff').textContent=(d>=0?'+':'-')+'NT$ '+Math.abs(d).toLocaleString()" class="w-28 text-right font-bold text-base tnum bg-transparent outline-none"/></div>
+          <div class="p-3 rounded-2xl fg-sub flex justify-between font-bold tnum"><span>${t('Adjustment diff','對帳差額')}</span><span id="recDiff">NT$ 0</span></div>
+          <button onclick="snapshotForUndo();const a=state.accounts.find(x=>x.id==='${acc.id}');a.bal=Number(document.getElementById('recInput').value||a.bal);closeSheet();render();showToast(t('Reconciled '+a.name,'已完成 '+tAcc(a.name)+' 對帳'))" class="w-full py-3.5 rounded-full fg-hero font-bold">${t('Complete reconciliation','完成對帳')}</button>
+        </div>
+      `;
+    }
+
+    function closeSheet() {
+      state.editingTxnId = null;
+      const sb = document.getElementById('sheetBody');
+      sb.style.transform = '';
+      document.getElementById('sheetBackdrop').classList.add('hidden');
+    }
+
+    (() => {
+      let sy = 0, dy = 0;
+      const sb = document.getElementById('sheetBody');
+      sb.addEventListener('touchstart', e => { if (sb.scrollTop <= 0) { sy = e.touches[0].clientY; dy = 0; sb.style.transition = 'none'; } }, { passive: true });
+      sb.addEventListener('touchmove', e => { if (sy) { dy = Math.max(0, e.touches[0].clientY - sy); if (dy > 0) sb.style.transform = `translateY(${dy}px)`; } }, { passive: true });
+      sb.addEventListener('touchend', () => { if (!sy) return; sb.style.transition = 'transform 0.2s ease'; if (dy > 75) closeSheet(); else sb.style.transform = ''; sy = 0; });
+    })();
+
+    applyAppearance();
+    render();
+  </script>
+</body>
+</html>

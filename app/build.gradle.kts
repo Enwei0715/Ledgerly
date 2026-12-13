@@ -14,11 +14,11 @@ fun versionProp(key: String): String? = versionLines.firstOrNull { it.startsWith
 val appVersionName = "${versionProp("versionMajorMinor") ?: "2.2"}.${(buildNumber - (versionProp("patchBase")?.toIntOrNull() ?: 0)).coerceAtLeast(0)}"
 
 android {
-    namespace = "com.enwei.moneymanager"
+    namespace = "com.enwei.ledgerly"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.enwei.moneymanager"
+        applicationId = "com.enwei.ledgerly"
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
@@ -58,6 +58,9 @@ android {
             buildConfigField("Boolean", "SELF_UPDATE", "true")
             // 贊助連結（只在 GitHub 版顯示；空字串＝不顯示）
             buildConfigField("String", "SPONSOR_URL", "\"\"")
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
         }
         create("play") {
             dimension = "dist"
@@ -92,6 +95,9 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // BouncyCastle 只用來產生配對憑證：不需要它附帶的訊息檔與後量子演算法資料
         resources.excludes += "/org/bouncycastle/**"
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 
@@ -125,17 +131,18 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+    implementation("net.zetetic:sqlcipher-android:4.6.1")
+    implementation("androidx.sqlite:sqlite-ktx:2.4.0")
     implementation(libs.work.runtime)
     implementation(libs.okhttp)
-    // Shizuku：不用電腦取得 adb 權限（一鍵開啟讀取敏感通知）
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
     // 試驗：用手機自己的無線偵錯解除通知隱藏（spike/adb-unlock）
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation(libs.junit)
 }
 
@@ -149,7 +156,7 @@ fun firebaseConfig(): Map<String, String> {
         val j = groovy.json.JsonSlurper().parse(f) as Map<String, Any?>
         val project = (j["project_info"] as Map<String, Any?>)["project_id"]?.toString().orEmpty()
         val clients = j["client"] as List<Map<String, Any?>>
-        val c = clients.firstOrNull { ((it["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] == "com.enwei.moneymanager" }
+        val c = clients.firstOrNull { ((it["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] == "com.enwei.ledgerly" }
             ?: clients.first()
         val key = (c["api_key"] as List<Map<String, Any?>>).first()["current_key"]?.toString().orEmpty()
         val oauth = (c["oauth_client"] as? List<Map<String, Any?>>).orEmpty() +

@@ -1,0 +1,1425 @@
+package com.enwei.ledgerly.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.Icon
+import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
+import com.enwei.ledgerly.ui.components.SpotlightWalkthroughOverlay
+import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.enwei.ledgerly.LedgerlyApp
+import com.enwei.ledgerly.security.AppLockController
+import com.enwei.ledgerly.ui.components.BiometricLockOverlay
+import com.enwei.ledgerly.ui.components.FloatingNavDock
+import com.enwei.ledgerly.ui.components.GlassAlertDialog
+import com.enwei.ledgerly.ui.components.PrimaryTab
+import com.enwei.ledgerly.ui.components.QuickAddRadialMenuOverlay
+import com.enwei.ledgerly.ui.effects.LedgerlyMotion
+import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
+import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.gestureFocusBlur
+import com.enwei.ledgerly.ui.effects.rememberLedgerlyHaptics
+import com.enwei.ledgerly.ui.screens.AccountDetailScreen
+import com.enwei.ledgerly.ui.screens.AiStockReportScreen
+import com.enwei.ledgerly.ui.screens.AssetsScreen
+import com.enwei.ledgerly.ui.screens.CalendarScreen
+import com.enwei.ledgerly.ui.screens.FilterSearchScreen
+import com.enwei.ledgerly.ui.screens.LedgerHomeScreen
+import com.enwei.ledgerly.ui.screens.OnboardingScreen
+import com.enwei.ledgerly.ui.screens.PendingReviewScreen
+import com.enwei.ledgerly.ui.screens.QuickAddScreen
+import com.enwei.ledgerly.ui.screens.SettingsScreen
+import com.enwei.ledgerly.ui.screens.SplitLedgerScreen
+import com.enwei.ledgerly.ui.screens.StatisticsMapScreen
+import com.enwei.ledgerly.ui.screens.StockDetailScreen
+import com.enwei.ledgerly.ui.screens.StocksScreen
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.LedgerlyThemePalette
+import com.enwei.ledgerly.ui.theme.LocalLedgerlyStrings
+import com.enwei.ledgerly.ui.theme.stringsForLanguageCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private object Routes {
+    const val LEDGER = "ledger"
+    const val ASSETS = "assets"
+    const val STOCKS = "stocks"
+    const val SETTINGS = "settings"
+    const val QUICK_ADD = "quick_add"
+    const val REVIEW = "review"
+    const val STATS = "stats"
+    const val CALENDAR = "calendar"
+    const val FILTER = "filter"
+    const val SPLIT = "split"
+}
+
+private sealed interface SheetPopup {
+    data class QuickAdd(
+        val mode: String = "Expense",
+        val merchant: String = "",
+        val amount: String = "0",
+        val catMain: String = "餐飲",
+        val catSub: String = "餐飲",
+        val editTxId: Long? = null,
+        val accountName: String = "",
+        val dateIso: String = "",
+        val timeText: String = "",
+        val note: String = "",
+    ) : SheetPopup
+
+    data object PendingReview : SheetPopup
+    data object StatsMap : SheetPopup
+    data object Calendar : SheetPopup
+    data class FilterSearch(val initialCategory: String? = null) : SheetPopup
+    data class AccountDetail(val accountId: Long?) : SheetPopup
+    data class StockDetail(val ticker: String?) : SheetPopup
+    data object SplitLedger : SheetPopup
+    data object AiReport : SheetPopup
+    data object Settings : SheetPopup
+}
+
+class MainActivity : FragmentActivity() {
+
+    private val viewModel: LedgerlyViewModel by viewModels {
+        LedgerlyViewModelFactory(application)
+    }
+
+    private var pendingExternalRoute by mutableStateOf<String?>(null)
+    private var pendingFriendInviteCode by mutableStateOf<String?>(null)
+    private var isUnlocked by mutableStateOf(false)
+    private var lastBackgroundMs: Long = 0L
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Permission result handled gracefully */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val initialSettings = LedgerlyApp.repo.settings.value
+        isUnlocked = !AppLockController.isLockEnabled(initialSettings)
+        I18n.init(this, initialSettings.language)
+
+        handleIncomingIntent(intent)
+        requestNotificationsIfNeeded()
+
+        setContent {
+            val state by viewModel.uiState.collectAsState()
+            val isDark = isDarkTheme(state.settings.themeMode)
+            val palette = LedgerlyThemePalette.fromKey(state.settings.themePreset)
+            val lockEnabled = AppLockController.isLockEnabled(state.settings)
+            val needsUnlock = lockEnabled && !isUnlocked
+
+            DisposableEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                )
+                onDispose {}
+            }
+
+            LaunchedEffect(state.settings.language) {
+                I18n.init(this@MainActivity, state.settings.language)
+                applyAppLocale(this@MainActivity, state.settings.language)
+            }
+
+            val screenProtect = state.settings.screenProtect ?: lockEnabled
+            LaunchedEffect(screenProtect) {
+                if (screenProtect) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            val haptics = rememberLedgerlyHaptics(state.settings.hapticsEnabled)
+            val strings = remember(state.settings.language, state.settings.baseCurrency, state.fxRates) {
+                stringsForLanguageCode(
+                    language = state.settings.language,
+                    baseCurrency = state.settings.baseCurrency,
+                    fxRates = state.fxRates,
+                )
+            }
+
+            var crashTrace by remember {
+                mutableStateOf(
+                    runCatching {
+                        val file = File(filesDir, LedgerlyApp.CRASH_FILE)
+                        if (file.exists()) {
+                            file.readText().also { file.delete() }
+                        } else null
+                    }.getOrNull(),
+                )
+            }
+
+            val baseDensity = LocalDensity.current
+            val uiScale = state.settings.uiScale.coerceIn(0.88f, 1.12f)
+            val animatedUiScale by animateFloatAsState(
+                targetValue = uiScale,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                label = "system_ui_scale",
+            )
+            val uiScaleBreath = remember { Animatable(1f) }
+            val uiScaleAlpha = remember { Animatable(1f) }
+            var lastUiScale by remember { mutableStateOf(uiScale) }
+            LaunchedEffect(uiScale) {
+                if (kotlin.math.abs(uiScale - lastUiScale) > 0.005f) {
+                    lastUiScale = uiScale
+                    val alphaJob = launch {
+                        uiScaleAlpha.animateTo(0.90f, tween(90, easing = FastOutSlowInEasing))
+                        uiScaleAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                    uiScaleBreath.animateTo(0.986f, tween(90, easing = FastOutSlowInEasing))
+                    uiScaleBreath.animateTo(
+                        1f,
+                        spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+                    )
+                    alphaJob.join()
+                }
+            }
+            val scaledDensity = remember(baseDensity, animatedUiScale) {
+                Density(baseDensity.density, fontScale = baseDensity.fontScale * animatedUiScale)
+            }
+
+            LedgerlyTheme(
+                darkTheme = isDark,
+                palette = palette,
+                locale = strings.locale,
+                fontStyle = state.settings.fontStyle,
+            ) {
+                CompositionLocalProvider(
+                    LocalDensity provides scaledDensity,
+                    LocalLedgerlyHaptics provides haptics,
+                    LocalLedgerlyStrings provides strings,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = uiScaleBreath.value
+                                scaleY = uiScaleBreath.value
+                                alpha = uiScaleAlpha.value
+                            },
+                    ) {
+                        MainRoot(
+                            state = state,
+                            isDark = isDark,
+                            needsUnlock = needsUnlock,
+                            pendingRoute = pendingExternalRoute,
+                            pendingFriendCode = pendingFriendInviteCode,
+                            onConsumePendingRoute = { pendingExternalRoute = null },
+                            onConsumeFriendCode = { pendingFriendInviteCode = null },
+                            onUnlocked = { isUnlocked = true },
+                            viewModel = viewModel,
+                        )
+                    }
+
+                    crashTrace?.let { trace ->
+                        val isCrashZh = state.settings.language != 2 &&
+                            (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
+                        GlassAlertDialog(
+                            onDismissRequest = { crashTrace = null },
+                            title = { Text(if (isCrashZh) "上次發生異常中斷" else "Unexpected Error Detected") },
+                            text = {
+                                Column(
+                                    modifier = Modifier
+                                        .height(220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    Text(
+                                        text = if (isCrashZh) {
+                                            "已過濾敏感情資。您可以複製診斷資訊以協助除錯："
+                                        } else {
+                                            "Sensitive info redacted. Copy diagnostics for debugging:"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = trace.take(1500),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { crashTrace = null }) {
+                                    Text(if (isCrashZh) "忽略" else "Ignore")
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Ledgerly Crash", trace))
+                                        crashTrace = null
+                                    },
+                                ) {
+                                    Text(if (isCrashZh) "複製並關閉" else "Copy & Close")
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val data = intent?.data
+        if (data != null && data.scheme == "ledgerly" && data.host == "friend") {
+            val code = data.lastPathSegment?.trim()?.takeIf { it.isNotEmpty() }
+            if (code != null) {
+                pendingFriendInviteCode = code
+                pendingExternalRoute = Routes.SPLIT
+                return
+            }
+        }
+        pendingExternalRoute = mapExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val settings = LedgerlyApp.repo.settings.value
+        if (AppLockController.isLockEnabled(settings) && lastBackgroundMs > 0L) {
+            val elapsedMs = System.currentTimeMillis() - lastBackgroundMs
+            if (elapsedMs >= settings.lockDelaySec * 1000L) {
+                isUnlocked = false
+            }
+        }
+        lastBackgroundMs = 0L
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lastBackgroundMs = System.currentTimeMillis()
+    }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun mapExternalRoute(raw: String?): String? {
+        val r = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return when {
+            r == "add" || r == "quick_add" -> Routes.QUICK_ADD
+            r == "pending" || r == "review" -> Routes.REVIEW
+            r == "stats" || r == "analytics" -> Routes.STATS
+            r == "stocks" -> Routes.STOCKS
+            r == "assets" || r == "accounts" -> Routes.ASSETS
+            r == "settings" || r == "more" -> Routes.SETTINGS
+            r == "split" || r == "loans" -> Routes.SPLIT
+            r == "calendar" -> Routes.CALENDAR
+            r == "search" || r == "filter" -> Routes.FILTER
+            r.startsWith("txn/") -> Routes.LEDGER
+            else -> Routes.LEDGER
+        }
+    }
+
+    companion object {
+        const val EXTRA_ROUTE = "route"
+    }
+}
+
+@Composable
+private fun MainRoot(
+    state: LedgerlyUiState,
+    isDark: Boolean,
+    needsUnlock: Boolean,
+    pendingRoute: String?,
+    pendingFriendCode: String?,
+    onConsumePendingRoute: () -> Unit,
+    onConsumeFriendCode: () -> Unit,
+    onUnlocked: () -> Unit,
+    viewModel: LedgerlyViewModel,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var showReplayOnboarding by rememberSaveable { mutableStateOf(false) }
+    var popupStack by remember { mutableStateOf<List<SheetPopup>>(emptyList()) }
+    var radialActive by remember { mutableStateOf(false) }
+    var radialHovered by remember { mutableIntStateOf(-1) }
+
+    val showStocksTab = state.settings.featureStocks
+    val visibleTabs = remember(showStocksTab) {
+        buildList {
+            add(PrimaryTab.LEDGER)
+            add(PrimaryTab.ASSETS)
+            if (showStocksTab) add(PrimaryTab.STOCKS)
+        }
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleTabs.size })
+
+    val pushPopup: (SheetPopup) -> Unit = { popup ->
+        popupStack = popupStack + popup
+    }
+    val popPopup: () -> Unit = {
+        if (popupStack.isNotEmpty()) {
+            popupStack = popupStack.dropLast(1)
+        }
+    }
+
+    fun openQuickAdd(
+        mode: String = "Expense",
+        merchant: String = "",
+        amount: String = "0",
+        catMain: String = "餐飲",
+        catSub: String = "餐飲",
+        editTxId: Long? = null,
+        accountName: String = "",
+        dateIso: String = "",
+        timeText: String = "",
+        note: String = "",
+    ) {
+        pushPopup(
+            SheetPopup.QuickAdd(
+                mode = mode,
+                merchant = merchant,
+                amount = amount,
+                catMain = catMain,
+                catSub = catSub,
+                editTxId = editTxId,
+                accountName = accountName,
+                dateIso = dateIso,
+                timeText = timeText,
+                note = note,
+            ),
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        delay(400)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                com.enwei.ledgerly.data.PlaceHints.samples(ctx)
+                com.enwei.ledgerly.data.PlaceHints.merchantPins()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingRoute, needsUnlock) {
+        if (!needsUnlock && pendingRoute != null) {
+            when (pendingRoute) {
+                Routes.QUICK_ADD -> openQuickAdd()
+                Routes.REVIEW -> pushPopup(SheetPopup.PendingReview)
+                Routes.STATS -> pushPopup(SheetPopup.StatsMap)
+                Routes.CALENDAR -> pushPopup(SheetPopup.Calendar)
+                Routes.FILTER -> pushPopup(SheetPopup.FilterSearch())
+                Routes.SPLIT -> pushPopup(SheetPopup.SplitLedger)
+                Routes.ASSETS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0))
+                Routes.STOCKS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0))
+                Routes.SETTINGS -> pushPopup(SheetPopup.Settings)
+                else -> pagerState.animateScrollToPage(0)
+            }
+            onConsumePendingRoute()
+        }
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    val hasModalOverlay = needsUnlock || popupStack.any { it is SheetPopup.PendingReview || it is SheetPopup.QuickAdd }
+    val backdropProgress by animateFloatAsState(
+        targetValue = if (hasModalOverlay) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        label = "main_backdrop_depth",
+    )
+    val radialBlurProgress by animateFloatAsState(
+        targetValue = if (radialActive && popupStack.isEmpty()) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        label = "radial_focus_blur",
+    )
+
+    val isShowingOnboarding = (state.isLoaded && !state.settings.onboarded) || showReplayOnboarding
+    var showWalkthrough by remember { mutableStateOf(false) }
+    var showWelcomeSplash by remember { mutableStateOf(false) }
+    var splashShouldStartWalkthrough by remember { mutableStateOf(false) }
+    val walkthroughAnchors = remember { mutableStateMapOf<String, Rect>() }
+    var heroCollapsedTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showWelcomeSplash) {
+        if (showWelcomeSplash) {
+            kotlinx.coroutines.delay(1550)
+            showWelcomeSplash = false
+            if (splashShouldStartWalkthrough) {
+                splashShouldStartWalkthrough = false
+                showWalkthrough = true
+            }
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = isShowingOnboarding,
+            transitionSpec = {
+                fadeIn(tween(320)) togetherWith fadeOut(tween(240))
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "onboarding_to_home_transition",
+        ) { onboardingActive ->
+        if (onboardingActive) {
+            OnboardingScreen(
+                settings = state.settings,
+                isDark = isDark,
+                cloudUser = state.cloudUser,
+                onCloudSignIn = { viewModel.signInCloud(ctx) },
+                onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
+                onFinish = {
+                    scope.launch {
+                        pagerState.scrollToPage(0)
+                    }
+                    val firstTimeFinish = !state.settings.onboarded
+                    showReplayOnboarding = false
+                    if (firstTimeFinish) {
+                        viewModel.updateSettings { it.copy(onboarded = true) }
+                    }
+                    splashShouldStartWalkthrough = firstTimeFinish
+                    showWelcomeSplash = true
+                },
+            )
+        } else {
+            val activeTab = visibleTabs.getOrElse(pagerState.currentPage) { PrimaryTab.LEDGER }
+            val pagerPosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, (visibleTabs.size - 1).coerceAtLeast(0).toFloat())
+
+            val safeBackdrop = backdropProgress.coerceIn(0f, 1f)
+            val safeRadialBlur = radialBlurProgress.coerceIn(0f, 1f)
+            LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { sheetBackdropMod ->
+                LiquidGlassBackdrop(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(sheetBackdropMod)
+                        .graphicsLayer {
+                            val modalS = 1f - 0.042f * safeBackdrop
+                            scaleX = modalS
+                            scaleY = modalS
+                        }
+                        .clip(RoundedCornerShape((28f * safeBackdrop).coerceAtLeast(0f).dp))
+                        .gestureFocusBlur(safeBackdrop, maxBlur = 18.dp, minScale = 1f),
+                ) { backdropSourceModifier ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(backdropSourceModifier)
+                            .gestureFocusBlur(safeRadialBlur * 0.9f, maxBlur = 18.dp, minScale = 1f)
+                            .background(MaterialTheme.colorScheme.background),
+                    ) {
+                        HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { pageIndex ->
+                        val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                            .coerceIn(-1f, 1f)
+                        val absOff = abs(pageOffset)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val s = 1f - absOff * 0.055f
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = 1f - absOff * 0.24f
+                                    translationX = pageOffset * (-18.dp.toPx())
+                                },
+                        ) {
+                            when (visibleTabs.getOrElse(pageIndex) { PrimaryTab.LEDGER }) {
+                            PrimaryTab.LEDGER -> LedgerHomeScreen(
+                                state = state,
+                                onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
+                                onTogglePrivacyMask = {
+                                    viewModel.togglePrivacyMask()
+                                },
+                                onQuickAdd = { openQuickAdd() },
+                                onOpenStats = { pushPopup(SheetPopup.StatsMap) },
+                                onOpenReview = { pushPopup(SheetPopup.PendingReview) },
+                                onOpenSplit = { pushPopup(SheetPopup.SplitLedger) },
+                                onOpenCalendar = { pushPopup(SheetPopup.Calendar) },
+                                onOpenFilter = { pushPopup(SheetPopup.FilterSearch(null)) },
+                                onOpenSettings = { pushPopup(SheetPopup.Settings) },
+                                onEditTransaction = { tx ->
+                                    val amtStr = if (tx.amount % 1.0 == 0.0) {
+                                        tx.amount.toInt().toString()
+                                    } else {
+                                        "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
+                                    }
+                                    val modeName = when (tx.kind) {
+                                        "INCOME" -> "Income"
+                                        "TRANSFER" -> "Transfer"
+                                        "IOU" -> "IOU"
+                                        else -> "Expense"
+                                    }
+                                    val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
+                                        ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
+                                        ?: tx.categorySub.ifBlank { "餐飲" }
+                                    openQuickAdd(
+                                        mode = modeName,
+                                        merchant = tx.title,
+                                        amount = amtStr,
+                                        catMain = mainCat,
+                                        catSub = tx.categorySub.ifBlank { mainCat },
+                                        editTxId = tx.id,
+                                        accountName = tx.accountName,
+                                        dateIso = tx.dateIso,
+                                        timeText = tx.timeText,
+                                        note = tx.note,
+                                    )
+                                },
+                                onHeroAnchorBounds = { rect ->
+                                    walkthroughAnchors["hero"] = rect
+                                },
+                                onSettingsAnchorBounds = { rect ->
+                                    walkthroughAnchors["dock_settings"] = rect
+                                },
+                                onSplitAnchorBounds = { rect ->
+                                    walkthroughAnchors["home_split"] = rect
+                                },
+                                onSaveMonthlyBudget = { cap ->
+                                    viewModel.updateSettings { st ->
+                                        st.copy(budgets = st.budgets + (0L to cap * 100L))
+                                    }
+                                },
+                                onHeroCollapsed = { heroCollapsedTick++ },
+                                onDeleteTransaction = { uiTx ->
+                                    val isSnackZh = state.settings.language != 2 &&
+                                        (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
+                                    viewModel.deleteTransaction(uiTx.id) { deletedEntity ->
+                                        scope.launch {
+                                            val res = snackbarHostState.showSnackbar(
+                                                message = if (isSnackZh) "已刪除 ${uiTx.title}" else "Deleted ${uiTx.title}",
+                                                actionLabel = if (isSnackZh) "復原" else "Undo",
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                            if (res == SnackbarResult.ActionPerformed) {
+                                                viewModel.restoreTransaction(deletedEntity)
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+
+                            PrimaryTab.ASSETS -> AssetsScreen(
+                                state = state,
+                                onTogglePrivacyMask = {
+                                    viewModel.togglePrivacyMask()
+                                },
+                                onAddAccount = { name, cat, bal, sub ->
+                                    viewModel.addAccount(name, cat, bal, sub)
+                                },
+                                onAddAccountFull = { req ->
+                                    viewModel.addAccount(req)
+                                },
+                                onOpenAccountDetail = { accKey ->
+                                    val accId = state.accounts.firstOrNull {
+                                        it.name == accKey || it.id.toString() == accKey
+                                    }?.id
+                                    pushPopup(SheetPopup.AccountDetail(accId))
+                                },
+                                onOpenSettings = { pushPopup(SheetPopup.Settings) },
+                                onAddAccountAnchorBounds = { rect ->
+                                    walkthroughAnchors["assets_add_account"] = rect
+                                },
+                            )
+
+                            PrimaryTab.STOCKS -> StocksScreen(
+                                state = state,
+                                onTogglePrivacyMask = {
+                                    viewModel.togglePrivacyMask()
+                                },
+                                onOpenStockDetail = { ticker ->
+                                    pushPopup(SheetPopup.StockDetail(ticker))
+                                },
+                                onOpenAiReport = { pushPopup(SheetPopup.AiReport) },
+                                onAddHolding = { t, shares, avg -> viewModel.addHolding(t, shares, avg) },
+                                onToggleWatchlist = { t -> viewModel.toggleWatchlist(t) },
+                                onSyncNews = { viewModel.refreshMarketAndNews() },
+                                onAutoRefreshQuotes = { viewModel.refreshMarketAndNews(silent = true) },
+                                onSaveFeeSettings = { discount, minFee, oddMinFee ->
+                                    viewModel.updateSettings {
+                                        it.copy(
+                                            feeDiscount = discount,
+                                            minFee = minFee,
+                                            oddLotMinFee = oddMinFee,
+                                        )
+                                    }
+                                },
+                                onOpenSettings = { pushPopup(SheetPopup.Settings) },
+                            )
+                            }
+                        }
+                    }
+
+                    // Light vertical dissolve behind FloatingNavDock (preserves card visibility for real frosted blur)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+
+                // Liquid Glass Snackbar above dock (QuickAdd-matched translucent frost)
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 104.dp, start = 16.dp, end = 16.dp),
+                ) { data ->
+                    val ext = LedgerlyTheme.colors
+                    val colors = MaterialTheme.colorScheme
+                    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.54f) else Color(0xFFF3F6F3).copy(alpha = 0.66f),
+                        blurRadius = 26.dp,
+                        borderOverride = androidx.compose.foundation.BorderStroke(
+                            0.75.dp,
+                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+                        ),
+                        shadowElevation = 10.dp,
+                        showGlossyHighlight = false,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = data.visuals.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            data.visuals.actionLabel?.let { actLabel ->
+                                TextButton(
+                                    onClick = { data.performAction() },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = actLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = accent,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (radialBlurProgress > 0.005f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = radialBlurProgress * if (isDark) 0.30f else 0.15f)),
+                    )
+                }
+
+                // Long-press radial 4-mode Quick-Add bubbles fanning out from FAB
+                QuickAddRadialMenuOverlay(
+                    fabBounds = walkthroughAnchors["dock_quickadd"],
+                    isLeftHandMode = state.settings.leftHanded,
+                    active = radialActive && popupStack.isEmpty(),
+                    hoveredIndex = radialHovered,
+                )
+
+                // Liquid Glass Floating Nav Dock synchronized live with HorizontalPager
+                AnimatedVisibility(
+                    visible = popupStack.isEmpty(),
+                    enter = slideInVertically(
+                        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    ) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    FloatingNavDock(
+                        currentTab = activeTab,
+                        isLeftHandMode = state.settings.leftHanded,
+                        showStocksTab = showStocksTab,
+                        pagerPosition = pagerPosition,
+                        radialActive = radialActive && popupStack.isEmpty(),
+                        onAnchorBounds = { id, rect -> walkthroughAnchors[id] = rect },
+                        onSelectTab = { tab ->
+                            val targetIdx = visibleTabs.indexOf(tab)
+                            val cur = pagerState.currentPage
+                            if (targetIdx >= 0 && targetIdx != cur) {
+                                scope.launch {
+                                    if (abs(targetIdx - cur) > 1) {
+                                        pagerState.scrollToPage(if (targetIdx > cur) targetIdx - 1 else targetIdx + 1)
+                                    }
+                                    pagerState.animateScrollToPage(
+                                        page = targetIdx,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.82f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                        onQuickAdd = { openQuickAdd() },
+                        onQuickAddMode = { mode -> openQuickAdd(mode = mode) },
+                        onRadialStateChange = { act, idx ->
+                            radialActive = act
+                            radialHovered = idx
+                        },
+                    )
+                }
+
+                // Subtle depth dim so frosted popups still refract rich blurred color behind them
+                if (backdropProgress > 0.005f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = backdropProgress * if (isDark) 0.34f else 0.16f)),
+                    )
+                }
+            } // end inner LiquidGlassBackdrop
+
+            // Smooth upward-glide transition for full-screen QuickAdd (zero janky corner-scale clip)
+            BackHandler(enabled = popupStack.isNotEmpty()) {
+                popPopup()
+            }
+
+            val topPopup = popupStack.lastOrNull()
+            val quickAddVisible = topPopup is SheetPopup.QuickAdd
+
+            AnimatedVisibility(
+                visible = quickAddVisible,
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { it / 3 },
+                ) + fadeIn(tween(180)),
+                exit = androidx.compose.animation.slideOutVertically(
+                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                    targetOffsetY = { it / 3 },
+                ) + fadeOut(tween(140)),
+            ) {
+                val q = topPopup as? SheetPopup.QuickAdd
+                if (q != null) {
+                    QuickAddScreen(
+                        state = state,
+                        initialMode = q.mode,
+                        initialMerchant = q.merchant,
+                        initialAmount = q.amount,
+                        initialCatMain = q.catMain,
+                        initialCatSub = q.catSub,
+                        editingTxId = q.editTxId,
+                        initialAccount = q.accountName,
+                        initialDateIso = q.dateIso,
+                        initialTimeText = q.timeText,
+                        initialNote = q.note,
+                        recentMerchants = viewModel.recentMerchantPresets(),
+                        onAddCategory = { isIncome, mainName, subName ->
+                            viewModel.addCustomCategory(isIncome, mainName, subName)
+                        },
+                        onDeleteCategory = { isIncome, subName ->
+                            viewModel.deleteCustomCategory(isIncome, subName)
+                        },
+                        onReorderCategories = { ordered -> viewModel.reorderCategories(ordered) },
+                        onDeleteCategories = { ids -> viewModel.deleteCategoriesByIds(ids) },
+                        onAddAccountFull = { req -> viewModel.addAccount(req) },
+                        onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
+                        onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+                        onReorderAccounts = { ordered -> viewModel.reorderAccounts(ordered) },
+                        onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
+                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
+                            val editId = q.editTxId
+                            if (editId != null) {
+                                viewModel.updateTransaction(
+                                    id = editId,
+                                    merchant = merch,
+                                    amountTwd = amt,
+                                    categorySub = cSub,
+                                    accountName = acc,
+                                    note = note,
+                                )
+                            } else {
+                                viewModel.saveQuickTransaction(
+                                    kind = kind,
+                                    amountTwd = amt,
+                                    merchant = merch,
+                                    catMain = cMain,
+                                    catSub = cSub,
+                                    accountName = acc,
+                                    toAccountName = toAcc,
+                                    iouLent = lent,
+                                    iouContact = contact,
+                                    dateIso = dateIso,
+                                    timeText = time,
+                                    note = note,
+                                )
+                            }
+                        },
+                        onClose = popPopup,
+                    )
+                }
+            }
+
+            // Non-QuickAdd Sheet & Deep-Detail overlays
+            val sheetPopup = if (topPopup is SheetPopup.QuickAdd) {
+                popupStack.dropLast(1).lastOrNull { it !is SheetPopup.QuickAdd }
+            } else {
+                topPopup
+            }
+
+            AnimatedContent(
+                targetState = sheetPopup,
+                transitionSpec = {
+                    val isDeepDetail = targetState is SheetPopup.AccountDetail ||
+                        targetState is SheetPopup.StockDetail ||
+                        targetState is SheetPopup.AiReport ||
+                        targetState is SheetPopup.StatsMap ||
+                        targetState is SheetPopup.Calendar ||
+                        targetState is SheetPopup.FilterSearch ||
+                        targetState is SheetPopup.SplitLedger ||
+                        targetState is SheetPopup.Settings
+                    val wasDeepDetail = initialState is SheetPopup.AccountDetail ||
+                        initialState is SheetPopup.StockDetail ||
+                        initialState is SheetPopup.AiReport ||
+                        initialState is SheetPopup.StatsMap ||
+                        initialState is SheetPopup.Calendar ||
+                        initialState is SheetPopup.FilterSearch ||
+                        initialState is SheetPopup.SplitLedger ||
+                        initialState is SheetPopup.Settings
+                    val pushTransform = when {
+                        targetState == null && wasDeepDetail ->
+                            EnterTransition.None togetherWith fadeOut(tween(220, easing = FastOutSlowInEasing))
+                        targetState == null ->
+                            EnterTransition.None togetherWith (slideOutVertically(tween(210, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(170)))
+                        isDeepDetail && wasDeepDetail ->
+                            fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(220, easing = FastOutSlowInEasing))
+                        isDeepDetail ->
+                            fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
+                                ExitTransition.None
+                        else ->
+                            (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(160)))
+                    }
+                    pushTransform using null
+                },
+                label = "sheet_popup_host",
+            ) { popup ->
+                when (popup) {
+                    null -> Unit
+                    is SheetPopup.QuickAdd -> Unit
+                    SheetPopup.PendingReview -> PendingReviewScreen(
+                        state = state,
+                        onConfirmItem = { viewModel.confirmPendingItem(it) },
+                        onDismissItem = { viewModel.dismissPendingItem(it) },
+                        onConfirmAll = { viewModel.confirmAllPending() },
+                        onEditItem = { item ->
+                            popPopup()
+                            openQuickAdd(
+                                mode = "Expense",
+                                merchant = item.merchant,
+                                amount = item.amount.toInt().toString(),
+                                catMain = item.categoryMain,
+                                catSub = item.categorySub,
+                                editTxId = item.id,
+                                accountName = item.accountName,
+                            )
+                        },
+                        onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
+                        onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
+                        onClose = popPopup,
+                    )
+
+                    SheetPopup.StatsMap -> StatisticsMapScreen(
+                        state = state,
+                        onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
+                        onOpenFilterForCategory = { cat ->
+                            pushPopup(SheetPopup.FilterSearch(cat))
+                        },
+                        onEditTransaction = { tx ->
+                            val amtStr = if (tx.amount % 1.0 == 0.0) {
+                                tx.amount.toInt().toString()
+                            } else {
+                                "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
+                            }
+                            val modeName = when (tx.kind) {
+                                "INCOME" -> "Income"
+                                "TRANSFER" -> "Transfer"
+                                "IOU" -> "IOU"
+                                else -> "Expense"
+                            }
+                            val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
+                                ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
+                                ?: tx.categorySub.ifBlank { "餐飲" }
+                            openQuickAdd(
+                                mode = modeName,
+                                merchant = tx.title,
+                                amount = amtStr,
+                                catMain = mainCat,
+                                catSub = tx.categorySub.ifBlank { mainCat },
+                                editTxId = tx.id,
+                                accountName = tx.accountName,
+                                dateIso = tx.dateIso,
+                                timeText = tx.timeText,
+                                note = tx.note,
+                            )
+                        },
+                        onClose = popPopup,
+                    )
+
+                    SheetPopup.Calendar -> CalendarScreen(
+                        state = state,
+                        onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
+                        onClose = popPopup,
+                    )
+
+                    is SheetPopup.FilterSearch -> FilterSearchScreen(
+                        state = state,
+                        initialCategory = popup.initialCategory,
+                        onSearchHistory = { q -> viewModel.searchHistory(q) },
+                        onClose = popPopup,
+                    )
+
+                    is SheetPopup.AccountDetail -> AccountDetailScreen(
+                        state = state,
+                        initialAccountId = popup.accountId,
+                        onTransferFromAccount = { accName ->
+                            openQuickAdd(mode = "Transfer", merchant = "$accName 轉帳")
+                        },
+                        onClose = popPopup,
+                    )
+
+                    is SheetPopup.StockDetail -> StockDetailScreen(
+                        state = state,
+                        initialTicker = popup.ticker,
+                        onToggleWatchlist = { t -> viewModel.toggleWatchlist(t) },
+                        onSavePriceAlert = { t, above, below, enabled ->
+                            viewModel.savePriceAlert(t, above, below, enabled)
+                        },
+                        onClose = popPopup,
+                    )
+
+                    SheetPopup.SplitLedger -> SplitLedgerScreen(
+                        state = state,
+                        onAddSplit = { friend, title, total -> viewModel.addSplit(friend, title, total) },
+                        onSettleAll = { viewModel.settleAllSplits() },
+                        onClose = popPopup,
+                        onRefreshFriends = { viewModel.refreshFriends() },
+                        onAddFriendByCode = { code -> viewModel.addFriendByCode(code) },
+                        onAcceptFriendRequest = { f -> viewModel.acceptFriendRequest(f) },
+                        onRemoveFriendRequest = { f -> viewModel.removeFriendRequest(f) },
+                        onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
+                        onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
+                        onCloudSignIn = { viewModel.signInCloud(ctx) },
+                        onShowMessage = { msg -> viewModel.postStatusMessage(msg) },
+                        initialFriendCode = pendingFriendCode,
+                        onConsumeInitialFriendCode = onConsumeFriendCode,
+                    )
+
+                    SheetPopup.AiReport -> AiStockReportScreen(
+                        state = state,
+                        onSyncNews = { viewModel.refreshMarketAndNews() },
+                        onOpenStockDetail = { ticker ->
+                            pushPopup(SheetPopup.StockDetail(ticker))
+                        },
+                        onAskStockAi = { q -> viewModel.askServerStockAi(q) },
+                        onRequestLogin = { viewModel.signInCloud(ctx) },
+                        onClose = popPopup,
+                    )
+
+                    SheetPopup.Settings -> SettingsScreen(
+                        state = state,
+                        isDark = isDark,
+                        onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
+                        onToggleThemeDark = { nextDark ->
+                            viewModel.updateSettings {
+                                it.copy(themeMode = if (nextDark) 2 else 1)
+                            }
+                        },
+                        onOpenSplit = { pushPopup(SheetPopup.SplitLedger) },
+                        onSyncNews = { viewModel.refreshMarketAndNews() },
+                        onExportBackupUri = { uri ->
+                            val isExpZh = state.settings.language != 2 &&
+                                (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
+                            viewModel.exportEncryptedBackupToUri(ctx, uri) { res ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (res.isSuccess) {
+                                            if (isExpZh) "已匯出加密備份檔案" else "Encrypted backup exported"
+                                        } else {
+                                            friendlyError(res.exceptionOrNull() ?: Exception(if (isExpZh) "備份匯出失敗" else "Backup export failed"))
+                                        },
+                                    )
+                                }
+                            }
+                        },
+                        onImportBackupUri = { uri, pw, cb ->
+                            viewModel.importEncryptedBackupFromUri(ctx, uri, pw, cb)
+                        },
+                        onCheckUpdate = { cb -> viewModel.checkAppUpdate(cb) },
+                        onDownloadAndInstallUpdate = { info, onProg, cb ->
+                            viewModel.downloadAndInstallUpdate(ctx, info, onProg, cb)
+                        },
+                        onCloudSignIn = { viewModel.signInCloud(ctx) },
+                        onCloudSignOut = { viewModel.signOutCloud() },
+                        onReplayOnboarding = {
+                            popPopup()
+                            showReplayOnboarding = true
+                        },
+                        onReplayWalkthrough = {
+                            popPopup()
+                            scope.launch { pagerState.scrollToPage(0) }
+                            showWalkthrough = true
+                        },
+                        onOpenAccountDetail = { accId -> pushPopup(SheetPopup.AccountDetail(accId)) },
+                        onAddAccountFull = { req -> viewModel.addAccount(req) },
+                        onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
+                        onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+                        onReorderAccounts = { ordered -> viewModel.reorderAccounts(ordered) },
+                        onAddCategory = { isInc, main, sub -> viewModel.addCustomCategory(isInc, main, sub) },
+                        onDeleteCategory = { isInc, sub -> viewModel.deleteCustomCategory(isInc, sub) },
+                        onReorderCategories = { ordered -> viewModel.reorderCategories(ordered) },
+                        onDeleteCategories = { ids -> viewModel.deleteCategoriesByIds(ids) },
+                        onClose = popPopup,
+                    )
+                }
+            }
+
+            if (showWalkthrough && !isShowingOnboarding && !needsUnlock) {
+                SpotlightWalkthroughOverlay(
+                    anchors = walkthroughAnchors,
+                    showStocksTab = showStocksTab,
+                    heroCollapsedSignal = heroCollapsedTick,
+                    onStepTargetTab = { anchorKey ->
+                        if (anchorKey == "quickadd_map") {
+                            if (popupStack.none { it is SheetPopup.QuickAdd }) {
+                                popupStack = listOf(SheetPopup.QuickAdd())
+                            }
+                        } else {
+                            if (popupStack.isNotEmpty()) {
+                                popupStack = emptyList()
+                            }
+                            val targetPage = when (anchorKey) {
+                                "dock_assets", "assets_add_account" -> visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0)
+                                "dock_stocks" -> visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0)
+                                else -> 0
+                            }
+                            if (pagerState.currentPage != targetPage) {
+                                scope.launch { pagerState.animateScrollToPage(targetPage) }
+                            }
+                        }
+                    },
+                    onFinish = {
+                        popupStack = emptyList()
+                        scope.launch { pagerState.scrollToPage(0) }
+                        showWalkthrough = false
+                    },
+                )
+            }
+            } // end outer sheet LiquidGlassBackdrop
+        }
+        }
+
+        AnimatedVisibility(
+            visible = showWelcomeSplash,
+            enter = fadeIn(tween(300, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(360, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val isSplashZh = state.settings.language != 2 &&
+                (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
+            val splashExt = LedgerlyTheme.colors
+            val splashAccent = if (isDark) splashExt.brandLime else splashExt.brandForest
+            val splashColors = MaterialTheme.colorScheme
+            val splashDensity = LocalDensity.current
+
+            var splashEntered by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { splashEntered = true }
+
+            val emblemScale by animateFloatAsState(
+                targetValue = if (splashEntered) 1f else 0.72f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+                label = "splash_emblem_scale",
+            )
+            val emblemAlpha by animateFloatAsState(
+                targetValue = if (splashEntered) 1f else 0f,
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                label = "splash_emblem_alpha",
+            )
+            val iconRotation by animateFloatAsState(
+                targetValue = if (splashEntered) 0f else -16f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "splash_icon_rotation",
+            )
+            val titleAlpha by animateFloatAsState(
+                targetValue = if (splashEntered) 1f else 0f,
+                animationSpec = tween(360, delayMillis = 110, easing = FastOutSlowInEasing),
+                label = "splash_title_alpha",
+            )
+            val titleOffsetPx by animateFloatAsState(
+                targetValue = if (splashEntered) 0f else with(splashDensity) { 16.dp.toPx() },
+                animationSpec = tween(360, delayMillis = 110, easing = FastOutSlowInEasing),
+                label = "splash_title_offset",
+            )
+            val subAlpha by animateFloatAsState(
+                targetValue = if (splashEntered) 1f else 0f,
+                animationSpec = tween(380, delayMillis = 230, easing = FastOutSlowInEasing),
+                label = "splash_sub_alpha",
+            )
+            val subOffsetPx by animateFloatAsState(
+                targetValue = if (splashEntered) 0f else with(splashDensity) { 16.dp.toPx() },
+                animationSpec = tween(380, delayMillis = 230, easing = FastOutSlowInEasing),
+                label = "splash_sub_offset",
+            )
+
+            val haloTransition = rememberInfiniteTransition(label = "splash_halo")
+            val haloScale by haloTransition.animateFloat(
+                initialValue = 0.92f,
+                targetValue = 1.20f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "splash_halo_scale",
+            )
+            val haloAlpha by haloTransition.animateFloat(
+                initialValue = 0.34f,
+                targetValue = 0.08f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "splash_halo_alpha",
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .ambientGlassCanvas(isDark)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            showWelcomeSplash = false
+                            if (splashShouldStartWalkthrough) {
+                                splashShouldStartWalkthrough = false
+                                showWalkthrough = true
+                            }
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(104.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .graphicsLayer {
+                                    scaleX = haloScale * emblemScale
+                                    scaleY = haloScale * emblemScale
+                                    alpha = haloAlpha * emblemAlpha
+                                }
+                                .background(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            splashAccent.copy(alpha = 0.42f),
+                                            splashAccent.copy(alpha = 0.0f),
+                                        ),
+                                    ),
+                                    shape = CircleShape,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = splashAccent.copy(alpha = 0.35f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(28.dp),
+                            tint = if (isDark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.56f),
+                            blurRadius = 24.dp,
+                            borderHighlightAlpha = if (isDark) 0.18f else 0.72f,
+                            shadowElevation = 0.dp,
+                            showGlossyHighlight = false,
+                            modifier = Modifier
+                                .size(76.dp)
+                                .graphicsLayer {
+                                    scaleX = emblemScale
+                                    scaleY = emblemScale
+                                    alpha = emblemAlpha
+                                },
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = splashAccent,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .graphicsLayer { rotationZ = iconRotation },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (isSplashZh) "歡迎來到帳理 Ledgerly" else "Welcome to Ledgerly",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = splashColors.onBackground,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = titleAlpha
+                            translationY = titleOffsetPx
+                        },
+                    )
+                    Text(
+                        text = if (isSplashZh) "一切已就緒，開始掌握你的財務節奏" else "All set. Ready to master your rhythm.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = splashColors.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = subAlpha
+                            translationY = subOffsetPx
+                        },
+                    )
+                }
+            }
+        }
+
+        if (needsUnlock) {
+            BiometricLockOverlay(
+                passcodeHash = state.settings.passcodeHash,
+                biometricEnabled = state.settings.biometric,
+                onUnlocked = onUnlocked,
+            )
+        }
+    }
+}

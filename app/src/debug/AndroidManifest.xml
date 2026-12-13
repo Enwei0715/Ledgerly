@@ -4,8 +4,8 @@
     <application>
         <receiver android:name=".DebugHooks" android:exported="true">
             <intent-filter>
-                <action android:name="com.enwei.moneymanager.DEMO" />
-                <action android:name="com.enwei.moneymanager.NOTIFY" />
+                <action android:name="com.enwei.ledgerly.DEMO" />
+                <action android:name="com.enwei.ledgerly.NOTIFY" />
             </intent-filter>
         </receiver>
     </application>

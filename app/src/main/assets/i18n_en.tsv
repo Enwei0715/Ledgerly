@@ -673,6 +673,12 @@ App 更新	App update
 最高	High
 服飾	Clothing
 期間	Period
+帳本	Ledger
+統計	Statistics
+資產	Assets
+更多	More
+新增記帳	New entry
+設定	Settings
 標準	Standard
 機票	Flights
 機車	Scooter
@@ -4054,3 +4060,18 @@ AI 分類需自備金鑰（帳務不離開手機）	AI sorting needs your own ke
 功能與自動記帳	Features & auto-record
 AI 與投資	AI & investing
 安全、資料與關於	Security, data & about
+快速操作	Quick actions
+關閉快速操作	Close quick actions
+即時記帳	Instant entry
+常用範本	Templates
+待確認佇列	Review queue
+記錄台股	Log stock trade
+金額	Amount
+日預算	Daily budget
+本月淨現金流	Monthly net cash flow
+尚未確認	Not approved yet
+待確認交易	Pending transaction
+點下方「＋」記下第一筆支出，或等待通知自動辨識。	Tap + below to log an expense or wait for notification captures.
+中央「＋」可開啟快速操作，前往即時記帳、常用範本、待確認佇列或台股交易。	Open Quick Actions from the center + button for entry, templates, pending items, or stocks.
+Ledgerly 介面更新	Ledgerly interface update
+記帳、統計、資產、借貸、股票與設定頁面採用新版介面；原有帳務資料與功能保留。	Entry, statistics, assets, debts, stocks and settings now use the refreshed Ledgerly interface. Existing financial data and features are preserved.

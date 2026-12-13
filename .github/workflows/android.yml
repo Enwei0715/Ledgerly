@@ -62,7 +62,7 @@ jobs:
             echo "使用草稿 Release 中保存的簽章金鑰"
           else
             keytool -genkeypair -keystore app/release.jks -alias moneymanager -keyalg RSA -keysize 2048 -validity 36500 \
-              -storepass mm-release-key -keypass mm-release-key -dname "CN=Money Manager, O=Personal"
+              -storepass mm-release-key -keypass mm-release-key -dname "CN=Ledgerly, O=Personal"
             mkdir -p /tmp/key && cp app/release.jks /tmp/key/signing.jks
             gh release create signing-key /tmp/key/signing.jks --repo "$REPO" --draft --title "signing-key" \
               --notes "App 簽章金鑰（自動產生）。請勿刪除：刪除後新版本將無法覆蓋安裝。" --target "${{ github.sha }}"
@@ -142,7 +142,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.enwei.moneymanager
+          packageName: com.enwei.ledgerly
           releaseFiles: dist/*.aab
           track: internal
           status: completed

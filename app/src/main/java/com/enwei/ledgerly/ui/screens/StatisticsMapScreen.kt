@@ -1,0 +1,1861 @@
+package com.enwei.ledgerly.ui.screens
+
+import android.annotation.SuppressLint
+import android.location.LocationManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import com.enwei.ledgerly.data.PlaceHints
+import com.enwei.ledgerly.net.StoreMapClient
+import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.UiTransaction
+import com.enwei.ledgerly.ui.components.GlassFilterPill
+import com.enwei.ledgerly.ui.components.GlassModalSheet
+import com.enwei.ledgerly.ui.components.GlassSegmentedControl
+import com.enwei.ledgerly.ui.components.HeaderGlassPill
+import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
+import com.enwei.ledgerly.ui.components.LedgerlyTileMap
+import com.enwei.ledgerly.ui.components.MapPin
+import com.enwei.ledgerly.ui.components.PeriodPickerDrawer
+import com.enwei.ledgerly.ui.components.SheetScaffold
+import com.enwei.ledgerly.ui.components.SlimActionPill
+import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.TransactionRow
+import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
+import com.enwei.ledgerly.ui.components.verticalEdgeFeather
+import com.enwei.ledgerly.ui.components.verticalScrollbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.enwei.ledgerly.ui.effects.FrostedGlassCard
+import com.enwei.ledgerly.ui.effects.HapticStyle
+import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
+import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.gestureFocusBlur
+import com.enwei.ledgerly.ui.effects.pressableScale
+import com.enwei.ledgerly.ui.theme.AppLocale
+import com.enwei.ledgerly.ui.theme.BrandForest
+import com.enwei.ledgerly.ui.theme.BrandLime
+import com.enwei.ledgerly.ui.theme.ChartEmeraldAccent
+import com.enwei.ledgerly.ui.theme.ChartLeafGreen
+import com.enwei.ledgerly.ui.theme.ChartTrackGreen
+import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
+import java.time.LocalDate
+import kotlin.math.min
+
+private data class CategorySlice(
+    val name: String,
+    val total: Double,
+    val pct: Float,
+    val count: Int,
+    val color: Color,
+)
+
+@Composable
+fun StatisticsMapScreen(
+    state: LedgerlyUiState,
+    onSelectPeriod: (year: Int, month: Int) -> Unit,
+    onOpenFilterForCategory: (String) -> Unit,
+    onEditTransaction: (UiTransaction) -> Unit = {},
+    onClose: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
+    val haptics = LocalLedgerlyHaptics.current
+    val ctx = LocalContext.current
+    val masked = state.settings.privacyMask
+    val isZh = strings.locale == AppLocale.ZH_TW_TWD
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var chartMode by remember { mutableStateOf("EXPENSE") }
+    var statsRange by remember { mutableStateOf("MONTH") } // MONTH, 3M, YEAR, ALL, CUSTOM
+    var customStartDate by remember { mutableStateOf(LocalDate.now().minusMonths(1)) }
+    var customEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var periodPickerOpen by remember { mutableStateOf(false) }
+
+    val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
+    val yearPrefix = remember { "${LocalDate.now().year}-" }
+    val activeTransactions = remember(
+        state.monthTransactions,
+        state.transactions,
+        statsRange,
+        threeMonthCutoff,
+        yearPrefix,
+        customStartDate,
+        customEndDate,
+    ) {
+        when (statsRange) {
+            "3M" -> state.transactions.filter { it.dateIso >= threeMonthCutoff }
+            "YEAR" -> state.transactions.filter { it.dateIso.startsWith(yearPrefix) }
+            "ALL" -> state.transactions
+            "CUSTOM" -> {
+                val lo = minOf(customStartDate, customEndDate).toString()
+                val hi = maxOf(customStartDate, customEndDate).toString()
+                state.transactions.filter { it.dateIso in lo..hi }
+            }
+            else -> state.monthTransactions
+        }
+    }
+    val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, isZh, customStartDate, customEndDate) {
+        when (statsRange) {
+            "3M" -> if (isZh) "近 3 個月" else "3 Months"
+            "YEAR" -> if (isZh) "今年" else "This Year"
+            "ALL" -> if (isZh) "全部期間" else "All Time"
+            "CUSTOM" -> {
+                val lo = minOf(customStartDate, customEndDate)
+                val hi = maxOf(customStartDate, customEndDate)
+                "${lo.monthValue}/${lo.dayOfMonth}–${hi.monthValue}/${hi.dayOfMonth}"
+            }
+            else -> state.selectedPeriodLabel
+        }
+    }
+
+    val mapExpenses = remember(activeTransactions) {
+        activeTransactions.filter { it.kind == "EXPENSE" }
+    }
+    var selectedPinId by remember { mutableStateOf<String?>(null) }
+    var focusTick by remember { mutableIntStateOf(0) }
+    var userLocation by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var fallbackCenter by remember { mutableStateOf(25.0330 to 121.5654) }
+    var storeMapCoords by remember { mutableStateOf<Map<String, Pair<Double, Double>>>(emptyMap()) }
+
+    val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
+    val glassBorderAlpha = if (ext.isDark) 0.16f else 0.70f
+    val accentPrimary = if (ext.isDark) ext.brandLime else ext.brandForest
+
+    @SuppressLint("MissingPermission")
+    LaunchedEffect(mapExpenses) {
+        withContext(Dispatchers.IO) {
+            val anchor = PlaceHints.anchors(ctx, 1).firstOrNull()
+                ?: PlaceHints.samples(ctx).lastOrNull()?.let { it.lat to it.lon }
+            if (anchor != null) fallbackCenter = anchor
+            if (PlaceHints.hasPermission(ctx)) {
+                val lm = ctx.getSystemService(LocationManager::class.java)
+                val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                val lastKnown = providers.mapNotNull { p -> runCatching { lm?.getLastKnownLocation(p) }.getOrNull() }
+                    .maxByOrNull { it.time }
+                    ?.let { it.latitude to it.longitude }
+                    ?: anchor
+                if (lastKnown != null) {
+                    userLocation = lastKnown
+                    fallbackCenter = lastKnown
+                }
+                withTimeoutOrNull(4_000) { PlaceHints.current(ctx) }?.let { loc ->
+                    val coords = loc.latitude to loc.longitude
+                    userLocation = coords
+                    fallbackCenter = coords
+                }
+            }
+            val pins = PlaceHints.merchantPins()
+            val geo = PlaceHints.merchantGeo()
+            val samples = PlaceHints.samples(ctx).associateBy { it.txnId }
+            val storeMap = StoreMapClient.map
+            if (storeMap != null) {
+                val resolved = HashMap<String, Pair<Double, Double>>()
+                mapExpenses.map { it.merchantLocation.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .forEach { m ->
+                        if (m !in pins && geo[m] == null) {
+                            storeMap.search(m, fallbackCenter.first, fallbackCenter.second, 15_000, 1)
+                                .firstOrNull()?.let { resolved[m] = it.lat to it.lon }
+                        }
+                    }
+                storeMapCoords = resolved
+            } else {
+                // Keep unused-samples lookup clean if StoreMap isn't downloaded yet
+                samples.size
+            }
+        }
+    }
+
+    val samples = remember(state.monthTransactions) {
+        PlaceHints.samples(ctx).associateBy { it.txnId }
+    }
+    val merchantPins = remember(state.monthTransactions) { PlaceHints.merchantPins() }
+    val merchantGeo = remember(state.monthTransactions) { PlaceHints.merchantGeo() }
+
+    fun coordsFor(t: com.enwei.ledgerly.ui.UiTransaction): Pair<Double, Double>? {
+        val m = t.merchantLocation.trim()
+        if (m.isNotBlank()) {
+            merchantPins[m]?.let { return it }
+            merchantGeo[m]?.let { return it }
+            storeMapCoords[m]?.let { return it }
+        }
+        return samples[t.id]?.let { it.lat to it.lon }
+    }
+
+    val resolvedPins = remember(mapExpenses, samples, merchantPins, merchantGeo, storeMapCoords) {
+        mapExpenses.mapNotNull { t -> coordsFor(t)?.let { t to it } }
+            .groupBy { (t, _) ->
+                t.merchantLocation.ifBlank { t.district }.ifBlank { t.title }
+            }
+            .map { (place, entries) ->
+                MapPin(
+                    id = place,
+                    lat = entries.map { it.second.first }.average(),
+                    lon = entries.map { it.second.second }.average(),
+                    label = place,
+                    amount = entries.sumOf { it.first.amount },
+                    category = entries.first().first.categoryMain,
+                    count = entries.size,
+                )
+            }
+            .sortedByDescending { it.amount }
+    }
+
+    val geoRows = mapExpenses.filter {
+        coordsFor(it) != null || it.district.isNotBlank() || it.merchantLocation.isNotBlank()
+    }
+    val mapGrouped = geoRows.groupBy {
+        it.district.ifBlank { it.merchantLocation }.ifBlank { it.title }
+    }.entries.map { (place, list) ->
+        Triple(place, list.sumOf { it.amount }, list.size)
+    }.sortedByDescending { it.second }
+
+    val drawerBlur by animateFloatAsState(
+        targetValue = if (periodPickerOpen) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "stats_drawer_blur",
+    )
+
+    val chartPalette = remember(ext.isDark, accentPrimary, colors.secondary, colors.tertiary) {
+        listOf(
+            accentPrimary,
+            colors.secondary,
+            Color(0xFF4F8CC9),
+            Color(0xFFE09F3E),
+            Color(0xFFD96B62),
+            Color(0xFF9C7CE0),
+        )
+    }
+    var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
+
+    val filteredTx = remember(activeTransactions, chartMode) {
+        activeTransactions.filter { it.kind == chartMode }
+    }
+    val rangeExpenseTotal = remember(activeTransactions) {
+        activeTransactions.filter { it.kind == "EXPENSE" }.sumOf { it.amount }
+    }
+    val rangeIncomeTotal = remember(activeTransactions) {
+        activeTransactions.filter { it.kind == "INCOME" }.sumOf { it.amount }
+    }
+    val totalAmt = remember(filteredTx) { filteredTx.sumOf { it.amount } }
+    val slices = remember(filteredTx, totalAmt, chartPalette) {
+        filteredTx.groupBy { it.categoryMain }
+            .entries
+            .map { (cat, list) -> Triple(cat, list.sumOf { it.amount }, list.size) }
+            .sortedByDescending { it.second }
+            .mapIndexed { idx, (cat, sum, count) ->
+                CategorySlice(
+                    name = cat,
+                    total = sum,
+                    pct = if (totalAmt > 0.0) (sum / totalAmt).toFloat() else 0f,
+                    count = count,
+                    color = chartPalette[idx % chartPalette.size],
+                )
+            }
+    }
+
+    val tabs = listOf(
+        strings.tabCategories,
+        strings.tabInsights,
+    ) + if (state.settings.mapModule) listOf(strings.tabMap) else emptyList()
+
+    SheetScaffold(
+        title = strings.stats,
+        backdropTitle = periodBadgeLabel,
+        backdropMetricLabel = strings.monthlyBalance,
+        backdropMetricValue = strings.money(rangeIncomeTotal - rangeExpenseTotal, masked = masked),
+        backdropBadge = strings.stats,
+        backLabel = strings.backToLedger,
+        isLeftHandMode = state.settings.leftHanded,
+        isPushScreen = true,
+        showBackButton = true,
+        onClose = onClose,
+        headerExtra = {
+            val periodChevronRot by animateFloatAsState(
+                targetValue = if (periodPickerOpen) 180f else 0f,
+                animationSpec = tween(durationMillis = 220),
+                label = "stats_period_chevron",
+            )
+            HeaderGlassPill(
+                onClick = { periodPickerOpen = !periodPickerOpen },
+                tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
+                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.56f,
+                horizontalPadding = 10.dp,
+                verticalPadding = 5.dp,
+            ) {
+                Text(
+                    text = periodBadgeLabel,
+                    style = MaterialTheme.typography.labelMedium.tabular,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentPrimary,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = accentPrimary,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .graphicsLayer { rotationZ = periodChevronRot },
+                )
+            }
+        },
+        overlayActive = periodPickerOpen,
+        onOverlayDismiss = { periodPickerOpen = false },
+        overlayContent = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = periodPickerOpen,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
+                ) {
+                    FrostedGlassCard(
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val opts = listOf(
+                                    "MONTH" to (if (isZh) "單月" else "Month"),
+                                    "3M" to (if (isZh) "近3月" else "3M"),
+                                    "YEAR" to (if (isZh) "今年" else "Year"),
+                                    "ALL" to (if (isZh) "全部" else "All"),
+                                    "CUSTOM" to (if (isZh) "自訂" else "Custom"),
+                                )
+                                opts.forEach { (key, lbl) ->
+                                    GlassFilterPill(
+                                        label = lbl,
+                                        selected = statsRange == key,
+                                        onClick = {
+                                            statsRange = key
+                                            if (key != "MONTH" && key != "CUSTOM") periodPickerOpen = false
+                                        },
+                                        horizontalPadding = 4.dp,
+                                        centerText = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            if (statsRange == "CUSTOM") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SlimActionPill(
+                                        onClick = {
+                                            android.app.DatePickerDialog(
+                                                ctx,
+                                                { _, y, m, d -> customStartDate = LocalDate.of(y, m + 1, d) },
+                                                customStartDate.year,
+                                                customStartDate.monthValue - 1,
+                                                customStartDate.dayOfMonth,
+                                            ).show()
+                                        },
+                                        containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
+                                        horizontalPadding = 12.dp,
+                                        verticalPadding = 7.dp,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = if (isZh) "起 ${customStartDate}" else "From $customStartDate",
+                                            style = MaterialTheme.typography.labelMedium.tabular,
+                                            color = colors.onSurface,
+                                        )
+                                    }
+                                    SlimActionPill(
+                                        onClick = {
+                                            android.app.DatePickerDialog(
+                                                ctx,
+                                                { _, y, m, d -> customEndDate = LocalDate.of(y, m + 1, d) },
+                                                customEndDate.year,
+                                                customEndDate.monthValue - 1,
+                                                customEndDate.dayOfMonth,
+                                            ).show()
+                                        },
+                                        containerColor = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
+                                        horizontalPadding = 12.dp,
+                                        verticalPadding = 7.dp,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = if (isZh) "迄 ${customEndDate}" else "To $customEndDate",
+                                            style = MaterialTheme.typography.labelMedium.tabular,
+                                            color = colors.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                PeriodPickerDrawer(
+                    visible = periodPickerOpen && statsRange == "MONTH",
+                    year = state.selectedYear,
+                    selectedMonth = state.selectedMonth,
+                    onYearChange = { newYear -> onSelectPeriod(newYear, state.selectedMonth) },
+                    onSelectMonth = { newMonth ->
+                        onSelectPeriod(state.selectedYear, newMonth)
+                        periodPickerOpen = false
+                    },
+                )
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // Segmented Tabs (Single bar — no stacked double segmented controls)
+            GlassSegmentedControl(
+                options = tabs,
+                selectedIndex = selectedTab,
+                onSelect = {
+                    selectedTab = it
+                    selectedPinId = null
+                },
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+
+            val density = LocalDensity.current
+            val listState = rememberLazyListState()
+            val maxCollapsePx = with(density) { 148.dp.toPx() }
+            var heroCollapseRaw by remember(selectedTab) { mutableFloatStateOf(0f) }
+            var isNestedDragging by remember { mutableStateOf(false) }
+            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+            val canCollapseStatsHero = selectedTab == 0 && slices.isNotEmpty()
+            val canCollapseMap = false
+            val canCollapseActiveHero = canCollapseStatsHero
+
+            val snapStatsHero: (Float) -> Unit = remember(listState, canCollapseMap) {
+                { vy ->
+                    isNestedDragging = false
+                    if (canCollapseMap) {
+                        // Map auto-expands smoothly back upon finger release
+                        heroCollapseRaw = 0f
+                    } else if (vy > 850f &&
+                        heroCollapseRaw > 0f &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    ) {
+                        haptics.selection()
+                        heroCollapseRaw = 0f
+                    } else if (heroCollapseRaw in 0.04f..0.96f) {
+                        val next = when {
+                            vy > 420f -> 0f
+                            vy < -420f -> 1f
+                            heroCollapseRaw >= 0.42f -> 1f
+                            else -> 0f
+                        }
+                        if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
+                            haptics.selection()
+                        }
+                        heroCollapseRaw = next
+                    }
+                }
+            }
+
+            LaunchedEffect(listState.isScrollInProgress, isNestedDragging, canCollapseMap) {
+                if (!listState.isScrollInProgress && !isNestedDragging) {
+                    if (canCollapseMap && heroCollapseRaw > 0.01f) {
+                        heroCollapseRaw = 0f
+                    } else if (!canCollapseMap && heroCollapseRaw in 0.03f..0.97f) {
+                        heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
+                    }
+                }
+            }
+
+            val statsNestedScroll = remember(listState, maxCollapsePx, canCollapseActiveHero) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (!canCollapseActiveHero) return Offset.Zero
+                        val dy = available.y
+                        if (dy < 0f && heroCollapseRaw < 1f) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            return Offset(0f, -((heroCollapseRaw - prev) * maxCollapsePx))
+                        }
+                        if (dy > 0f && heroCollapseRaw > 0f &&
+                            listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                        ) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            return Offset(0f, (prev - heroCollapseRaw) * maxCollapsePx)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (!canCollapseActiveHero) return Offset.Zero
+                        val dy = available.y
+                        if (dy > 0f && heroCollapseRaw > 0f) {
+                            isNestedDragging = true
+                            val prev = heroCollapseRaw
+                            heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            return Offset(0f, (prev - heroCollapseRaw) * maxCollapsePx)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        if (canCollapseActiveHero) snapStatsHero(available.y)
+                        return Velocity.Zero
+                    }
+                }
+            }
+
+            val collapseProgress by animateFloatAsState(
+                targetValue = if (canCollapseActiveHero) heroCollapseRaw else 0f,
+                animationSpec = if (isNestedDragging) snap() else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                label = "stats_hero_collapse",
+            )
+
+            val donutSweepAnim = remember { Animatable(0f) }
+            LaunchedEffect(selectedTab, chartMode, statsRange, state.selectedPeriodLabel) {
+                if (selectedTab == 0) {
+                    donutSweepAnim.snapTo(0f)
+                    donutSweepAnim.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
+                }
+            }
+
+            // Collapsible Centered Enlarged Donut Hero + Mini Pill on Tab 0
+            if (selectedTab == 0 && slices.isNotEmpty()) {
+                val pickedSlice = slices.firstOrNull { it.name == selectedSliceName }
+                val sliceAngles = remember(slices) {
+                    var cur = -90f
+                    slices.map { sl ->
+                        val sw = (sl.pct * 360f).coerceAtLeast(3f)
+                        val pair = cur to (cur + sw)
+                        cur += sw
+                        pair
+                    }
+                }
+                val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
+                val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                val fallbackHeroPx = with(density) { 238.dp.toPx() }
+                val effectiveHeroPx = if (expandedHeroHeightPx > 0) expandedHeroHeightPx.toFloat() else fallbackHeroPx
+                val collapsedPillPx = with(density) { 46.dp.toPx() }
+                val containerHeightDp = with(density) {
+                    (effectiveHeroPx + (collapsedPillPx - effectiveHeroPx) * collapseProgress)
+                        .coerceAtLeast(collapsedPillPx)
+                        .toDp()
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(containerHeightDp)
+                        .padding(top = 2.dp, bottom = 2.dp)
+                        .zIndex(2f),
+                ) {
+                    if (heroOutT < 0.99f) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            tint = glassCardTint,
+                            blurRadius = 22.dp,
+                            borderHighlightAlpha = glassBorderAlpha,
+                            shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                .onSizeChanged { sz ->
+                                    if (collapseProgress < 0.04f && sz.height > 0) {
+                                        expandedHeroHeightPx = sz.height
+                                    }
+                                }
+                                .graphicsLayer {
+                                    scaleY = 1f - heroOutT * 0.24f
+                                    scaleX = 1f - heroOutT * 0.06f
+                                    translationY = -heroOutT * with(density) { 10.dp.toPx() }
+                                    alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
+                                    transformOrigin = TransformOrigin(0.5f, 0f)
+                                },
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                // Top bar inside Hero Card: selected category / Total label + Expense<->Income switch
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = pickedSlice?.name ?: (if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = pickedSlice?.color ?: accentPrimary,
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f),
+                                        modifier = Modifier.pressableScale(
+                                            pressedScale = 0.94f,
+                                            shape = CircleShape,
+                                            haptic = HapticStyle.NONE,
+                                            onClick = {
+                                                chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
+                                                selectedSliceName = null
+                                            },
+                                        ),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapHoriz,
+                                                contentDescription = null,
+                                                tint = accentPrimary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = if (chartMode == "EXPENSE") strings.income else strings.expense,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Enlarged Centered Donut (clean ring without inner %) — tap slice to open detail popup
+                                val sweepFraction = donutSweepAnim.value
+                                Box(
+                                    modifier = Modifier
+                                        .size(224.dp)
+                                        .graphicsLayer {
+                                            val s = 0.86f + 0.14f * sweepFraction
+                                            scaleX = s
+                                            scaleY = s
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .pointerInput(slices) {
+                                                detectTapGestures { offset ->
+                                                    val cx = size.width / 2f
+                                                    val cy = size.height / 2f
+                                                    val dist = hypot(offset.x - cx, offset.y - cy)
+                                                    val rOuter = min(cx, cy)
+                                                    if (dist < rOuter * 0.42f) {
+                                                        if (selectedSliceName != null) {
+                                                            haptics.toggle()
+                                                            selectedSliceName = null
+                                                        }
+                                                    } else {
+                                                        var deg = (atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble()) * 180.0 / PI).toFloat()
+                                                        if (deg < -90f) deg += 360f
+                                                        val hitIdx = sliceAngles.indexOfFirst { (s, e) -> deg >= s && deg <= e }
+                                                        if (hitIdx in slices.indices) {
+                                                            val hitName = slices[hitIdx].name
+                                                            haptics.toggle()
+                                                            selectedSliceName = if (selectedSliceName == hitName) null else hitName
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                    ) {
+                                        val baseStroke = 22.dp.toPx()
+                                        val diameter = min(size.width, size.height) - baseStroke - 10.dp.toPx()
+                                        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                                        drawArc(
+                                            color = colors.onSurface.copy(alpha = if (ext.isDark) 0.06f else 0.07f),
+                                            startAngle = 0f,
+                                            sweepAngle = 360f,
+                                            useCenter = false,
+                                            topLeft = topLeft,
+                                            size = Size(diameter, diameter),
+                                            style = Stroke(width = baseStroke * 0.6f),
+                                        )
+                                        val gapDeg = if (slices.size > 1) 2.4f else 0f
+                                        val maxSweepEnd = -90f + 360f * sweepFraction
+                                        slices.forEachIndexed { idx, slice ->
+                                            val isSel = pickedSlice?.name == slice.name
+                                            val startAngle = sliceAngles[idx].first + gapDeg / 2f
+                                            if (startAngle < maxSweepEnd) {
+                                                val sw = (slice.pct * 360f).coerceAtLeast(3f)
+                                                val fullSweep = (sw - gapDeg).coerceAtLeast(1.8f)
+                                                val visibleSweep = fullSweep.coerceAtMost((maxSweepEnd - startAngle).coerceAtLeast(0f))
+                                                val drawColor = if (pickedSlice == null || isSel) slice.color else slice.color.copy(alpha = 0.28f)
+                                                if (visibleSweep > 0.4f) {
+                                                    if (isSel) {
+                                                        drawArc(
+                                                            color = slice.color.copy(alpha = 0.22f),
+                                                            startAngle = startAngle,
+                                                            sweepAngle = visibleSweep,
+                                                            useCenter = false,
+                                                            topLeft = topLeft,
+                                                            size = Size(diameter, diameter),
+                                                            style = Stroke(width = baseStroke * 1.30f, cap = StrokeCap.Butt),
+                                                        )
+                                                    }
+                                                    drawArc(
+                                                        color = drawColor,
+                                                        startAngle = startAngle,
+                                                        sweepAngle = visibleSweep,
+                                                        useCenter = false,
+                                                        topLeft = topLeft,
+                                                        size = Size(diameter, diameter),
+                                                        style = Stroke(
+                                                            width = if (isSel) baseStroke * 1.12f else baseStroke,
+                                                            cap = StrokeCap.Butt,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = pickedSlice?.let { "${it.name} ${(it.pct * 100f).toInt()}%" }
+                                                ?: (if (chartMode == "EXPENSE") strings.expense else strings.income),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = pickedSlice?.color ?: colors.onSurfaceVariant,
+                                        )
+                                        SpoilerMoneyText(
+                                            amount = pickedSlice?.total ?: totalAmt,
+                                            masked = masked,
+                                            compact = false,
+                                            style = MaterialTheme.typography.titleLarge.tabular,
+                                            color = colors.onSurface,
+                                        )
+                                        if (pickedSlice != null) {
+                                            Text(
+                                                text = if (isZh) "點中心還原" else "Tap to reset",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (miniInT > 0.01f) {
+                        val topName = pickedSlice?.name ?: slices.first().name
+                        val topPct = ((pickedSlice?.pct ?: slices.first().pct) * 100f).toInt()
+                        LiquidGlassSurface(
+                            shape = CircleShape,
+                            tint = glassCardTint,
+                            blurRadius = 18.dp,
+                            borderHighlightAlpha = glassBorderAlpha,
+                            shadowElevation = if (ext.isDark) 3.dp else 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .align(Alignment.Center)
+                                .graphicsLayer {
+                                    alpha = miniInT
+                                    val s = 0.94f + 0.06f * miniInT
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .pressableScale(
+                                    pressedScale = 0.98f,
+                                    shape = CircleShape,
+                                    haptic = HapticStyle.NONE,
+                                    onClick = { heroCollapseRaw = 0f },
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentPrimary,
+                                    )
+                                    SpoilerMoneyText(
+                                        amount = pickedSlice?.total ?: totalAmt,
+                                        masked = masked,
+                                        compact = true,
+                                        style = MaterialTheme.typography.titleSmall.tabular,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f),
+                                    ) {
+                                        Text(
+                                            text = "$topName $topPct%",
+                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            BackHandler(enabled = periodPickerOpen || selectedPinId != null || selectedSliceName != null) {
+                when {
+                    periodPickerOpen -> periodPickerOpen = false
+                    selectedPinId != null -> selectedPinId = null
+                    selectedSliceName != null -> selectedSliceName = null
+                }
+            }
+
+            // Fixed Top Map Panel (Map tab stays locked cleanly at top while merchant list scrolls below)
+            if (selectedTab == 2) {
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    tint = glassCardTint,
+                    blurRadius = 20.dp,
+                    borderHighlightAlpha = glassBorderAlpha,
+                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(248.dp)
+                        .padding(top = 4.dp, bottom = 6.dp),
+                ) {
+                    LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { mapBackdropMod ->
+                        LedgerlyTileMap(
+                            pins = resolvedPins,
+                            dark = ext.isDark,
+                            selectedPinId = selectedPinId,
+                            focusTick = focusTick,
+                            userLocation = userLocation,
+                            fallbackCenter = fallbackCenter,
+                            fallbackZoom = 14.5,
+                            interactive = true,
+                            showControls = true,
+                            onSelectPin = { pin -> selectedPinId = pin?.id },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(mapBackdropMod),
+                        )
+
+                        LiquidGlassSurface(
+                            shape = CircleShape,
+                            tint = if (ext.isDark) Color(0x9913261E) else Color(0xBFFFFFFF),
+                            blurRadius = 18.dp,
+                            borderHighlightAlpha = if (ext.isDark) 0.22f else 0.72f,
+                            shadowElevation = 0.dp,
+                            showGlossyHighlight = false,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = if (ext.isDark) BrandLime else BrandForest,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (isZh) {
+                                        if (resolvedPins.isEmpty()) "OpenStreetMap 即時地圖" else "消費足跡  ${resolvedPins.size} 個地點"
+                                    } else {
+                                        if (resolvedPins.isEmpty()) "Live Street Map" else "Footprints  ${resolvedPins.size} spots"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (ext.isDark) Color.White else BrandForest,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .nestedScroll(statsNestedScroll)
+                    .verticalScrollbar(listState)
+                    .verticalEdgeFeather(
+                        topFade = if (collapseProgress > 0.05f || listState.canScrollBackward) 14.dp else 0.dp,
+                        bottomFade = 0.dp,
+                        fadeTop = collapseProgress > 0.05f || listState.canScrollBackward,
+                        fadeBottom = false,
+                    ),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        if (slices.isEmpty()) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f),
+                                            modifier = Modifier.pressableScale(
+                                                pressedScale = 0.94f,
+                                                shape = CircleShape,
+                                                haptic = HapticStyle.NONE,
+                                                onClick = {
+                                                    chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
+                                                    selectedSliceName = null
+                                                },
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = if (chartMode == "EXPENSE") "${strings.expense} ⇄ ${strings.income}" else "${strings.income} ⇄ ${strings.expense}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = accentPrimary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                    LedgerlyEmptyState(
+                                        icon = Icons.Rounded.PieChart,
+                                        title = strings.noEntriesInPeriod,
+                                        description = strings.tapPlusHint,
+                                        shimmerHint = strings.emptyHomeShimmer,
+                                    )
+                                }
+                            }
+                        } else {
+                            // Dense 2-column category cards (eliminated hollow middle cavern; tap to open GlassModalSheet popup)
+                            item {
+                                val pairedSlices = slices.chunked(2)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pairedSlices.forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            pair.forEach { slice ->
+                                                val isSel = selectedSliceName == slice.name
+                                                val pctNum = (slice.pct * 100f).toInt()
+                                                val pctStr = if (slice.pct > 0f && pctNum == 0) "<1%" else "$pctNum%"
+                                                FrostedGlassCard(
+                                                    shape = RoundedCornerShape(18.dp),
+                                                    tint = if (isSel) {
+                                                        slice.color.copy(alpha = if (ext.isDark) 0.22f else 0.14f)
+                                                    } else {
+                                                        glassCardTint
+                                                    },
+                                                    borderOverride = BorderStroke(
+                                                        width = if (isSel) 1.dp else 0.65.dp,
+                                                        color = if (isSel) slice.color else Color.White.copy(alpha = glassBorderAlpha),
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .pressableScale(
+                                                            pressedScale = 0.96f,
+                                                            shape = RoundedCornerShape(18.dp),
+                                                            haptic = HapticStyle.TOGGLE,
+                                                            onClick = {
+                                                                selectedSliceName = if (isSel) null else slice.name
+                                                            },
+                                                        ),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.weight(1f),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(8.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(slice.color),
+                                                                )
+                                                                Text(
+                                                                    text = slice.name,
+                                                                    style = MaterialTheme.typography.titleSmall,
+                                                                    color = colors.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = pctStr,
+                                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (isSel) slice.color else colors.secondary,
+                                                            )
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            SpoilerMoneyText(
+                                                                amount = slice.total,
+                                                                masked = masked,
+                                                                compact = true,
+                                                                style = MaterialTheme.typography.labelLarge.tabular,
+                                                                color = colors.onSurface,
+                                                            )
+                                                            Text(
+                                                                text = if (isZh) "${slice.count} 筆" else "${slice.count}",
+                                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                                color = colors.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        val expenses = activeTransactions.filter { it.kind == "EXPENSE" }
+                        val peakDay = expenses.groupBy { it.dateIso }
+                            .maxByOrNull { (_, rows) -> rows.sumOf { it.amount } }
+                        val peakSum = peakDay?.value?.sumOf { it.amount } ?: 0.0
+                        val topCatEntry = expenses.groupBy { it.categoryMain.ifBlank { "未分類" } }
+                            .maxByOrNull { (_, rows) -> rows.sumOf { it.amount } }
+                        val topCatName = topCatEntry?.key ?: "—"
+                        val topCatSum = topCatEntry?.value?.sumOf { it.amount } ?: 0.0
+                        val topMerchantEntry = expenses
+                            .filter { it.title.isNotBlank() }
+                            .groupBy { it.merchantLocation.ifBlank { it.title } }
+                            .maxByOrNull { (_, rows) -> rows.size.toDouble() * 1_000_000.0 + rows.sumOf { it.amount } }
+                        val topMerchantName = topMerchantEntry?.key ?: "—"
+                        val topMerchantCount = topMerchantEntry?.value?.size ?: 0
+                        val cap = state.monthlyBudgetCap.toDouble().coerceAtLeast(1.0)
+                        val pacePct = ((rangeExpenseTotal / cap) * 100.0).toFloat()
+                        val savingsRate = if (rangeIncomeTotal > 0.0) {
+                            ((rangeIncomeTotal - rangeExpenseTotal) / rangeIncomeTotal * 100.0).coerceIn(-99.0, 100.0)
+                        } else {
+                            0.0
+                        }
+                        val activeDays = expenses.map { it.dateIso }.distinct().size.coerceAtLeast(1)
+                        val dailyAvg = rangeExpenseTotal / activeDays
+                        val weekendDays = expenses.filter {
+                            val dow = runCatching { LocalDate.parse(it.dateIso).dayOfWeek.value }.getOrDefault(1)
+                            dow >= 6
+                        }
+                        val weekdayDays = expenses.filter {
+                            val dow = runCatching { LocalDate.parse(it.dateIso).dayOfWeek.value }.getOrDefault(1)
+                            dow < 6
+                        }
+                        val weekendAvg = if (weekendDays.isEmpty()) 0.0 else weekendDays.sumOf { it.amount } / weekendDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
+                        val weekdayAvg = if (weekdayDays.isEmpty()) 0.0 else weekdayDays.sumOf { it.amount } / weekdayDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
+
+                        item {
+                            FrostedGlassCard(
+                                shape = RoundedCornerShape(22.dp),
+                                tint = glassCardTint,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = strings.monthlyPace,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.onSurface,
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (pacePct >= state.settings.budgetAlertPct) {
+                                                colors.error.copy(alpha = if (ext.isDark) 0.22f else 0.14f)
+                                            } else {
+                                                accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
+                                            },
+                                        ) {
+                                            Text(
+                                                text = "${pacePct.toInt()}%",
+                                                style = MaterialTheme.typography.labelMedium.tabular,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (pacePct >= state.settings.budgetAlertPct) {
+                                                    colors.error
+                                                } else {
+                                                    accentPrimary
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+
+                                    LinearProgressIndicator(
+                                        progress = { (pacePct / 100f).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(CircleShape),
+                                        color = if (pacePct >= state.settings.budgetAlertPct) colors.error else accentPrimary,
+                                        trackColor = colors.surfaceContainerHigh,
+                                        gapSize = 0.dp,
+                                        drawStopIndicator = {},
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = strings.spentLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            SpoilerMoneyText(
+                                                amount = rangeExpenseTotal,
+                                                masked = masked,
+                                                style = MaterialTheme.typography.labelMedium.tabular,
+                                                color = colors.onSurface,
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (isZh) "預算上限" else "Budget",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            SpoilerMoneyText(
+                                                amount = cap,
+                                                masked = masked,
+                                                style = MaterialTheme.typography.labelMedium.tabular,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Structured Insights List Card (symmetric Home-matched row density)
+                        item {
+                            FrostedGlassCard(
+                                shape = RoundedCornerShape(22.dp),
+                                tint = glassCardTint,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    InsightMetricRow(
+                                        label = strings.savingsRate,
+                                        value = String.format("%.1f%%", savingsRate),
+                                        detail = if (isZh) "日均 ${strings.money(dailyAvg, masked = masked)}" else "Daily ${strings.money(dailyAvg, masked = masked)}",
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        thickness = 0.75.dp,
+                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                    )
+                                    InsightMetricRow(
+                                        label = strings.topCategory,
+                                        value = topCatName,
+                                        detail = if (topCatSum > 0.0) strings.money(topCatSum, masked = masked) else "",
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        thickness = 0.75.dp,
+                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                    )
+                                    InsightMetricRow(
+                                        label = strings.topMerchant,
+                                        value = topMerchantName,
+                                        detail = if (topMerchantCount > 0) (if (isZh) "$topMerchantCount 筆" else "$topMerchantCount visits") else "",
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        thickness = 0.75.dp,
+                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                    )
+                                    InsightMetricRow(
+                                        label = strings.peakExpense,
+                                        value = if (peakSum > 0.0) strings.money(peakSum, masked = masked) else "—",
+                                        detail = peakDay?.key ?: "",
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        thickness = 0.75.dp,
+                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                    )
+                                    InsightMetricRow(
+                                        label = if (isZh) "平日與週末日均" else "Weekday vs Weekend",
+                                        value = if (isZh) "平日 ${strings.money(weekdayAvg, masked = masked)}" else "Wkday ${strings.money(weekdayAvg, masked = masked)}",
+                                        detail = if (isZh) "週末 ${strings.money(weekendAvg, masked = masked)}" else "Wkend ${strings.money(weekendAvg, masked = masked)}",
+                                    )
+                                }
+                            }
+                        }
+
+                        // Daily Spending Trend Bar Card (fills vertical canvas purposefully)
+                        val dailyTotals = expenses
+                            .groupBy { it.dateIso }
+                            .entries
+                            .sortedBy { it.key }
+                            .map { (dayIso, rows) -> dayIso to rows.sumOf { it.amount } }
+                            .takeLast(14)
+                        if (dailyTotals.isNotEmpty()) {
+                            item {
+                                val maxDayAmt = dailyTotals.maxOf { it.second }.coerceAtLeast(1.0)
+                                FrostedGlassCard(
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (isZh) "每日消費趨勢" else "Daily Spending Trend",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colors.onSurface,
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                            ) {
+                                                Text(
+                                                    text = if (isZh) "最高 ${strings.money(maxDayAmt, masked = masked)}" else "Peak ${strings.money(maxDayAmt, masked = masked)}",
+                                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                                    color = accentPrimary,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                        }
+                                        Canvas(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(74.dp),
+                                        ) {
+                                            val count = dailyTotals.size
+                                            val slotW = size.width / count.coerceAtLeast(1)
+                                            val barW = (slotW * 0.54f).coerceIn(5.dp.toPx(), 18.dp.toPx())
+                                            val avgY = (size.height * (1f - (dailyAvg / maxDayAmt).toFloat().coerceIn(0f, 1f)))
+                                            drawLine(
+                                                color = colors.outline.copy(alpha = 0.45f),
+                                                start = Offset(0f, avgY),
+                                                end = Offset(size.width, avgY),
+                                                strokeWidth = 1.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                                            )
+                                            dailyTotals.forEachIndexed { idx, (_, amt) ->
+                                                val hFrac = (amt / maxDayAmt).toFloat().coerceIn(0.06f, 1f)
+                                                val bh = size.height * hFrac
+                                                val bx = idx * slotW + (slotW - barW) / 2f
+                                                val by = size.height - bh
+                                                val isPeak = amt >= maxDayAmt * 0.999
+                                                drawRoundRect(
+                                                    color = if (isPeak) accentPrimary else accentPrimary.copy(alpha = if (ext.isDark) 0.46f else 0.38f),
+                                                    topLeft = Offset(bx, by),
+                                                    size = Size(barW, bh),
+                                                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = dailyTotals.first().first.takeLast(5),
+                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = if (isZh) "虛線為日均 ${strings.money(dailyAvg, masked = masked)}" else "Dashed avg ${strings.money(dailyAvg, masked = masked)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = dailyTotals.last().first.takeLast(5),
+                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Top Payment Accounts Breakdown Card
+                        val accountSpendRows = expenses
+                            .groupBy { it.accountName.ifBlank { if (isZh) "預設帳戶" else "Default" } }
+                            .entries
+                            .map { (acct, rows) -> acct to rows.sumOf { it.amount } }
+                            .sortedByDescending { it.second }
+                            .take(4)
+                        if (accountSpendRows.isNotEmpty() && rangeExpenseTotal > 0.0) {
+                            item {
+                                FrostedGlassCard(
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text(
+                                            text = if (isZh) "帳戶支出分布" else "Spending by Account",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.onSurface,
+                                        )
+                                        accountSpendRows.forEach { (acct, amt) ->
+                                            val share = (amt / rangeExpenseTotal).toFloat().coerceIn(0f, 1f)
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = acct,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        SpoilerMoneyText(
+                                                            amount = amt,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelMedium.tabular,
+                                                            color = colors.onSurface,
+                                                        )
+                                                        Text(
+                                                            text = "${(share * 100f).toInt()}%",
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            color = accentPrimary,
+                                                        )
+                                                    }
+                                                }
+                                                LinearProgressIndicator(
+                                                    progress = { share },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(CircleShape),
+                                                    color = accentPrimary,
+                                                    trackColor = colors.surfaceContainerHigh,
+                                                    gapSize = 0.dp,
+                                                    drawStopIndicator = {},
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        if (mapGrouped.isEmpty()) {
+                            item {
+                                LedgerlyEmptyState(
+                                    icon = Icons.Rounded.Map,
+                                    title = if (isZh) "此期間尚無消費地點足跡" else "No Location Footprints Yet",
+                                    description = if (isZh) {
+                                        "在快速記帳或通知紀錄加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。"
+                                    } else {
+                                        "Add merchant names with location hints to plot spending clusters on the live map."
+                                    },
+                                    shimmerHint = strings.emptyHomeShimmer,
+                                )
+                            }
+                        } else {
+                            item {
+                                FrostedGlassCard(
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    AnimatedContent(
+                                        targetState = selectedPinId,
+                                        transitionSpec = {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        },
+                                        label = "map_merchant_inline_switch",
+                                    ) { activePlace ->
+                                        if (activePlace == null) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                            ) {
+                                                mapGrouped.forEachIndexed { idx, (place, amt, count) ->
+                                                    val hasPin = resolvedPins.any { it.id == place }
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .pressableScale(
+                                                                pressedScale = 0.985f,
+                                                                shape = RoundedCornerShape(14.dp),
+                                                                haptic = HapticStyle.TOGGLE,
+                                                                onClick = {
+                                                                    selectedPinId = place
+                                                                    if (hasPin) focusTick++
+                                                                },
+                                                            )
+                                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .padding(end = 12.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.LocationOn,
+                                                                contentDescription = null,
+                                                                tint = colors.secondary,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = place,
+                                                                    style = MaterialTheme.typography.titleSmall,
+                                                                    color = colors.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                                Text(
+                                                                    text = if (isZh) "$count 筆消費" else "$count visits",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                        }
+                                                        SpoilerMoneyText(
+                                                            amount = amt,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.titleSmall.tabular,
+                                                            color = colors.onSurface,
+                                                        )
+                                                    }
+                                                    if (idx < mapGrouped.lastIndex) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(start = 44.dp, end = 16.dp),
+                                                            thickness = 0.75.dp,
+                                                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.42f else 0.48f),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            val entries = mapExpenses.filter { t ->
+                                                t.merchantLocation.ifBlank { t.district }.ifBlank { t.title } == activePlace ||
+                                                    t.district.ifBlank { t.merchantLocation }.ifBlank { t.title } == activePlace
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 5.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .pressableScale(
+                                                            pressedScale = 0.98f,
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            haptic = HapticStyle.TOGGLE,
+                                                            onClick = { selectedPinId = null },
+                                                        )
+                                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.weight(1f),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                            contentDescription = if (isZh) "返回" else "Back",
+                                                            tint = accentPrimary,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        Text(
+                                                            text = activePlace,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = colors.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (isZh) "${entries.size} 筆" else "${entries.size} visits",
+                                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                                        color = accentPrimary,
+                                                    )
+                                                }
+                                                HorizontalDivider(
+                                                    thickness = 0.75.dp,
+                                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
+                                                )
+                                                entries.forEachIndexed { eIdx, entry ->
+                                                    TransactionRow(
+                                                        tx = entry,
+                                                        masked = masked,
+                                                        showDateInSubtitle = true,
+                                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                                        onClick = { onEditTransaction(entry) },
+                                                    )
+                                                    if (eIdx < entries.lastIndex) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(start = 56.dp, end = 12.dp),
+                                                            thickness = 0.75.dp,
+                                                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.34f else 0.44f),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    selectedSliceName?.let { activeCatName ->
+        val catEntries = filteredTx.filter { it.categoryMain == activeCatName }
+        val activeSlice = slices.firstOrNull { it.name == activeCatName }
+        GlassModalSheet(
+            onDismissRequest = { selectedSliceName = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (activeSlice != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(activeSlice.color),
+                            )
+                        }
+                        Text(
+                            text = activeCatName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = if (isZh) "${catEntries.size} 筆" else "${catEntries.size}",
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    if (activeSlice != null) {
+                        SpoilerMoneyText(
+                            amount = activeSlice.total,
+                            masked = masked,
+                            style = MaterialTheme.typography.titleMedium.tabular,
+                            color = activeSlice.color,
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
+                )
+                val catListState = rememberLazyListState()
+                LazyColumn(
+                    state = catListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScrollbar(catListState)
+                        .verticalEdgeFeather(
+                            topFade = if (catListState.canScrollBackward) 10.dp else 0.dp,
+                            bottomFade = 24.dp,
+                            fadeTop = catListState.canScrollBackward,
+                            fadeBottom = catListState.canScrollForward,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(catEntries.size) { idx ->
+                        val entry = catEntries[idx]
+                        TransactionRow(
+                            tx = entry,
+                            masked = masked,
+                            showDateInSubtitle = true,
+                            onClick = {
+                                selectedSliceName = null
+                                onEditTransaction(entry)
+                            },
+                        )
+                        if (idx < catEntries.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 52.dp, end = 8.dp),
+                                thickness = 0.6.dp,
+                                color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.40f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+}
+
+@Composable
+private fun InsightMetricRow(
+    label: String,
+    value: String,
+    detail: String = "",
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.tabular,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

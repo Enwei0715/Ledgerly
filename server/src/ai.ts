@@ -53,25 +53,26 @@ export async function chatJson(env: Env, deps: AiDeps, system: string, user: str
   for (const m of MODELS) {
     const key = m.provider === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;
     if (!key) continue;
-    const u = await deps.usage.usageOf(day, m.model);
+    const model = (m.provider === "groq" ? env.GROQ_MODEL : env.GEMINI_MODEL)?.trim() || m.model;
+    const u = await deps.usage.usageOf(day, model);
     if (u.coolingUntil > deps.now || u.tokens >= m.dailyTokens * share) continue;
     let resp: Response;
-    try { resp = await callOne(deps, m.provider, key, m.model, system, user, maxOut); }
-    catch (e) { console.error("ai fetch failed", m.model, String(e)); continue; }
+    try { resp = await callOne(deps, m.provider, key, model, system, user, maxOut); }
+    catch (e) { console.error("ai fetch failed", model, String(e)); continue; }
     if (resp.status === 429 || resp.status === 503) {
-      console.warn("ai cooling", m.model, resp.status, (await resp.text().catch(() => "")).slice(0, 300));
+      console.warn("ai cooling", model, resp.status, (await resp.text().catch(() => "")).slice(0, 300));
       const sec = Number(resp.headers.get("Retry-After")) || 60;
-      await deps.usage.cool(day, m.model, deps.now + sec * 1000);
+      await deps.usage.cool(day, model, deps.now + sec * 1000);
       continue;
     }
-    if (!resp.ok) { console.warn("ai status", m.model, resp.status, (await resp.text().catch(() => "")).slice(0, 300)); continue; }
+    if (!resp.ok) { console.warn("ai status", model, resp.status, (await resp.text().catch(() => "")).slice(0, 300)); continue; }
     let body: any;
     try { body = await resp.json(); } catch { continue; }
     const content: string = m.provider === "groq" ? body?.choices?.[0]?.message?.content ?? ""
       : (body?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
     const tokens = Number(m.provider === "groq" ? body?.usage?.total_tokens : body?.usageMetadata?.totalTokenCount)
       || Math.ceil((system.length + user.length + content.length) / 2);
-    await deps.usage.addUsage(day, m.model, tokens);
+    await deps.usage.addUsage(day, model, tokens);
     const parsed = parseLoose(content);
     if (parsed) return parsed;
   }
