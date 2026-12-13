@@ -101,11 +101,13 @@ data class WalkthroughStepSpec(
     val anchorLookupKey: String = anchorKey,
     val showSwipeUpGuide: Boolean = false,
     val gestureGuide: GestureGuideKind = GestureGuideKind.NONE,
+    val allowInteractiveTouch: Boolean = true,
 )
 
 /**
  * Interactive spotlight walkthrough overlay shown after onboarding (and replayable from Settings).
- * Glides a glowing frosted spotlight hole across live UI anchors with smooth auto-play cadence.
+ * Glides a glowing frosted spotlight hole across live UI anchors and keeps the cutout pass-through
+ * so users can actually test gestures and buttons live inside the highlighted zone.
  */
 @Composable
 fun SpotlightWalkthroughOverlay(
@@ -115,6 +117,9 @@ fun SpotlightWalkthroughOverlay(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
     heroCollapsedSignal: Int = 0,
+    quickAddOpenedSignal: Int = 0,
+    quickAddClosedSignal: Int = 0,
+    popupOpenedSignal: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -138,6 +143,7 @@ fun SpotlightWalkthroughOverlay(
                         "Tap the eye to mask, tap Budget to edit cap, and swipe up to fold."
                     },
                     cornerRadiusDp = 24f,
+                    showSwipeUpGuide = true,
                     gestureGuide = GestureGuideKind.SWIPE_UP,
                 ),
             )
@@ -231,14 +237,24 @@ fun SpotlightWalkthroughOverlay(
     val currentStep = steps[stepIndex.coerceIn(0, steps.lastIndex)]
     var swipeDemoDone by remember(stepIndex) { mutableStateOf(false) }
     val stepEnterCollapseSignal = remember(stepIndex) { heroCollapsedSignal }
+    val stepEnterQuickAddOpenSignal = remember(stepIndex) { quickAddOpenedSignal }
+    val stepEnterQuickAddCloseSignal = remember(stepIndex) { quickAddClosedSignal }
+    val stepEnterPopupOpenSignal = remember(stepIndex) { popupOpenedSignal }
 
     LaunchedEffect(stepIndex) {
         onStepTargetTab(currentStep.anchorKey)
         stepProgress = 0f
     }
 
-    LaunchedEffect(stepIndex, heroCollapsedSignal) {
-        if (currentStep.showSwipeUpGuide && heroCollapsedSignal > stepEnterCollapseSignal && !swipeDemoDone) {
+    LaunchedEffect(stepIndex, heroCollapsedSignal, quickAddOpenedSignal, quickAddClosedSignal, popupOpenedSignal) {
+        val completedLive = when (currentStep.anchorKey) {
+            "hero" -> heroCollapsedSignal > stepEnterCollapseSignal
+            "dock_quickadd" -> quickAddOpenedSignal > stepEnterQuickAddOpenSignal
+            "quickadd_map" -> quickAddClosedSignal > stepEnterQuickAddCloseSignal
+            "home_split", "assets_add_account", "dock_settings" -> popupOpenedSignal > stepEnterPopupOpenSignal
+            else -> false
+        }
+        if (completedLive && !swipeDemoDone) {
             swipeDemoDone = true
             isPlaying = false
             stepProgress = 1f
@@ -256,7 +272,7 @@ fun SpotlightWalkthroughOverlay(
     // Reel-style auto-advance timer (can be paused/resumed anytime)
     LaunchedEffect(stepIndex, isPlaying) {
         if (!isPlaying) return@LaunchedEffect
-        val totalMs = if (currentStep.showSwipeUpGuide) 14000L else 8500L
+        val totalMs = if (currentStep.allowInteractiveTouch) 14000L else 8500L
         val tickMs = 50L
         val ticks = (totalMs / tickMs).toInt()
         for (i in 1..ticks) {
@@ -295,19 +311,7 @@ fun SpotlightWalkthroughOverlay(
     )
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (!currentStep.showSwipeUpGuide) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { isPlaying = false },
-                    )
-                } else {
-                    Modifier
-                },
-            ),
+        modifier = modifier.fillMaxSize(),
     ) {
         val density = LocalDensity.current
         val rootW = with(density) { maxWidth.toPx() }
@@ -330,11 +334,37 @@ fun SpotlightWalkthroughOverlay(
             }
         }
         val rawRect = anchors[lookupKey] ?: fallbackTarget
+        val interactiveExtraBottom = if (currentStep.anchorKey == "hero") {
+            maxOf(rawRect.bottom, rootH * 0.56f)
+        } else {
+            rawRect.bottom
+        }
+        val interactiveExtraTop = if (currentStep.anchorKey == "dock_quickadd") {
+            (rawRect.top - with(density) { 112.dp.toPx() }).coerceAtLeast(4f)
+        } else {
+            rawRect.top
+        }
+        val interactiveExtraLeft = if (currentStep.anchorKey == "dock_quickadd") {
+            (rawRect.left - with(density) { 112.dp.toPx() }).coerceAtLeast(4f)
+        } else {
+            rawRect.left
+        }
+        val interactiveExtraRight = if (currentStep.anchorKey == "dock_quickadd") {
+            (rawRect.right + with(density) { 112.dp.toPx() }).coerceAtMost(rootW - 4f)
+        } else {
+            rawRect.right
+        }
         val paddedTarget = Rect(
             left = (rawRect.left - padPx).coerceAtLeast(4f),
             top = (rawRect.top - padPx).coerceAtLeast(4f),
             right = (rawRect.right + padPx).coerceAtMost(rootW - 4f),
-            bottom = (rawRect.bottom + padPx).coerceAtMost(rootH - 4f),
+            bottom = (interactiveExtraBottom + padPx).coerceAtMost(rootH - 4f),
+        )
+        val touchHole = Rect(
+            left = (interactiveExtraLeft - padPx).coerceAtLeast(0f),
+            top = (interactiveExtraTop - padPx).coerceAtLeast(0f),
+            right = (interactiveExtraRight + padPx).coerceAtMost(rootW),
+            bottom = (interactiveExtraBottom + padPx).coerceAtMost(rootH),
         )
 
         val animRect by animateRectAsState(
@@ -343,6 +373,51 @@ fun SpotlightWalkthroughOverlay(
             label = "spotlight_rect_glide",
         )
         val cornerPx = with(density) { currentStep.cornerRadiusDp.dp.toPx() }
+
+        // 4 perimeter blockers keep all dimmed areas guarded while leaving touchHole 100% live & operable!
+        val blockerMod = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = { isPlaying = false },
+        )
+        if (touchHole.top > 0f) {
+            Box(
+                modifier = blockerMod
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .height(with(density) { touchHole.top.toDp() }),
+            )
+        }
+        if (touchHole.bottom < rootH) {
+            Box(
+                modifier = blockerMod
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(with(density) { (rootH - touchHole.bottom).coerceAtLeast(0f).toDp() }),
+            )
+        }
+        if (touchHole.left > 0f && touchHole.bottom > touchHole.top) {
+            Box(
+                modifier = blockerMod
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(0, touchHole.top.roundToInt()) }
+                    .size(
+                        width = with(density) { touchHole.left.toDp() },
+                        height = with(density) { (touchHole.bottom - touchHole.top).toDp() },
+                    ),
+            )
+        }
+        if (touchHole.right < rootW && touchHole.bottom > touchHole.top) {
+            Box(
+                modifier = blockerMod
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(0, touchHole.top.roundToInt()) }
+                    .size(
+                        width = with(density) { (rootW - touchHole.right).coerceAtLeast(0f).toDp() },
+                        height = with(density) { (touchHole.bottom - touchHole.top).toDp() },
+                    ),
+            )
+        }
 
         // Dimmed backdrop with glowing Clear spotlight hole
         Canvas(

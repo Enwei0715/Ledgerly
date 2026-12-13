@@ -193,8 +193,9 @@ fun LedgerHomeScreen(
     val income = state.monthlyIncome
     val expense = state.monthlyExpense
     val balance = state.monthlyBalance
+    val hasFlowData = income > 0.0 || expense > 0.0
     val spentPct = if (income > 0) ((expense / income) * 100.0).roundToInt().coerceIn(0, 100) else if (expense > 0) 100 else 0
-    val savedPct = (100 - spentPct).coerceIn(0, 100)
+    val savedPct = if (hasFlowData) (100 - spentPct).coerceIn(0, 100) else 0
 
     val animatedSpentWeight by animateFloatAsState(
         targetValue = spentPct.toFloat().coerceAtLeast(1f),
@@ -221,7 +222,10 @@ fun LedgerHomeScreen(
                 .ambientGlassCanvas(ext.isDark),
         )
         val homeAmbientGlassCtx = LocalLiquidGlassContext.current
-        LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { drawerBackdropMod ->
+        LiquidGlassBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            active = periodDrawerOpen || drawerBlurFraction > 0.01f,
+        ) { drawerBackdropMod ->
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -279,7 +283,7 @@ fun LedgerHomeScreen(
                         object : NestedScrollConnection {
                             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                                 val dy = available.y
-                                if (dy < 0f && heroCollapseRaw < 1f) {
+                                if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
                                     isNestedDragging = true
                                     val prev = heroCollapseRaw
                                     heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
@@ -612,7 +616,19 @@ fun LedgerHomeScreen(
                                                 .height(24.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            if (spentPct > 0) {
+                                            if (!hasFlowData) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
+                                                            shape = CircleShape,
+                                                        ),
+                                                )
+                                            }
+                                            if (hasFlowData && spentPct > 0) {
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(animatedSpentWeight)
@@ -633,7 +649,7 @@ fun LedgerHomeScreen(
                                                     }
                                                 }
                                             }
-                                            if (savedPct > 0) {
+                                            if (hasFlowData && savedPct > 0) {
                                                 val remLabel = if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "剩餘 $savedPct%"
                                                 Box(
                                                     modifier = Modifier

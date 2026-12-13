@@ -1330,7 +1330,9 @@ fun StockDetailScreen(
                                     val span = max(0.01f, hi - lo)
                                     val candleCount = visibleCandles.size
                                     val slotW = size.width / candleCount.coerceAtLeast(1)
-                                    val bodyW = (slotW * 0.56f).coerceIn(4.dp.toPx(), 16.dp.toPx())
+                                    val maxBodyW = (slotW - 0.8.dp.toPx()).coerceAtLeast(1.dp.toPx()).coerceAtMost(16.dp.toPx())
+                                    val bodyW = (slotW * 0.58f).coerceIn(1.dp.toPx(), maxBodyW)
+                                    val wickW = (slotW * 0.14f).coerceIn(0.8.dp.toPx(), 1.6.dp.toPx())
 
                                     fun mapY(v: Float): Float =
                                         size.height - ((v - lo) / span) * size.height * 0.84f - size.height * 0.08f
@@ -1377,7 +1379,7 @@ fun StockDetailScreen(
                                             color = cColor,
                                             start = Offset(cx, yHigh),
                                             end = Offset(cx, yLow),
-                                            strokeWidth = 1.6.dp.toPx(),
+                                            strokeWidth = wickW,
                                         )
                                         drawRect(
                                             color = cColor,
@@ -1480,7 +1482,8 @@ fun StockDetailScreen(
                                             val maxVol = visibleCandles.maxOf { it[4] }.coerceAtLeast(1f)
                                             val candleCount = visibleCandles.size
                                             val slotW = size.width / candleCount.coerceAtLeast(1)
-                                            val barW = (slotW * 0.62f).coerceIn(4.dp.toPx(), 16.dp.toPx())
+                                            val maxBarW = (slotW - 0.6.dp.toPx()).coerceAtLeast(1.dp.toPx()).coerceAtMost(16.dp.toPx())
+                                            val barW = (slotW * 0.62f).coerceIn(1.dp.toPx(), maxBarW)
                                             for (i in 0 until candleCount) {
                                                 val c = visibleCandles[i]
                                                 val isUp = c[3] >= c[0]
@@ -1556,7 +1559,8 @@ fun StockDetailScreen(
                                             val (difSeries, deaSeries, histSeries) = macdData
                                             val count = visibleCandles.size
                                             val slotW = size.width / count.coerceAtLeast(1)
-                                            val barW = (slotW * 0.50f).coerceIn(3.dp.toPx(), 12.dp.toPx())
+                                            val maxBarW = (slotW - 0.6.dp.toPx()).coerceAtLeast(1.dp.toPx()).coerceAtMost(12.dp.toPx())
+                                            val barW = (slotW * 0.50f).coerceIn(1.dp.toPx(), maxBarW)
                                             var maxAbs = 0.01f
                                             for (i in 0 until count) {
                                                 val gi = safeStart + i

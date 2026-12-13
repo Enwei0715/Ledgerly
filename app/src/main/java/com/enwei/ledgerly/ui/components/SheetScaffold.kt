@@ -111,6 +111,7 @@ import com.enwei.ledgerly.ui.effects.LiquidGlassContext
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
 import com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext
+import com.enwei.ledgerly.ui.effects.LocalModalBlurCoordinator
 import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
 import com.enwei.ledgerly.ui.effects.gestureFocusBlur
 import com.enwei.ledgerly.ui.effects.pressableScale
@@ -928,18 +929,18 @@ fun GlassModalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
     val resolvedContainer = containerColor ?: if (ext.isDark) {
-        Color(0xFF0E1611).copy(alpha = 0.54f)
+        Color(0xFF0E1611).copy(alpha = 0.56f)
     } else {
-        Color(0xFFF3F6F3).copy(alpha = 0.66f)
+        Color(0xFFF3F6F3).copy(alpha = 0.72f)
     }
     val resolvedContent = contentColor ?: colors.onSurface
-    val rimBrush = remember(ext.isDark) {
-        Brush.horizontalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.68f),
-                Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.88f),
-                Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.68f),
-            ),
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val curvedRimBrush = remember(ext.isDark) {
+        Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = if (ext.isDark) 0.28f else 0.88f),
+            0.18f to Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.54f),
+            0.55f to Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.22f),
+            1.00f to Color.Transparent,
         )
     }
 
@@ -948,13 +949,23 @@ fun GlassModalSheet(
         sheetState = sheetState,
         modifier = modifier,
         dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = resolvedContent,
-        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.40f else 0.22f),
+        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.42f else 0.24f),
     ) {
         val modalView = LocalView.current
         val isDismissing = sheetState.targetValue == SheetValue.Hidden
+        val modalCoordinator = LocalModalBlurCoordinator.current
+        val acquireBlur = modalCoordinator != null && !isDismissing
+        DisposableEffect(modalCoordinator, acquireBlur) {
+            if (acquireBlur && modalCoordinator != null) {
+                modalCoordinator.acquire()
+                onDispose { modalCoordinator.release() }
+            } else {
+                onDispose { }
+            }
+        }
         LaunchedEffect(modalView, isDismissing) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val win = (modalView.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
@@ -984,20 +995,20 @@ fun GlassModalSheet(
                 }
             }
         }
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxSheetHeight),
+                .heightIn(max = maxSheetHeight)
+                .border(0.95.dp, curvedRimBrush, sheetShape),
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(0.75.dp)
-                    .background(rimBrush),
-            )
-            Spacer(Modifier.height(10.dp))
-            CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
-                content()
+                    .padding(top = 12.dp),
+            ) {
+                CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
+                    content()
+                }
             }
         }
     }
@@ -1095,6 +1106,11 @@ fun GlassAlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         val dialogView = LocalView.current
+        val modalCoordinator = LocalModalBlurCoordinator.current
+        DisposableEffect(modalCoordinator) {
+            modalCoordinator?.acquire()
+            onDispose { modalCoordinator?.release() }
+        }
         SideEffect {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val win = (dialogView.parent as? DialogWindowProvider)?.window
@@ -1128,8 +1144,8 @@ fun GlassAlertDialog(
             shape = shape,
             color = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.62f) else Color(0xFFF3F6F3).copy(alpha = 0.72f),
             border = BorderStroke(
-                0.75.dp,
-                Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+                0.95.dp,
+                rimBrush,
             ),
             shadowElevation = if (ext.isDark) 10.dp else 14.dp,
         ) {

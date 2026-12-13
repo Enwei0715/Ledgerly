@@ -22,7 +22,9 @@ import com.enwei.ledgerly.data.CategoryEntity
 import com.enwei.ledgerly.data.DailyReport
 import com.enwei.ledgerly.data.FeedImport
 import com.enwei.ledgerly.data.Friends
+import com.enwei.ledgerly.data.FullBackup
 import com.enwei.ledgerly.data.FullBackupIO
+import com.enwei.ledgerly.net.DriveBackup
 import com.enwei.ledgerly.data.KeyNews
 import com.enwei.ledgerly.data.NewsItem
 import com.enwei.ledgerly.data.PlaceHints
@@ -298,6 +300,31 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     private val syncingState = MutableStateFlow(false)
     private val friendSyncBusyState = MutableStateFlow(false)
     private val statusMsg = MutableStateFlow<String?>(null)
+    val driveState: StateFlow<DriveBackup.State> = DriveBackup.state
+    val driveBusy = MutableStateFlow(false)
+    val pendingDriveConsent = MutableStateFlow<Pair<com.google.android.gms.auth.api.identity.AuthorizationResult, PendingDriveOp>?>(null)
+    val pendingDriveRestorePrompt = MutableStateFlow<DriveRestorePrompt?>(null)
+
+    enum class PendingDriveOp { AUTO_CHECK_RESTORE, BACKUP_NOW, RESTORE_NOW }
+
+    sealed class DriveRestorePrompt {
+        data class ConfirmOverwrite(
+            val fileId: String,
+            val modifiedTime: Long,
+            val txCount: Int,
+            val accountCount: Int,
+            val tempFile: java.io.File,
+            val backup: FullBackup,
+        ) : DriveRestorePrompt()
+
+        data class NeedsPassword(
+            val fileId: String,
+            val modifiedTime: Long,
+            val tempFile: java.io.File,
+            val wrongPassword: Boolean = false,
+            val forcePromptAfterUnlock: Boolean = false,
+        ) : DriveRestorePrompt()
+    }
 
     private val zone = ZoneId.systemDefault()
     private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
@@ -1401,11 +1428,17 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val res = runCatching {
                 val user = Cloud.signIn(context)
                 Friends.sync()
+                DriveBackup.setEnabled(true)
                 user
             }
-            statusMsg.value = res.fold(
-                onSuccess = { "已登入雲端帳號：${it.name.ifBlank { it.email }}" },
-                onFailure = { friendlyError(it) },
+            res.fold(
+                onSuccess = { u ->
+                    statusMsg.value = "已登入雲端帳號：${u.name.ifBlank { u.email }}"
+                    checkOrRestoreDriveBackup(context, userInitiated = false)
+                },
+                onFailure = { e ->
+                    statusMsg.value = friendlyError(e)
+                },
             )
         }
     }
@@ -1413,6 +1446,228 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun signOutCloud() {
         Cloud.signOut()
         statusMsg.value = "已登出 Google 雲端帳號"
+    }
+
+    fun checkOrRestoreDriveBackup(context: Context, userInitiated: Boolean = true) {
+        if (driveBusy.value) return
+        viewModelScope.launch {
+            if (Cloud.user.value == null) {
+                val signRes = runCatching {
+                    val user = Cloud.signIn(context)
+                    Friends.sync()
+                    DriveBackup.setEnabled(true)
+                    user
+                }
+                if (signRes.isFailure) {
+                    statusMsg.value = friendlyError(signRes.exceptionOrNull()!!)
+                    return@launch
+                }
+            }
+            driveBusy.value = true
+            try {
+                val token = try {
+                    withContext(Dispatchers.IO) { DriveBackup.token(context) }
+                } catch (c: DriveBackup.NeedsConsent) {
+                    pendingDriveConsent.value = c.result to (if (userInitiated) PendingDriveOp.RESTORE_NOW else PendingDriveOp.AUTO_CHECK_RESTORE)
+                    return@launch
+                } catch (e: Exception) {
+                    if (userInitiated) statusMsg.value = friendlyError(e)
+                    return@launch
+                }
+                performDriveRestoreWithToken(context, token, userInitiated = userInitiated)
+            } finally {
+                driveBusy.value = false
+            }
+        }
+    }
+
+    fun backupToDriveNow(context: Context) {
+        if (driveBusy.value) return
+        viewModelScope.launch {
+            if (Cloud.user.value == null) {
+                val signRes = runCatching {
+                    val user = Cloud.signIn(context)
+                    Friends.sync()
+                    DriveBackup.setEnabled(true)
+                    user
+                }
+                if (signRes.isFailure) {
+                    statusMsg.value = friendlyError(signRes.exceptionOrNull()!!)
+                    return@launch
+                }
+            }
+            DriveBackup.setEnabled(true)
+            driveBusy.value = true
+            try {
+                val token = try {
+                    withContext(Dispatchers.IO) { DriveBackup.token(context) }
+                } catch (c: DriveBackup.NeedsConsent) {
+                    pendingDriveConsent.value = c.result to PendingDriveOp.BACKUP_NOW
+                    return@launch
+                } catch (e: Exception) {
+                    statusMsg.value = friendlyError(e)
+                    return@launch
+                }
+                val r = DriveBackup.backupNow(context, token)
+                statusMsg.value = r.fold(
+                    onSuccess = { "已完整備份至 Google 雲端硬碟" },
+                    onFailure = { friendlyError(it) },
+                )
+            } finally {
+                driveBusy.value = false
+            }
+        }
+    }
+
+    fun completeDriveConsent(context: Context, op: PendingDriveOp, resultData: android.content.Intent?) {
+        pendingDriveConsent.value = null
+        if (resultData == null) {
+            if (op != PendingDriveOp.AUTO_CHECK_RESTORE) {
+                statusMsg.value = "未授權 Google 雲端硬碟存取"
+            }
+            return
+        }
+        viewModelScope.launch {
+            driveBusy.value = true
+            try {
+                val token = runCatching { withContext(Dispatchers.IO) { DriveBackup.tokenFromIntent(context, resultData) } }
+                    .getOrElse { e ->
+                        statusMsg.value = friendlyError(e)
+                        return@launch
+                    }
+                if (op == PendingDriveOp.BACKUP_NOW) {
+                    DriveBackup.setEnabled(true)
+                    val r = DriveBackup.backupNow(context, token)
+                    statusMsg.value = r.fold(
+                        onSuccess = { "已完整備份至 Google 雲端硬碟" },
+                        onFailure = { friendlyError(it) },
+                    )
+                } else {
+                    performDriveRestoreWithToken(context, token, userInitiated = op == PendingDriveOp.RESTORE_NOW)
+                }
+            } finally {
+                driveBusy.value = false
+            }
+        }
+    }
+
+    private suspend fun performDriveRestoreWithToken(context: Context, token: String, userInitiated: Boolean) {
+        val remotes = runCatching { withContext(Dispatchers.IO) { DriveBackup.list(token) } }
+            .getOrElse { e ->
+                if (userInitiated) statusMsg.value = friendlyError(e)
+                return
+            }
+        val latest = remotes.firstOrNull()
+        if (latest == null) {
+            if (userInitiated) statusMsg.value = "Google 雲端硬碟尚無歷史備份檔案"
+            return
+        }
+        val tmp = runCatching { withContext(Dispatchers.IO) { DriveBackup.download(context, token, latest.id) } }
+            .getOrElse { e ->
+                statusMsg.value = friendlyError(e)
+                return
+            }
+        try {
+            val backup = withContext(Dispatchers.IO) {
+                tmp.inputStream().use { FullBackupIO.read(it, null) }
+            }
+            val hasLocalTxns = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
+            if (!userInitiated && !hasLocalTxns) {
+                withContext(Dispatchers.IO) { FullBackupIO.restore(repo, backup, snapshot = false) }
+                tmp.delete()
+                statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
+            } else {
+                pendingDriveRestorePrompt.value = DriveRestorePrompt.ConfirmOverwrite(
+                    fileId = latest.id,
+                    modifiedTime = latest.modified,
+                    txCount = backup.transactions.size,
+                    accountCount = backup.accounts.size,
+                    tempFile = tmp,
+                    backup = backup,
+                )
+            }
+        } catch (_: FullBackupIO.PasswordNeeded) {
+            pendingDriveRestorePrompt.value = DriveRestorePrompt.NeedsPassword(
+                fileId = latest.id,
+                modifiedTime = latest.modified,
+                tempFile = tmp,
+                wrongPassword = false,
+                forcePromptAfterUnlock = userInitiated,
+            )
+        } catch (e: Exception) {
+            tmp.delete()
+            statusMsg.value = friendlyError(e)
+        }
+    }
+
+    fun submitDriveRestorePassword(password: String) {
+        val cur = pendingDriveRestorePrompt.value as? DriveRestorePrompt.NeedsPassword ?: return
+        viewModelScope.launch {
+            driveBusy.value = true
+            try {
+                val backup = try {
+                    withContext(Dispatchers.IO) {
+                        cur.tempFile.inputStream().use { FullBackupIO.read(it, password.toCharArray()) }
+                    }
+                } catch (_: FullBackupIO.PasswordNeeded) {
+                    pendingDriveRestorePrompt.value = cur.copy(wrongPassword = true)
+                    return@launch
+                } catch (e: Exception) {
+                    cur.tempFile.delete()
+                    pendingDriveRestorePrompt.value = null
+                    statusMsg.value = friendlyError(e)
+                    return@launch
+                }
+                val hasLocalTxns = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
+                if (!cur.forcePromptAfterUnlock && !hasLocalTxns) {
+                    withContext(Dispatchers.IO) { FullBackupIO.restore(repo, backup, snapshot = false) }
+                    cur.tempFile.delete()
+                    pendingDriveRestorePrompt.value = null
+                    statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
+                } else {
+                    pendingDriveRestorePrompt.value = DriveRestorePrompt.ConfirmOverwrite(
+                        fileId = cur.fileId,
+                        modifiedTime = cur.modifiedTime,
+                        txCount = backup.transactions.size,
+                        accountCount = backup.accounts.size,
+                        tempFile = cur.tempFile,
+                        backup = backup,
+                    )
+                }
+            } finally {
+                driveBusy.value = false
+            }
+        }
+    }
+
+    fun confirmDriveOverwriteRestore() {
+        val cur = pendingDriveRestorePrompt.value as? DriveRestorePrompt.ConfirmOverwrite ?: return
+        viewModelScope.launch {
+            driveBusy.value = true
+            try {
+                withContext(Dispatchers.IO) {
+                    FullBackupIO.restore(repo, cur.backup, snapshot = true)
+                }
+                cur.tempFile.delete()
+                pendingDriveRestorePrompt.value = null
+                statusMsg.value = "已從 Google 雲端硬碟還原備份（${cur.txCount} 筆交易）"
+            } catch (e: Exception) {
+                cur.tempFile.delete()
+                pendingDriveRestorePrompt.value = null
+                statusMsg.value = friendlyError(e)
+            } finally {
+                driveBusy.value = false
+            }
+        }
+    }
+
+    fun dismissDriveRestorePrompt() {
+        when (val p = pendingDriveRestorePrompt.value) {
+            is DriveRestorePrompt.ConfirmOverwrite -> p.tempFile.delete()
+            is DriveRestorePrompt.NeedsPassword -> p.tempFile.delete()
+            null -> Unit
+        }
+        pendingDriveRestorePrompt.value = null
     }
 
     fun askServerStockAi(question: String) {

@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,9 +48,22 @@ import kotlin.math.roundToInt
 
 class GlassRecordingFlag(var active: Boolean = false)
 
-private class GlassOffsetHolder(initial: Offset = Offset.Zero) {
-    var offset by mutableStateOf(initial)
+private class GlassOffsetHolder(var offset: Offset = Offset.Zero)
+
+class ModalBlurCoordinator {
+    var activeCount by mutableIntStateOf(0)
+        private set
+
+    fun acquire() {
+        activeCount++
+    }
+
+    fun release() {
+        if (activeCount > 0) activeCount--
+    }
 }
+
+val LocalModalBlurCoordinator = compositionLocalOf<ModalBlurCoordinator?> { null }
 
 data class LiquidGlassContext(
     val backdropLayer: GraphicsLayer?,
@@ -67,8 +81,18 @@ val LocalLiquidGlassContext = compositionLocalOf { LiquidGlassContext(null, null
 @Composable
 fun LiquidGlassBackdrop(
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     content: @Composable BoxScope.(backdropSourceModifier: Modifier) -> Unit,
 ) {
+    if (!active) {
+        val disabledCtx = remember { LiquidGlassContext(null, null) }
+        CompositionLocalProvider(LocalLiquidGlassContext provides disabledCtx) {
+            Box(modifier = modifier) {
+                content(Modifier)
+            }
+        }
+        return
+    }
     val layer = rememberGraphicsLayer()
     val recordingFlag = remember { GlassRecordingFlag(false) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -124,7 +148,7 @@ fun LiquidGlassSurface(
     val glassCtx = LocalLiquidGlassContext.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    val blurPx = with(density) { blurRadius.toPx() }
+    val blurPx = with(density) { blurRadius.coerceAtMost(18.dp).toPx() }
     val powerSave = remember(context) {
         runCatching {
             (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
@@ -152,17 +176,17 @@ fun LiquidGlassSurface(
     val specularBrush = remember(borderHighlightAlpha, ext.isDark, colors.outline, isPureGlass) {
         if (ext.isDark) {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.14f else 0.12f),
-                0.18f to Color.White.copy(alpha = 0.04f),
-                0.82f to Color.White.copy(alpha = 0.04f),
-                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.19f),
+                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.18f),
+                0.18f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
+                0.82f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
+                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.28f else 0.24f),
             )
         } else {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = 0.48f),
-                0.18f to Color.White.copy(alpha = 0.18f),
-                0.82f to Color.White.copy(alpha = 0.18f),
-                1.00f to Color.White.copy(alpha = 0.68f),
+                0.00f to Color.White.copy(alpha = 0.62f),
+                0.18f to Color.White.copy(alpha = 0.34f),
+                0.82f to Color.White.copy(alpha = 0.34f),
+                1.00f to Color.White.copy(alpha = 0.78f),
             )
         }
     }
@@ -182,8 +206,8 @@ fun LiquidGlassSurface(
             },
     ) {
         val layer = glassCtx.backdropLayer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave) {
-            val padPx = blurPx.roundToInt().coerceIn(0, 96)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave && blurPx > 0.5f) {
+            val padPx = blurPx.roundToInt().coerceIn(0, 56)
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -257,7 +281,7 @@ fun LiquidGlassSurface(
                     if (borderOverride != null) {
                         Modifier.border(borderOverride, shape)
                     } else {
-                        Modifier.border(width = 0.8.dp, brush = specularBrush, shape = shape)
+                        Modifier.border(width = 0.9.dp, brush = specularBrush, shape = shape)
                     },
                 ),
         )
@@ -289,6 +313,7 @@ fun FrostedGlassCard(
     },
     borderOverride: BorderStroke? = null,
     shadowElevation: Dp = 0.dp,
+    enableLiveBackdrop: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -297,15 +322,15 @@ fun FrostedGlassCard(
     val glassCtx = LocalLiquidGlassContext.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    val blurPx = with(density) { (if (isPureGlass) 24.dp else 22.dp).toPx() }
+    val blurPx = with(density) { (if (isPureGlass) 18.dp else 16.dp).toPx() }
     val powerSave = remember(context) {
         runCatching {
             (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
         }.getOrDefault(false)
     }
     val offsetHolder = remember { GlassOffsetHolder() }
-    val cachedRenderEffect = remember(blurPx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
+    val cachedRenderEffect = remember(blurPx, enableLiveBackdrop) {
+        if (enableLiveBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
             RenderEffect.createBlurEffect(
                 blurPx,
                 blurPx,
@@ -319,17 +344,17 @@ fun FrostedGlassCard(
     val rimBrush = remember(ext.isDark, colors.outline, isPureGlass) {
         if (ext.isDark) {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.14f else 0.12f),
-                0.18f to Color.White.copy(alpha = 0.04f),
-                0.82f to Color.White.copy(alpha = 0.04f),
-                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.19f),
+                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.18f),
+                0.18f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
+                0.82f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
+                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.28f else 0.24f),
             )
         } else {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = 0.48f),
-                0.18f to Color.White.copy(alpha = 0.18f),
-                0.82f to Color.White.copy(alpha = 0.18f),
-                1.00f to Color.White.copy(alpha = 0.68f),
+                0.00f to Color.White.copy(alpha = 0.62f),
+                0.18f to Color.White.copy(alpha = 0.34f),
+                0.82f to Color.White.copy(alpha = 0.34f),
+                1.00f to Color.White.copy(alpha = 0.78f),
             )
         }
     }
@@ -351,20 +376,24 @@ fun FrostedGlassCard(
                 } else Modifier,
             )
             .clip(shape)
-            .onGloballyPositioned { coords ->
-                val root = glassCtx.rootCoords
-                offsetHolder.offset = if (root != null && root.isAttached && coords.isAttached) {
-                    runCatching {
-                        root.localPositionOf(coords, Offset.Zero)
-                    }.getOrElse { coords.positionInRoot() }
-                } else {
-                    coords.positionInRoot()
-                }
-            },
+            .then(
+                if (enableLiveBackdrop) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val root = glassCtx.rootCoords
+                        offsetHolder.offset = if (root != null && root.isAttached && coords.isAttached) {
+                            runCatching {
+                                root.localPositionOf(coords, Offset.Zero)
+                            }.getOrElse { coords.positionInRoot() }
+                        } else {
+                            coords.positionInRoot()
+                        }
+                    }
+                } else Modifier,
+            ),
     ) {
         val layer = glassCtx.backdropLayer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave) {
-            val padPx = blurPx.roundToInt().coerceIn(0, 96)
+        if (enableLiveBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave) {
+            val padPx = blurPx.roundToInt().coerceIn(0, 56)
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -434,7 +463,7 @@ fun FrostedGlassCard(
                     if (borderOverride != null) {
                         Modifier.border(borderOverride, shape)
                     } else {
-                        Modifier.border(width = 0.8.dp, brush = rimBrush, shape = shape)
+                        Modifier.border(width = 0.9.dp, brush = rimBrush, shape = shape)
                     },
                 ),
         )

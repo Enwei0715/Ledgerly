@@ -106,20 +106,24 @@ data class MapPin(
 )
 
 private object TileCache {
-    val mem = object : LruCache<String, ImageBitmap>(240) {}
+    val mem = object : LruCache<String, ImageBitmap>(420) {}
     val inflight = ConcurrentHashMap.newKeySet<String>()
     val failedAt = ConcurrentHashMap<String, Long>()
 
-    @Volatile
-    var visible: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
     private val mbGuard = TileFailureGuard()
-    fun mbAllowed(key: String) = mbGuard.allowed(key)
-    fun mbOk() = mbGuard.ok()
-    fun mbFail(key: String) = mbGuard.fail(key)
+    @Volatile var mbExhausted: Boolean = false
 
-    val gate = Semaphore(6)
-    val preGate = Semaphore(2)
+    fun mbAllowed(key: String) = !mbExhausted && mbGuard.allowed(key)
+    fun mbOk() { mbGuard.ok() }
+    fun mbFail(key: String) {
+        mbGuard.fail(key)
+        if (!mbGuard.allowed("__trip_probe__")) {
+            mbExhausted = true
+        }
+    }
+
+    val gate = Semaphore(8)
+    val preGate = Semaphore(4)
 
     val client by lazy {
         Http.client.newBuilder()
@@ -278,38 +282,36 @@ fun LedgerlyTileMap(
         }
     }
 
-    val style = if (Mapbox.tilesEnabled) "mb" else "osm"
+    var forceOsmStyle by remember { mutableStateOf(false) }
+    val useMapbox = Mapbox.tilesEnabled && !forceOsmStyle && !TileCache.mbExhausted
+    val style = if (useMapbox) "mb" else "osm"
 
-    fun load(z: Int, x: Int, y: Int, pre: Boolean = false) {
+    fun load(z: Int, x: Int, y: Int, pre: Boolean = false, reqStyle: String = style) {
         if (z < 0 || y < 0 || y >= (1 shl z)) return
-        val key = "$style/$z/$x/$y"
-        if (!pre) TileCache.visible.add(key)
+        val key = "$reqStyle/$z/$x/$y"
         if (TileCache.mem.get(key) != null) return
         if ((TileCache.failedAt[key] ?: 0L) > System.currentTimeMillis() - 4_000L) return
         if (!TileCache.inflight.add(key)) return
 
         scope.launch(Dispatchers.IO) {
             var failed = false
-            var fetched = false
+            var switchedToOsm = false
             try {
                 val gate = if (pre) TileCache.preGate else TileCache.gate
                 gate.acquire()
                 try {
-                    if (!pre && key !in TileCache.visible) return@launch
-                    fetched = true
-                    val urls = buildList {
-                        if (key.startsWith("mb/") && TileCache.mbAllowed(key) && ApiMeter.tryUse(PaidApi.MAPBOX_TILES)) {
-                            add(Mapbox.tileUrl(z, x, y))
+                    if (reqStyle == "mb") {
+                        if (!TileCache.mbAllowed(key) || !ApiMeter.tryUse(PaidApi.MAPBOX_TILES)) {
+                            TileCache.mbExhausted = true
+                            switchedToOsm = true
+                            return@launch
                         }
-                        add("https://tile.openstreetmap.org/$z/$x/$y.png")
-                    }
-                    var bmp: android.graphics.Bitmap? = null
-                    for (url in urls) {
+                        val url = Mapbox.tileUrl(z, x, y)
                         val req = Request.Builder()
                             .url(url)
                             .header("User-Agent", "Ledgerly/${BuildConfig.VERSION_NAME} (Android personal finance app)")
                             .build()
-                        bmp = runCatching {
+                        val bmp = runCatching {
                             TileCache.client.newCall(req).execute().use { r ->
                                 val bytes = r.body?.bytes()
                                 if (r.isSuccessful && bytes != null) {
@@ -317,17 +319,39 @@ fun LedgerlyTileMap(
                                 } else null
                             }
                         }.getOrNull()
-                        if (url.startsWith("https://api.mapbox.com")) {
-                            if (bmp != null) TileCache.mbOk() else TileCache.mbFail(key)
+                        if (bmp != null) {
+                            TileCache.mbOk()
+                            TileCache.mem.put(key, bmp.asImageBitmap())
+                            TileCache.failedAt.remove(key)
+                        } else {
+                            TileCache.mbFail(key)
+                            TileCache.failedAt[key] = System.currentTimeMillis()
+                            if (TileCache.mbExhausted) {
+                                switchedToOsm = true
+                            }
+                            failed = true
                         }
-                        if (bmp != null) break
-                    }
-                    if (bmp != null) {
-                        TileCache.mem.put(key, bmp.asImageBitmap())
-                        TileCache.failedAt.remove(key)
                     } else {
-                        TileCache.failedAt[key] = System.currentTimeMillis()
-                        failed = true
+                        val url = "https://tile.openstreetmap.org/$z/$x/$y.png"
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "Ledgerly/${BuildConfig.VERSION_NAME} (Android personal finance app)")
+                            .build()
+                        val bmp = runCatching {
+                            TileCache.client.newCall(req).execute().use { r ->
+                                val bytes = r.body?.bytes()
+                                if (r.isSuccessful && bytes != null) {
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                } else null
+                            }
+                        }.getOrNull()
+                        if (bmp != null) {
+                            TileCache.mem.put(key, bmp.asImageBitmap())
+                            TileCache.failedAt.remove(key)
+                        } else {
+                            TileCache.failedAt[key] = System.currentTimeMillis()
+                            failed = true
+                        }
                     }
                 } finally {
                     gate.release()
@@ -336,31 +360,41 @@ fun LedgerlyTileMap(
                 failed = true
             } finally {
                 TileCache.inflight.remove(key)
-                if (fetched || failed) {
-                    withContext(Dispatchers.Main + NonCancellable) { version++ }
+                withContext(Dispatchers.Main + NonCancellable) {
+                    if (switchedToOsm) {
+                        forceOsmStyle = true
+                    }
+                    version++
                 }
             }
-            if (failed) {
+            if (failed && !switchedToOsm) {
                 delay(4_500)
                 withContext(Dispatchers.Main + NonCancellable) { version++ }
             }
         }
     }
 
-    LaunchedEffect(style, zoom >= 0, sizePx) {
+    val zoomBucket = if (zoom >= 0) round(zoom).toInt() else -1
+    val cxBucket = (cx * 512.0).toInt()
+    val cyBucket = (cy * 512.0).toInt()
+    LaunchedEffect(style, zoomBucket, cxBucket, cyBucket, sizePx) {
         if (zoom < 0 || sizePx.width == 0) return@LaunchedEffect
-        val base = (round(zoom).toInt() + 1).coerceIn(2, 19)
-        for (z in listOf(base - 1, base + 1, base - 2, base + 2)) {
+        delay(80)
+        val base = (zoomBucket + 1).coerceIn(2, 19)
+        for (z in listOf(base, base - 1, base + 1, base - 2)) {
             if (z !in 2..19) continue
             val n = 1 shl z
             val world = tilePx * 2.0.pow(z - 1.0)
             val t = world / n
-            val left = cx * world - sizePx.width / 2.0
-            val top = cy * world - sizePx.height * viewportCenterYFraction
-            val xs = floor(left / t).toInt()..floor((left + sizePx.width) / t).toInt()
-            val ys = floor(top / t).toInt().coerceAtLeast(0)..floor((top + sizePx.height) / t).toInt().coerceAtMost(n - 1)
-            if (xs.count() * ys.count() > 40) continue
-            for (ty in ys) for (tx in xs) load(z, ((tx % n) + n) % n, ty, pre = true)
+            val margin = if (z == base) t else 0.0
+            val left = cx * world - sizePx.width / 2.0 - margin
+            val top = cy * world - sizePx.height * viewportCenterYFraction - margin
+            val right = cx * world + sizePx.width / 2.0 + margin
+            val bottom = cy * world + sizePx.height * (1f - viewportCenterYFraction) + margin
+            val xs = floor(left / t).toInt()..floor(right / t).toInt()
+            val ys = floor(top / t).toInt().coerceAtLeast(0)..floor(bottom / t).toInt().coerceAtMost(n - 1)
+            if (xs.count() * ys.count() > 36) continue
+            for (ty in ys) for (tx in xs) load(z, ((tx % n) + n) % n, ty, pre = true, reqStyle = style)
         }
     }
 
@@ -502,15 +536,14 @@ fun LedgerlyTileMap(
             val y0 = floor(top / t).toInt().coerceAtLeast(0)
             val y1 = floor((top + size.height) / t).toInt().coerceAtMost(n - 1)
 
-            TileCache.visible = ConcurrentHashMap.newKeySet()
-
             for (ty in y0..y1) {
                 for (tx in x0..x1) {
                     val wx = ((tx % n) + n) % n
                     val img = TileCache.mem.get("$style/$z/$wx/$ty")
                     if (img == null) {
-                        load(z, wx, ty)
+                        load(z, wx, ty, pre = false, reqStyle = style)
                         var drawn = false
+                        // 1) Ancestor zoom-out tile fallback
                         for (up in 1..4) {
                             val pz = z - up
                             if (pz < 0) break
@@ -529,7 +562,28 @@ fun LedgerlyTileMap(
                             drawn = true
                             break
                         }
-                        if (!drawn) load(z - 1, wx / 2, ty / 2)
+                        // 2) Child zoom-in quadrant fallback (prevents gaps while pinching out)
+                        if (!drawn && z < 19) {
+                            val cz = z + 1
+                            val dstX = (tx * t - left).toInt()
+                            val dstY = (ty * t - top).toInt()
+                            val halfDst = ceil(t / 2.0).toInt() + 1
+                            var anyChild = false
+                            for (cyOff in 0..1) {
+                                for (cxOff in 0..1) {
+                                    val cImg = TileCache.mem.get("$style/$cz/${wx * 2 + cxOff}/${ty * 2 + cyOff}") ?: continue
+                                    drawImage(
+                                        image = cImg,
+                                        dstOffset = IntOffset(dstX + cxOff * (t / 2.0).toInt(), dstY + cyOff * (t / 2.0).toInt()),
+                                        dstSize = IntSize(halfDst, halfDst),
+                                        colorFilter = tileFilter,
+                            )
+                                    anyChild = true
+                                }
+                            }
+                            if (anyChild) drawn = true
+                        }
+                        if (!drawn) load(z - 1, wx / 2, ty / 2, pre = true, reqStyle = style)
                         continue
                     }
                     drawImage(
@@ -541,11 +595,11 @@ fun LedgerlyTileMap(
                 }
             }
 
-            if (TileCache.inflight.size < 8) {
+            if (TileCache.inflight.size < 12) {
                 for (ty in (y0 - 1)..(y1 + 1)) {
                     for (tx in (x0 - 1)..(x1 + 1)) {
                         if (ty in y0..y1 && tx in x0..x1) continue
-                        load(z, ((tx % n) + n) % n, ty, pre = true)
+                        load(z, ((tx % n) + n) % n, ty, pre = true, reqStyle = style)
                     }
                 }
             }

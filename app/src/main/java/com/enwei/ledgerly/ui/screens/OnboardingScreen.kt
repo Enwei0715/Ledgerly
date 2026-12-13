@@ -200,19 +200,17 @@ fun OnboardingScreen(
     var displayName by rememberSaveable(cloudUser?.uid) {
         mutableStateOf(
             cloudUser?.name?.ifBlank { null }
-                ?: prefs.getString("name", null)
-                ?: "Alex Chen",
+                ?: prefs.getString("name", null).orEmpty(),
         )
     }
     var displayEmail by rememberSaveable(cloudUser?.uid) {
         mutableStateOf(
             cloudUser?.email?.ifBlank { null }
-                ?: prefs.getString("email", null)
-                ?: "alex.chen@gmail.com",
+                ?: prefs.getString("email", null).orEmpty(),
         )
     }
     var googleSyncOn by rememberSaveable(cloudUser?.uid) {
-        mutableStateOf(cloudUser != null || prefs.getBoolean("google_sync", true))
+        mutableStateOf(cloudUser != null)
     }
 
     val isZh = settings.language != 2
@@ -281,8 +279,9 @@ fun OnboardingScreen(
                     onToggleCloudSync = {
                         if (cloudUser == null) {
                             onCloudSignIn()
+                        } else {
+                            googleSyncOn = !googleSyncOn
                         }
-                        googleSyncOn = !googleSyncOn
                     },
                     onUpdateSettings = onUpdateSettings,
                     onBack = {
@@ -305,9 +304,9 @@ fun OnboardingScreen(
                     onFinish = {
                         haptics.confirm()
                         prefs.edit()
-                            .putString("name", displayName.trim().ifEmpty { "Alex Chen" })
-                            .putString("email", displayEmail.trim().ifEmpty { "alex.chen@gmail.com" })
-                            .putBoolean("google_sync", googleSyncOn)
+                            .putString("name", displayName.trim())
+                            .putString("email", displayEmail.trim())
+                            .putBoolean("google_sync", cloudUser != null && googleSyncOn)
                             .apply()
                         onFinish()
                     },
@@ -1294,20 +1293,18 @@ private fun WizardStepOne(
                             pair.forEach { lang ->
                                 val active = settings.language == lang.code
                                 Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        onUpdateSettings { it.copy(language = lang.code) }
+                                        showLanguageSheet = false
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (isDark) 0.06f else 0.56f),
                                     border = BorderStroke(
-                                        0.5.dp,
-                                        if (active) activeRing.copy(alpha = 0.45f) else Color.White.copy(alpha = if (isDark) 0.10f else 0.72f),
+                                        0.85.dp,
+                                        if (active) activeRing.copy(alpha = 0.58f) else Color.White.copy(alpha = if (isDark) 0.16f else 0.78f),
                                     ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            onUpdateSettings { it.copy(language = lang.code) }
-                                            showLanguageSheet = false
-                                        },
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1380,20 +1377,18 @@ private fun WizardStepOne(
                             pair.forEach { cur ->
                                 val active = settings.baseCurrency.equals(cur.code, ignoreCase = true)
                                 Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        onUpdateSettings { it.copy(baseCurrency = cur.code) }
+                                        showCurrencySheet = false
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (isDark) 0.06f else 0.56f),
                                     border = BorderStroke(
-                                        0.5.dp,
-                                        if (active) activeRing.copy(alpha = 0.45f) else Color.White.copy(alpha = if (isDark) 0.10f else 0.72f),
+                                        0.85.dp,
+                                        if (active) activeRing.copy(alpha = 0.58f) else Color.White.copy(alpha = if (isDark) 0.16f else 0.78f),
                                     ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            onUpdateSettings { it.copy(baseCurrency = cur.code) }
-                                            showCurrencySheet = false
-                                        },
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -2212,8 +2207,15 @@ private fun WizardStepThree(
     val activeBg = if (isDark) ext.brandLime else ext.brandForest
     val activeFg = if (isDark) ext.brandForest else Color.White
     val accentFg = if (isDark) ext.brandLime else colors.primary
-    val effectiveName = displayName.trim().ifEmpty { "Alex Chen" }
-    val effectiveEmail = displayEmail.trim().ifEmpty { "alex.chen@gmail.com" }
+    val isCloudLinked = cloudUser != null
+    val effectiveName = displayName.trim().ifEmpty {
+        cloudUser?.name?.ifBlank { null }
+            ?: if (isZh) "尚未設定名稱" else "Guest User"
+    }
+    val effectiveEmail = cloudUser?.email?.ifBlank { null }
+        ?: displayEmail.trim().ifEmpty {
+            if (isZh) "尚未登入 Google 帳號" else "Not signed in"
+        }
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         ParticleMorphText(
@@ -2285,7 +2287,7 @@ private fun WizardStepThree(
 
             Surface(
                 shape = CircleShape,
-                color = accentFg.copy(alpha = 0.14f),
+                color = if (isCloudLinked) accentFg.copy(alpha = 0.14f) else colors.onSurfaceVariant.copy(alpha = 0.10f),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2296,16 +2298,16 @@ private fun WizardStepThree(
                         modifier = Modifier
                             .size(5.dp)
                             .clip(CircleShape)
-                            .background(accentFg),
+                            .background(if (isCloudLinked) accentFg else colors.onSurfaceVariant.copy(alpha = 0.65f)),
                     )
                     Text(
-                        text = if (googleSyncOn || cloudUser != null) {
+                        text = if (isCloudLinked) {
                             if (isZh) "已同步" else "Synced"
                         } else {
-                            if (isZh) "本機模式" else "Local"
+                            if (isZh) "未登入" else "Not signed in"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = accentFg,
+                        color = if (isCloudLinked) accentFg else colors.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
@@ -2396,21 +2398,27 @@ private fun WizardStepThree(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = if (isZh) "備份帳本與好友分帳" else "Backup & Friend Split Sync",
+                            text = if (isCloudLinked) {
+                                cloudUser?.email ?: if (isZh) "備份帳本與好友分帳" else "Backup & Friend Split Sync"
+                            } else {
+                                if (isZh) "登入以啟用雲端還原與分帳" else "Sign in for Drive restore & sync"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (googleSyncOn || cloudUser != null) {
+                    text = if (isCloudLinked) {
                         if (isZh) "已連結" else "Connected"
                     } else {
-                        if (isZh) "未連結" else "Off"
+                        if (isZh) "登入" else "Sign In"
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (googleSyncOn || cloudUser != null) accentFg else colors.onSurfaceVariant,
+                    color = accentFg,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

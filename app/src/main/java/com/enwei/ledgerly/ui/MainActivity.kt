@@ -11,8 +11,10 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
@@ -80,8 +82,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.viewinterop.AndroidView
+import com.enwei.ledgerly.ui.components.GlassAlertDialog
+import com.enwei.ledgerly.ui.components.LiquidLogoLoadingView
 import com.enwei.ledgerly.ui.components.SpotlightWalkthroughOverlay
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
+import com.enwei.ledgerly.ui.effects.LocalModalBlurCoordinator
+import com.enwei.ledgerly.ui.effects.ModalBlurCoordinator
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -455,6 +463,41 @@ private fun MainRoot(
     var popupStack by remember { mutableStateOf<List<SheetPopup>>(emptyList()) }
     var radialActive by remember { mutableStateOf(false) }
     var radialHovered by remember { mutableIntStateOf(-1) }
+    var quickAddOpenedTick by remember { mutableIntStateOf(0) }
+    var quickAddClosedTick by remember { mutableIntStateOf(0) }
+    var popupOpenedTick by remember { mutableIntStateOf(0) }
+
+    val driveState by viewModel.driveState.collectAsState()
+    val driveBusy by viewModel.driveBusy.collectAsState()
+    val pendingDriveConsent by viewModel.pendingDriveConsent.collectAsState()
+    val pendingDriveRestorePrompt by viewModel.pendingDriveRestorePrompt.collectAsState()
+    var activeDriveOp by remember { mutableStateOf<LedgerlyViewModel.PendingDriveOp?>(null) }
+
+    val driveConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { res ->
+        val op = activeDriveOp
+        activeDriveOp = null
+        if (op != null) {
+            viewModel.completeDriveConsent(ctx, op, res.data)
+        }
+    }
+
+    LaunchedEffect(pendingDriveConsent) {
+        val pair = pendingDriveConsent ?: return@LaunchedEffect
+        val sender = pair.first.pendingIntent?.intentSender ?: return@LaunchedEffect
+        activeDriveOp = pair.second
+        driveConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
+
+    var wasQuickAddShowing by remember { mutableStateOf(false) }
+    LaunchedEffect(popupStack) {
+        val hasQa = popupStack.any { it is SheetPopup.QuickAdd }
+        if (wasQuickAddShowing && !hasQa) {
+            quickAddClosedTick++
+        }
+        wasQuickAddShowing = hasQa
+    }
 
     val showStocksTab = state.settings.featureStocks
     val visibleTabs = remember(showStocksTab) {
@@ -468,6 +511,9 @@ private fun MainRoot(
 
     val pushPopup: (SheetPopup) -> Unit = { popup ->
         popupStack = popupStack + popup
+        if (popup !is SheetPopup.QuickAdd) {
+            popupOpenedTick++
+        }
     }
     val popPopup: () -> Unit = {
         if (popupStack.isNotEmpty()) {
@@ -487,6 +533,7 @@ private fun MainRoot(
         timeText: String = "",
         note: String = "",
     ) {
+        quickAddOpenedTick++
         pushPopup(
             SheetPopup.QuickAdd(
                 mode = mode,
@@ -554,12 +601,23 @@ private fun MainRoot(
     val isShowingOnboarding = (state.isLoaded && !state.settings.onboarded) || showReplayOnboarding
     var showWalkthrough by remember { mutableStateOf(false) }
     var showWelcomeSplash by remember { mutableStateOf(false) }
+    var splashPhase by remember { mutableIntStateOf(0) }
     var splashShouldStartWalkthrough by remember { mutableStateOf(false) }
     val walkthroughAnchors = remember { mutableStateMapOf<String, Rect>() }
     var heroCollapsedTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(showWelcomeSplash) {
         if (showWelcomeSplash) {
-            kotlinx.coroutines.delay(1550)
+            splashPhase = 0
+            // Safety fallback in case onFirstCycleFinished didn't trigger in 2.65s
+            kotlinx.coroutines.delay(2650)
+            if (splashPhase == 0) {
+                splashPhase = 1
+            }
+        }
+    }
+    LaunchedEffect(showWelcomeSplash, splashPhase) {
+        if (showWelcomeSplash && splashPhase == 1) {
+            kotlinx.coroutines.delay(900)
             showWelcomeSplash = false
             if (splashShouldStartWalkthrough) {
                 splashShouldStartWalkthrough = false
@@ -567,7 +625,19 @@ private fun MainRoot(
             }
         }
     }
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val modalBlurCoordinator = remember { ModalBlurCoordinator() }
+    val globalModalBlurFraction by animateFloatAsState(
+        targetValue = if (modalBlurCoordinator.activeCount > 0) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "global_modal_blur_fraction",
+    )
+    CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .gestureFocusBlur(blurFraction = globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
+    ) {
         androidx.compose.animation.AnimatedContent(
             targetState = isShowingOnboarding,
             transitionSpec = {
@@ -603,7 +673,10 @@ private fun MainRoot(
 
             val safeBackdrop = backdropProgress.coerceIn(0f, 1f)
             val safeRadialBlur = radialBlurProgress.coerceIn(0f, 1f)
-            LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { sheetBackdropMod ->
+            LiquidGlassBackdrop(
+                modifier = Modifier.fillMaxSize(),
+                active = popupStack.isNotEmpty() || safeBackdrop > 0.01f,
+            ) { sheetBackdropMod ->
                 LiquidGlassBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
@@ -613,7 +686,13 @@ private fun MainRoot(
                             scaleX = modalS
                             scaleY = modalS
                         }
-                        .clip(RoundedCornerShape((28f * safeBackdrop).coerceAtLeast(0f).dp))
+                        .then(
+                            if (safeBackdrop > 0.005f) {
+                                Modifier.clip(RoundedCornerShape((28f * safeBackdrop).dp))
+                            } else {
+                                Modifier
+                            },
+                        )
                         .gestureFocusBlur(safeBackdrop, maxBlur = 18.dp, minScale = 1f),
                 ) { backdropSourceModifier ->
                     Box(
@@ -905,7 +984,6 @@ private fun MainRoot(
                 }
             } // end inner LiquidGlassBackdrop
 
-            // Smooth upward-glide transition for full-screen QuickAdd (zero janky corner-scale clip)
             BackHandler(enabled = popupStack.isNotEmpty()) {
                 popPopup()
             }
@@ -913,79 +991,7 @@ private fun MainRoot(
             val topPopup = popupStack.lastOrNull()
             val quickAddVisible = topPopup is SheetPopup.QuickAdd
 
-            AnimatedVisibility(
-                visible = quickAddVisible,
-                enter = androidx.compose.animation.slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetY = { it / 3 },
-                ) + fadeIn(tween(180)),
-                exit = androidx.compose.animation.slideOutVertically(
-                    animationSpec = tween(190, easing = FastOutSlowInEasing),
-                    targetOffsetY = { it / 3 },
-                ) + fadeOut(tween(140)),
-            ) {
-                val q = topPopup as? SheetPopup.QuickAdd
-                if (q != null) {
-                    QuickAddScreen(
-                        state = state,
-                        initialMode = q.mode,
-                        initialMerchant = q.merchant,
-                        initialAmount = q.amount,
-                        initialCatMain = q.catMain,
-                        initialCatSub = q.catSub,
-                        editingTxId = q.editTxId,
-                        initialAccount = q.accountName,
-                        initialDateIso = q.dateIso,
-                        initialTimeText = q.timeText,
-                        initialNote = q.note,
-                        recentMerchants = viewModel.recentMerchantPresets(),
-                        onAddCategory = { isIncome, mainName, subName ->
-                            viewModel.addCustomCategory(isIncome, mainName, subName)
-                        },
-                        onDeleteCategory = { isIncome, subName ->
-                            viewModel.deleteCustomCategory(isIncome, subName)
-                        },
-                        onReorderCategories = { ordered -> viewModel.reorderCategories(ordered) },
-                        onDeleteCategories = { ids -> viewModel.deleteCategoriesByIds(ids) },
-                        onAddAccountFull = { req -> viewModel.addAccount(req) },
-                        onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
-                        onDeleteAccount = { id -> viewModel.deleteAccount(id) },
-                        onReorderAccounts = { ordered -> viewModel.reorderAccounts(ordered) },
-                        onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
-                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
-                            val editId = q.editTxId
-                            if (editId != null) {
-                                viewModel.updateTransaction(
-                                    id = editId,
-                                    merchant = merch,
-                                    amountTwd = amt,
-                                    categorySub = cSub,
-                                    accountName = acc,
-                                    note = note,
-                                )
-                            } else {
-                                viewModel.saveQuickTransaction(
-                                    kind = kind,
-                                    amountTwd = amt,
-                                    merchant = merch,
-                                    catMain = cMain,
-                                    catSub = cSub,
-                                    accountName = acc,
-                                    toAccountName = toAcc,
-                                    iouLent = lent,
-                                    iouContact = contact,
-                                    dateIso = dateIso,
-                                    timeText = time,
-                                    note = note,
-                                )
-                            }
-                        },
-                        onClose = popPopup,
-                    )
-                }
-            }
-
-            // Non-QuickAdd Sheet & Deep-Detail overlays
+            // Non-QuickAdd Sheet & Deep-Detail overlays (placed BELOW QuickAdd in Box z-order so editing from Map/Filter/Calendar opens ON TOP)
             val sheetPopup = if (topPopup is SheetPopup.QuickAdd) {
                 popupStack.dropLast(1).lastOrNull { it !is SheetPopup.QuickAdd }
             } else {
@@ -1187,6 +1193,10 @@ private fun MainRoot(
                         },
                         onCloudSignIn = { viewModel.signInCloud(ctx) },
                         onCloudSignOut = { viewModel.signOutCloud() },
+                        driveState = driveState,
+                        driveBusy = driveBusy,
+                        onDriveBackupNow = { viewModel.backupToDriveNow(ctx) },
+                        onDriveRestore = { viewModel.checkOrRestoreDriveBackup(ctx, userInitiated = true) },
                         onReplayOnboarding = {
                             popPopup()
                             showReplayOnboarding = true
@@ -1210,11 +1220,86 @@ private fun MainRoot(
                 }
             }
 
+            AnimatedVisibility(
+                visible = quickAddVisible,
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { it / 3 },
+                ) + fadeIn(tween(180)),
+                exit = androidx.compose.animation.slideOutVertically(
+                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                    targetOffsetY = { it / 3 },
+                ) + fadeOut(tween(140)),
+            ) {
+                val q = topPopup as? SheetPopup.QuickAdd
+                if (q != null) {
+                    QuickAddScreen(
+                        state = state,
+                        initialMode = q.mode,
+                        initialMerchant = q.merchant,
+                        initialAmount = q.amount,
+                        initialCatMain = q.catMain,
+                        initialCatSub = q.catSub,
+                        editingTxId = q.editTxId,
+                        initialAccount = q.accountName,
+                        initialDateIso = q.dateIso,
+                        initialTimeText = q.timeText,
+                        initialNote = q.note,
+                        recentMerchants = viewModel.recentMerchantPresets(),
+                        onAddCategory = { isIncome, mainName, subName ->
+                            viewModel.addCustomCategory(isIncome, mainName, subName)
+                        },
+                        onDeleteCategory = { isIncome, subName ->
+                            viewModel.deleteCustomCategory(isIncome, subName)
+                        },
+                        onReorderCategories = { ordered -> viewModel.reorderCategories(ordered) },
+                        onDeleteCategories = { ids -> viewModel.deleteCategoriesByIds(ids) },
+                        onAddAccountFull = { req -> viewModel.addAccount(req) },
+                        onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
+                        onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+                        onReorderAccounts = { ordered -> viewModel.reorderAccounts(ordered) },
+                        onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
+                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
+                            val editId = q.editTxId
+                            if (editId != null) {
+                                viewModel.updateTransaction(
+                                    id = editId,
+                                    merchant = merch,
+                                    amountTwd = amt,
+                                    categorySub = cSub,
+                                    accountName = acc,
+                                    note = note,
+                                )
+                            } else {
+                                viewModel.saveQuickTransaction(
+                                    kind = kind,
+                                    amountTwd = amt,
+                                    merchant = merch,
+                                    catMain = cMain,
+                                    catSub = cSub,
+                                    accountName = acc,
+                                    toAccountName = toAcc,
+                                    iouLent = lent,
+                                    iouContact = contact,
+                                    dateIso = dateIso,
+                                    timeText = time,
+                                    note = note,
+                                )
+                            }
+                        },
+                        onClose = popPopup,
+                    )
+                }
+            }
+
             if (showWalkthrough && !isShowingOnboarding && !needsUnlock) {
                 SpotlightWalkthroughOverlay(
                     anchors = walkthroughAnchors,
                     showStocksTab = showStocksTab,
                     heroCollapsedSignal = heroCollapsedTick,
+                    quickAddOpenedSignal = quickAddOpenedTick,
+                    quickAddClosedSignal = quickAddClosedTick,
+                    popupOpenedSignal = popupOpenedTick,
                     onStepTargetTab = { anchorKey ->
                         if (anchorKey == "quickadd_map") {
                             if (popupStack.none { it is SheetPopup.QuickAdd }) {
@@ -1248,74 +1333,12 @@ private fun MainRoot(
         AnimatedVisibility(
             visible = showWelcomeSplash,
             enter = fadeIn(tween(300, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(360, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(460, easing = FastOutSlowInEasing)),
             modifier = Modifier.fillMaxSize(),
         ) {
             val isSplashZh = state.settings.language != 2 &&
                 (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
-            val splashExt = LedgerlyTheme.colors
-            val splashAccent = if (isDark) splashExt.brandLime else splashExt.brandForest
             val splashColors = MaterialTheme.colorScheme
-            val splashDensity = LocalDensity.current
-
-            var splashEntered by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { splashEntered = true }
-
-            val emblemScale by animateFloatAsState(
-                targetValue = if (splashEntered) 1f else 0.72f,
-                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
-                label = "splash_emblem_scale",
-            )
-            val emblemAlpha by animateFloatAsState(
-                targetValue = if (splashEntered) 1f else 0f,
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                label = "splash_emblem_alpha",
-            )
-            val iconRotation by animateFloatAsState(
-                targetValue = if (splashEntered) 0f else -16f,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                label = "splash_icon_rotation",
-            )
-            val titleAlpha by animateFloatAsState(
-                targetValue = if (splashEntered) 1f else 0f,
-                animationSpec = tween(360, delayMillis = 110, easing = FastOutSlowInEasing),
-                label = "splash_title_alpha",
-            )
-            val titleOffsetPx by animateFloatAsState(
-                targetValue = if (splashEntered) 0f else with(splashDensity) { 16.dp.toPx() },
-                animationSpec = tween(360, delayMillis = 110, easing = FastOutSlowInEasing),
-                label = "splash_title_offset",
-            )
-            val subAlpha by animateFloatAsState(
-                targetValue = if (splashEntered) 1f else 0f,
-                animationSpec = tween(380, delayMillis = 230, easing = FastOutSlowInEasing),
-                label = "splash_sub_alpha",
-            )
-            val subOffsetPx by animateFloatAsState(
-                targetValue = if (splashEntered) 0f else with(splashDensity) { 16.dp.toPx() },
-                animationSpec = tween(380, delayMillis = 230, easing = FastOutSlowInEasing),
-                label = "splash_sub_offset",
-            )
-
-            val haloTransition = rememberInfiniteTransition(label = "splash_halo")
-            val haloScale by haloTransition.animateFloat(
-                initialValue = 0.92f,
-                targetValue = 1.20f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "splash_halo_scale",
-            )
-            val haloAlpha by haloTransition.animateFloat(
-                initialValue = 0.34f,
-                targetValue = 0.08f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "splash_halo_alpha",
-            )
 
             Box(
                 modifier = Modifier
@@ -1325,94 +1348,162 @@ private fun MainRoot(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
-                            showWelcomeSplash = false
-                            if (splashShouldStartWalkthrough) {
-                                splashShouldStartWalkthrough = false
-                                showWalkthrough = true
+                            if (splashPhase == 0) {
+                                splashPhase = 1
+                            } else {
+                                showWelcomeSplash = false
+                                if (splashShouldStartWalkthrough) {
+                                    splashShouldStartWalkthrough = false
+                                    showWalkthrough = true
+                                }
                             }
                         },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.size(104.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .graphicsLayer {
-                                    scaleX = haloScale * emblemScale
-                                    scaleY = haloScale * emblemScale
-                                    alpha = haloAlpha * emblemAlpha
-                                }
-                                .background(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            splashAccent.copy(alpha = 0.42f),
-                                            splashAccent.copy(alpha = 0.0f),
-                                        ),
-                                    ),
-                                    shape = CircleShape,
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = splashAccent.copy(alpha = 0.35f),
-                                    shape = CircleShape,
-                                ),
-                        )
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            tint = if (isDark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.56f),
-                            blurRadius = 24.dp,
-                            borderHighlightAlpha = if (isDark) 0.18f else 0.72f,
-                            shadowElevation = 0.dp,
-                            showGlossyHighlight = false,
-                            modifier = Modifier
-                                .size(76.dp)
-                                .graphicsLayer {
-                                    scaleX = emblemScale
-                                    scaleY = emblemScale
-                                    alpha = emblemAlpha
-                                },
+                AnimatedContent(
+                    targetState = splashPhase,
+                    transitionSpec = {
+                        fadeIn(tween(360, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(320, easing = FastOutSlowInEasing))
+                    },
+                    label = "welcome_loading_to_ready",
+                ) { phase ->
+                    if (phase == 0) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = splashAccent,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .graphicsLayer { rotationZ = iconRotation },
-                                )
-                            }
+                            AndroidView(
+                                factory = { viewCtx ->
+                                    LiquidLogoLoadingView(viewCtx).apply {
+                                        loop = false
+                                        drawDuration = 1280L
+                                        holdDuration = 120L
+                                        retractDuration = 800L
+                                        restDuration = 120L
+                                        trackAlpha = if (isDark) 0.14f else 0.10f
+                                        onFirstCycleFinished = {
+                                            splashPhase = 1
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(164.dp),
+                            )
+                            Text(
+                                text = if (isSplashZh) "正在準備專屬帳理…" else "Preparing your Ledgerly workspace…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = splashColors.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = if (isSplashZh) "歡迎來到帳理 Ledgerly" else "Welcome to Ledgerly",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = splashColors.onBackground,
+                            )
+                            Text(
+                                text = if (isSplashZh) "一切就緒，開始掌握你的財務節奏" else "All set. Ready to master your rhythm.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = splashColors.onSurfaceVariant,
+                            )
                         }
                     }
-                    Text(
-                        text = if (isSplashZh) "歡迎來到帳理 Ledgerly" else "Welcome to Ledgerly",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = splashColors.onBackground,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = titleAlpha
-                            translationY = titleOffsetPx
-                        },
-                    )
-                    Text(
-                        text = if (isSplashZh) "一切已就緒，開始掌握你的財務節奏" else "All set. Ready to master your rhythm.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = splashColors.onSurfaceVariant,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = subAlpha
-                            translationY = subOffsetPx
-                        },
-                    )
                 }
             }
+        }
+
+        when (val prompt = pendingDriveRestorePrompt) {
+            is LedgerlyViewModel.DriveRestorePrompt.NeedsPassword -> {
+                var pwInput by remember(prompt.fileId) { mutableStateOf("") }
+                val isZhPrompt = state.settings.language != 2
+                GlassAlertDialog(
+                    onDismissRequest = { viewModel.dismissDriveRestorePrompt() },
+                    title = { Text(if (isZhPrompt) "Google 雲端歷史備份已加密" else "Encrypted Drive Backup Found") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = if (prompt.wrongPassword) {
+                                    if (isZhPrompt) "密碼不正確，請重新輸入備份密碼以匯入雲端歷史資料。" else "Wrong password. Please retry."
+                                } else {
+                                    if (isZhPrompt) "偵測到 Google 雲端硬碟備份檔，請輸入當時設定的備份密碼。" else "Enter your backup password to restore from Drive."
+                                },
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = pwInput,
+                                onValueChange = { pwInput = it },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                label = { Text(if (isZhPrompt) "備份密碼" else "Backup password") },
+                                isError = prompt.wrongPassword,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = { viewModel.submitDriveRestorePassword(pwInput) },
+                            enabled = pwInput.isNotBlank() && !driveBusy,
+                        ) {
+                            Text(if (isZhPrompt) "解密還原" else "Unlock & Restore")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { viewModel.dismissDriveRestorePrompt() },
+                        ) {
+                            Text(if (isZhPrompt) "略過" else "Skip")
+                        }
+                    },
+                )
+            }
+
+            is LedgerlyViewModel.DriveRestorePrompt.ConfirmOverwrite -> {
+                val isZhPrompt = state.settings.language != 2
+                val dateTxt = remember(prompt.modifiedTime) {
+                    if (prompt.modifiedTime > 0L) {
+                        java.time.Instant.ofEpochMilli(prompt.modifiedTime)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))
+                    } else ""
+                }
+                GlassAlertDialog(
+                    onDismissRequest = { viewModel.dismissDriveRestorePrompt() },
+                    title = { Text(if (isZhPrompt) "發現 Google 雲端歷史備份" else "Google Drive Backup Found") },
+                    text = {
+                        Text(
+                            text = if (isZhPrompt) {
+                                "雲端備份時間：$dateTxt\n內含 ${prompt.accountCount} 個帳戶與 ${prompt.txCount} 筆交易。是否匯入並取代本機目前資料？（還原前將自動保存本機快照）"
+                            } else {
+                                "Drive backup ($dateTxt) has ${prompt.accountCount} accounts and ${prompt.txCount} transactions. Replace local data? A safety snapshot will be kept."
+                            },
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = { viewModel.confirmDriveOverwriteRestore() },
+                            enabled = !driveBusy,
+                        ) {
+                            Text(if (isZhPrompt) "立即還原" else "Restore Now")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { viewModel.dismissDriveRestorePrompt() },
+                        ) {
+                            Text(if (isZhPrompt) "取消" else "Cancel")
+                        }
+                    },
+                )
+            }
+
+            null -> Unit
         }
 
         if (needsUnlock) {
@@ -1452,5 +1543,6 @@ private fun MainRoot(
                 )
             }
         }
+    }
     }
 }

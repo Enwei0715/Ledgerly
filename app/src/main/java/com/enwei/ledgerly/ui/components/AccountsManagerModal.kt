@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.enwei.ledgerly.data.AccountEntity
+import com.enwei.ledgerly.data.AccountType
+import com.enwei.ledgerly.data.AppSettings
+import com.enwei.ledgerly.data.groupOrder
 import com.enwei.ledgerly.ui.AddAccountRequest
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.UiAccount
@@ -61,7 +64,26 @@ import com.enwei.ledgerly.ui.effects.pressableScale
 import com.enwei.ledgerly.ui.theme.AppLocale
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
+import com.enwei.ledgerly.ui.theme.tabular
 import kotlin.math.roundToInt
+
+private fun localizedManagerGroupTitle(
+    type: AccountType,
+    settings: AppSettings,
+    isZh: Boolean,
+): String {
+    settings.accountGroupNames[type.name]?.takeIf { it.isNotBlank() }?.let { return it }
+    return when (type) {
+        AccountType.CASH -> if (isZh) "現金" else "Cash"
+        AccountType.BANK -> if (isZh) "銀行帳戶" else "Bank Accounts"
+        AccountType.CREDIT_CARD -> if (isZh) "信用卡" else "Credit Cards"
+        AccountType.EWALLET -> if (isZh) "電子支付" else "E-Wallets"
+        AccountType.TRANSIT_CARD -> if (isZh) "電子票證" else "Transit Cards"
+        AccountType.BROKERAGE -> if (isZh) "證券交割" else "Brokerage"
+        AccountType.LOAN -> if (isZh) "借貸往來" else "Loans & IOUs"
+        AccountType.OTHER -> if (isZh) "其他帳戶" else "Other Accounts"
+    }
+}
 
 /**
  * Shared Accounts Management Frosted Sheet used by both Settings and QuickAdd ("全部 -> 管理").
@@ -98,7 +120,13 @@ fun AccountsManagerModal(
     var dragTargetIdx by remember { mutableStateOf(-1) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    val orderedAccounts = state.accounts
+    val activeAccounts = state.accounts.filter { !it.raw.archived }
+    val groupedAccounts = remember(activeAccounts, state.settings.accountGroupOrder) {
+        state.settings.groupOrder().mapNotNull { type ->
+            val items = activeAccounts.filter { it.raw.type == type }
+            if (items.isNotEmpty()) type to items else null
+        }
+    }
 
     GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -107,7 +135,7 @@ fun AccountsManagerModal(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,229 +178,280 @@ fun AccountsManagerModal(
                 }
             }
 
-            Text(
-                text = if (isZh) "長按拖曳排序  右滑設預設  點選編輯" else "Hold to reorder  Swipe right for default  Tap to edit",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-
             val listScrollState = rememberScrollState()
             val swipeThresholdPx = with(density) { 48.dp.toPx() }
             val maxSwipePx = with(density) { 88.dp.toPx() }
 
-            FrostedGlassCard(
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalEdgeFeather(
+                        topFade = 10.dp,
+                        bottomFade = 38.dp,
+                        fadeTop = listScrollState.canScrollBackward,
+                        fadeBottom = listScrollState.canScrollForward,
+                    )
+                    .verticalScroll(listScrollState),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalEdgeFeather(
-                            topFade = 10.dp,
-                            bottomFade = 38.dp,
-                            fadeTop = listScrollState.canScrollBackward,
-                            fadeBottom = listScrollState.canScrollForward,
-                        )
-                        .verticalScroll(listScrollState),
-                ) {
-                    orderedAccounts.forEachIndexed { idx, acc ->
-                        key(acc.id) {
-                            val isDefault = acc.id == state.settings.defaultAccountId || acc.name == state.defaultAccountName
-                            val isDragging = draggingId == acc.id
-                            val latestIndex by rememberUpdatedState(idx)
-                            val latestList by rememberUpdatedState(orderedAccounts)
-                            val latestIsDefault by rememberUpdatedState(isDefault)
-                            var swipeRightPx by remember { mutableFloatStateOf(0f) }
-                            val animatedSwipePx by animateFloatAsState(
-                                targetValue = swipeRightPx,
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "accSwipeX",
-                            )
+                groupedAccounts.forEach { (accountType, groupItems) ->
+                    val groupTitle = localizedManagerGroupTitle(accountType, state.settings, isZh)
+                    val groupSum = groupItems.sumOf { it.balance }
+                    val isDebtGroup = accountType == AccountType.CREDIT_CARD || groupSum < 0.0
 
-                            val siblingShiftPx by animateFloatAsState(
-                                targetValue = when {
-                                    draggingId == null || isDragging -> 0f
-                                    dragOriginIdx in 0 until dragTargetIdx && idx in (dragOriginIdx + 1)..dragTargetIdx -> -rowHeightPx
-                                    dragOriginIdx > dragTargetIdx && dragTargetIdx >= 0 && idx in dragTargetIdx until dragOriginIdx -> rowHeightPx
-                                    else -> 0f
-                                },
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "accDragShift",
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .zIndex(if (isDragging) 20f else 0f),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (animatedSwipePx > 4f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .background(accentPrimary.copy(alpha = if (swipeRightPx >= swipeThresholdPx) 0.24f else 0.12f))
-                                            .padding(horizontal = 16.dp),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            text = if (latestIsDefault) (if (isZh) "已為預設" else "Default")
-                                            else if (isZh) "設為預設" else "Set Default",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accentPrimary,
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = groupTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    text = "${groupItems.size}",
+                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                )
+                            }
+                            SpoilerMoneyText(
+                                amount = groupSum,
+                                masked = state.settings.privacyMask,
+                                style = MaterialTheme.typography.labelMedium.tabular,
+                                color = if (isDebtGroup) colors.error else colors.onSurfaceVariant,
+                            )
+                        }
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .graphicsLayer {
-                                            translationX = animatedSwipePx
-                                            translationY = if (isDragging) dragOffsetPx else siblingShiftPx
-                                            scaleX = if (isDragging) 1.02f else 1f
-                                            scaleY = if (isDragging) 1.02f else 1f
-                                        }
-                                        .background(
-                                            if (isDragging) colors.surfaceContainerHigh.copy(alpha = 0.94f) else Color.Transparent,
+                        FrostedGlassCard(
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                groupItems.forEachIndexed { idx, acc ->
+                                    key(acc.id) {
+                                        val isDefault = acc.id == state.settings.defaultAccountId || acc.name == state.defaultAccountName
+                                        val isDragging = draggingId == acc.id
+                                        val latestIndex by rememberUpdatedState(idx)
+                                        val latestList by rememberUpdatedState(groupItems)
+                                        val latestIsDefault by rememberUpdatedState(isDefault)
+                                        var swipeRightPx by remember { mutableFloatStateOf(0f) }
+                                        val animatedSwipePx by animateFloatAsState(
+                                            targetValue = swipeRightPx,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "accSwipeX",
                                         )
-                                        .pointerInput(acc.id) {
-                                            detectHorizontalDragGestures(
-                                                onHorizontalDrag = { change, dragAmount ->
-                                                    if (draggingId == null) {
-                                                        val next = (swipeRightPx + dragAmount).coerceIn(0f, maxSwipePx)
-                                                        if (next > 2f || swipeRightPx > 0f) {
-                                                            change.consume()
-                                                            swipeRightPx = next
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = {
-                                                    if (swipeRightPx >= swipeThresholdPx && !latestIsDefault) {
-                                                        onSetDefaultAccount(acc.id)
-                                                        haptics.confirm()
-                                                    }
-                                                    swipeRightPx = 0f
-                                                },
-                                                onDragCancel = { swipeRightPx = 0f },
-                                            )
-                                        }
-                                        .pointerInput(acc.id) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    haptics.selection()
-                                                    draggingId = acc.id
-                                                    dragOriginIdx = latestIndex
-                                                    dragTargetIdx = latestIndex
-                                                    dragOffsetPx = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    val maxIdx = latestList.lastIndex
-                                                    if (maxIdx > 0) {
-                                                        val minOff = -dragOriginIdx * rowHeightPx
-                                                        val maxOff = (maxIdx - dragOriginIdx) * rowHeightPx
-                                                        dragOffsetPx = (dragOffsetPx + dragAmount.y).coerceIn(minOff, maxOff)
-                                                        val deltaSlots = (dragOffsetPx / rowHeightPx).roundToInt()
-                                                        val nextTarget = (dragOriginIdx + deltaSlots).coerceIn(0, maxIdx)
-                                                        if (nextTarget != dragTargetIdx) {
-                                                            dragTargetIdx = nextTarget
-                                                            haptics.selection()
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = {
-                                                    val from = dragOriginIdx
-                                                    val to = dragTargetIdx
-                                                    val snapshot = latestList
-                                                    draggingId = null
-                                                    dragOriginIdx = -1
-                                                    dragTargetIdx = -1
-                                                    dragOffsetPx = 0f
-                                                    if (from in snapshot.indices && to in snapshot.indices && from != to) {
-                                                        val mutable = snapshot.toMutableList()
-                                                        val moved = mutable.removeAt(from)
-                                                        mutable.add(to, moved)
-                                                        onReorderAccounts(mutable.mapIndexed { idxPos, a -> a.raw.copy(sortOrder = idxPos) })
-                                                        haptics.confirm()
-                                                    }
-                                                },
-                                                onDragCancel = {
-                                                    draggingId = null
-                                                    dragOriginIdx = -1
-                                                    dragTargetIdx = -1
-                                                    dragOffsetPx = 0f
-                                                },
-                                            )
-                                        }
-                                        .clickable { editingAccount = acc }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = iconForKey(acc.iconKey),
-                                            contentDescription = null,
-                                            tint = accentPrimary,
-                                            modifier = Modifier.size(18.dp),
+
+                                        val siblingShiftPx by animateFloatAsState(
+                                            targetValue = when {
+                                                draggingId == null || isDragging -> 0f
+                                                draggingId !in groupItems.map { it.id } -> 0f
+                                                dragOriginIdx in 0 until dragTargetIdx && idx in (dragOriginIdx + 1)..dragTargetIdx -> -rowHeightPx
+                                                dragOriginIdx > dragTargetIdx && dragTargetIdx >= 0 && idx in dragTargetIdx until dragOriginIdx -> rowHeightPx
+                                                else -> 0f
+                                            },
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "accDragShift",
                                         )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = acc.name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = colors.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (isDefault) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = accentPrimary.copy(alpha = 0.16f),
-                                                    ) {
-                                                        Text(
-                                                            text = if (isZh) "預設" else "Default",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = accentPrimary,
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                        )
-                                                    }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .zIndex(if (isDragging) 20f else 0f),
+                                        ) {
+                                            if (animatedSwipePx > 4f) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .background(accentPrimary.copy(alpha = if (swipeRightPx >= swipeThresholdPx) 0.24f else 0.12f))
+                                                        .padding(horizontal = 16.dp),
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    Text(
+                                                        text = if (latestIsDefault) (if (isZh) "已為預設" else "Default")
+                                                        else if (isZh) "設為預設" else "Set Default",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = accentPrimary,
+                                                    )
                                                 }
                                             }
-                                            Text(
-                                                text = acc.raw.type.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .graphicsLayer {
+                                                        translationX = animatedSwipePx
+                                                        translationY = if (isDragging) dragOffsetPx else siblingShiftPx
+                                                        scaleX = if (isDragging) 1.02f else 1f
+                                                        scaleY = if (isDragging) 1.02f else 1f
+                                                    }
+                                                    .background(
+                                                        if (isDragging) colors.surfaceContainerHigh.copy(alpha = 0.94f) else Color.Transparent,
+                                                    )
+                                                    .pointerInput(acc.id) {
+                                                        detectHorizontalDragGestures(
+                                                            onHorizontalDrag = { change, dragAmount ->
+                                                                if (draggingId == null) {
+                                                                    val next = (swipeRightPx + dragAmount).coerceIn(0f, maxSwipePx)
+                                                                    if (next > 2f || swipeRightPx > 0f) {
+                                                                        change.consume()
+                                                                        swipeRightPx = next
+                                                                    }
+                                                                }
+                                                            },
+                                                            onDragEnd = {
+                                                                if (swipeRightPx >= swipeThresholdPx && !latestIsDefault) {
+                                                                    onSetDefaultAccount(acc.id)
+                                                                    haptics.confirm()
+                                                                }
+                                                                swipeRightPx = 0f
+                                                            },
+                                                            onDragCancel = { swipeRightPx = 0f },
+                                                        )
+                                                    }
+                                                    .pointerInput(acc.id, accountType) {
+                                                        detectDragGesturesAfterLongPress(
+                                                            onDragStart = {
+                                                                haptics.selection()
+                                                                draggingId = acc.id
+                                                                dragOriginIdx = latestIndex
+                                                                dragTargetIdx = latestIndex
+                                                                dragOffsetPx = 0f
+                                                            },
+                                                            onDrag = { change, dragAmount ->
+                                                                change.consume()
+                                                                val maxIdx = latestList.lastIndex
+                                                                if (maxIdx > 0) {
+                                                                    val minOff = -dragOriginIdx * rowHeightPx
+                                                                    val maxOff = (maxIdx - dragOriginIdx) * rowHeightPx
+                                                                    dragOffsetPx = (dragOffsetPx + dragAmount.y).coerceIn(minOff, maxOff)
+                                                                    val deltaSlots = (dragOffsetPx / rowHeightPx).roundToInt()
+                                                                    val nextTarget = (dragOriginIdx + deltaSlots).coerceIn(0, maxIdx)
+                                                                    if (nextTarget != dragTargetIdx) {
+                                                                        dragTargetIdx = nextTarget
+                                                                        haptics.selection()
+                                                                    }
+                                                                }
+                                                            },
+                                                            onDragEnd = {
+                                                                val from = dragOriginIdx
+                                                                val to = dragTargetIdx
+                                                                val snapshot = latestList
+                                                                draggingId = null
+                                                                dragOriginIdx = -1
+                                                                dragTargetIdx = -1
+                                                                dragOffsetPx = 0f
+                                                                if (from in snapshot.indices && to in snapshot.indices && from != to) {
+                                                                    val mutable = snapshot.toMutableList()
+                                                                    val moved = mutable.removeAt(from)
+                                                                    mutable.add(to, moved)
+                                                                    val merged = groupedAccounts.flatMap { (t, items) ->
+                                                                        if (t == accountType) mutable else items
+                                                                    }
+                                                                    onReorderAccounts(merged.mapIndexed { idxPos, a -> a.raw.copy(sortOrder = idxPos) })
+                                                                    haptics.confirm()
+                                                                }
+                                                            },
+                                                            onDragCancel = {
+                                                                draggingId = null
+                                                                dragOriginIdx = -1
+                                                                dragTargetIdx = -1
+                                                                dragOffsetPx = 0f
+                                                            },
+                                                        )
+                                                    }
+                                                    .clickable { editingAccount = acc }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = iconForKey(acc.iconKey),
+                                                        contentDescription = null,
+                                                        tint = accentPrimary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) {
+                                                        Text(
+                                                            text = acc.name,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = colors.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (isDefault) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = accentPrimary.copy(alpha = 0.16f),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (isZh) "預設" else "Default",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = accentPrimary,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    SpoilerMoneyText(
+                                                        amount = acc.balance,
+                                                        masked = state.settings.privacyMask,
+                                                        style = MaterialTheme.typography.bodySmall.tabular,
+                                                        color = if (acc.balance < 0.0 || accountType == AccountType.CREDIT_CARD) {
+                                                            colors.error
+                                                        } else {
+                                                            colors.onSurfaceVariant
+                                                        },
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DragHandle,
+                                                        contentDescription = null,
+                                                        tint = if (isDragging) accentPrimary else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (idx < groupItems.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 42.dp, end = 14.dp),
+                                                thickness = 0.5.dp,
+                                                color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
                                             )
                                         }
                                     }
-
-                                    Icon(
-                                        imageVector = Icons.Rounded.DragHandle,
-                                        contentDescription = if (isZh) "長按拖曳排序" else "Hold to reorder",
-                                        tint = if (isDragging) accentPrimary else colors.onSurfaceVariant.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                 }
-                            }
-                            if (idx < orderedAccounts.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 42.dp, end = 14.dp),
-                                    thickness = 0.5.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
-                                )
                             }
                         }
                     }

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -42,6 +43,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -195,6 +205,10 @@ fun SettingsScreen(
     onDownloadAndInstallUpdate: (ReleaseInfo, (Float) -> Unit, (Result<Unit>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(Unit)) },
     onCloudSignIn: () -> Unit = {},
     onCloudSignOut: () -> Unit = {},
+    driveState: com.enwei.ledgerly.net.DriveBackup.State = com.enwei.ledgerly.net.DriveBackup.State(),
+    driveBusy: Boolean = false,
+    onDriveBackupNow: () -> Unit = {},
+    onDriveRestore: () -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onReplayWalkthrough: () -> Unit = {},
     onOpenAccountDetail: (Long?) -> Unit = {},
@@ -420,298 +434,554 @@ fun SettingsScreen(
                     }
                 }
 
+                val density = LocalDensity.current
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                val maxCollapsePx = with(density) { 132.dp.toPx() }
+                var heroCollapseRaw by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+                var isNestedDragging by remember { mutableStateOf(false) }
+                var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+
+                val snapHeroState: (Float) -> Unit = remember {
+                    { vy ->
+                        isNestedDragging = false
+                        if (vy > 850f &&
+                            heroCollapseRaw > 0f &&
+                            listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                        ) {
+                            haptics.selection()
+                            heroCollapseRaw = 0f
+                        } else if (heroCollapseRaw in 0.04f..0.96f) {
+                            val next = when {
+                                vy > 420f -> 0f
+                                vy < -420f -> 1f
+                                heroCollapseRaw >= 0.42f -> 1f
+                                else -> 0f
+                            }
+                            if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
+                                haptics.selection()
+                            }
+                            heroCollapseRaw = next
+                        }
+                    }
+                }
+
+                LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
+                    if (!listState.isScrollInProgress && !isNestedDragging && heroCollapseRaw in 0.03f..0.97f) {
+                        heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
+                    }
+                }
+
+                // Auto-expand card if current tab fits comfortably without overflowing the viewport
+                LaunchedEffect(selectedTab, listState.canScrollForward, listState.canScrollBackward) {
+                    if (!listState.canScrollForward && !listState.canScrollBackward && heroCollapseRaw > 0f) {
+                        heroCollapseRaw = 0f
+                    }
+                }
+
+                val settingsNestedScroll = remember(listState, maxCollapsePx) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            val dy = available.y
+                            if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
+                                isNestedDragging = true
+                                val prev = heroCollapseRaw
+                                heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                val consumedDelta = (heroCollapseRaw - prev) * maxCollapsePx
+                                return Offset(0f, -consumedDelta)
+                            }
+                            if (dy > 0f && heroCollapseRaw > 0f &&
+                                listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                            ) {
+                                isNestedDragging = true
+                                val prev = heroCollapseRaw
+                                heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                                return Offset(0f, consumedDelta)
+                            }
+                            return Offset.Zero
+                        }
+
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource,
+                        ): Offset {
+                            val dy = available.y
+                            if (dy > 0f && heroCollapseRaw > 0f) {
+                                isNestedDragging = true
+                                val prev = heroCollapseRaw
+                                heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                                val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                                return Offset(0f, consumedDelta)
+                            }
+                            return Offset.Zero
+                        }
+
+                        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                            snapHeroState(available.y)
+                            return Velocity.Zero
+                        }
+                    }
+                }
+
+                val collapseProgress by animateFloatAsState(
+                    targetValue = heroCollapseRaw,
+                    animationSpec = if (isNestedDragging) {
+                        snap()
+                    } else {
+                        spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                    },
+                    label = "settings_hero_collapse",
+                )
+                val heroOutT = (collapseProgress / 0.42f).coerceIn(0f, 1f)
+                val miniInT = ((collapseProgress - 0.56f) / 0.44f).coerceIn(0f, 1f)
+
+                val cloudUser = state.cloudUser
+                val syncTimeText = remember(state.newsData.lastSyncMs) {
+                    if (state.newsData.lastSyncMs > 0L) {
+                        Instant.ofEpochMilli(state.newsData.lastSyncMs)
+                            .atZone(ZoneId.systemDefault())
+                            .format(DateTimeFormatter.ofPattern("HH:mm"))
+                    } else null
+                }
+
+                // Sticky Account / Cloud Card morphing cleanly into a compact single-line frosted strip on scroll
                 Box(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .verticalScrollbar(listState)
-                        .verticalEdgeFeather(
-                            topFade = if (listState.canScrollBackward) 16.dp else 0.dp,
-                            bottomFade = 0.dp,
-                            fadeTop = listState.canScrollBackward,
-                            fadeBottom = false,
-                        ),
+                        .padding(horizontal = hPad),
                 ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 2.dp, bottom = bottomClearance),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Cloud Account & Backup Summary Card (Translucent Liquid Glass)
-                        item {
-                            val cloudUser = state.cloudUser
-                            val syncTimeText = remember(state.newsData.lastSyncMs) {
-                                if (state.newsData.lastSyncMs > 0L) {
-                                    Instant.ofEpochMilli(state.newsData.lastSyncMs)
-                                        .atZone(ZoneId.systemDefault())
-                                        .format(DateTimeFormatter.ofPattern("HH:mm"))
-                                } else null
-                            }
-                            LiquidGlassSurface(
-                                shape = RoundedCornerShape(22.dp),
-                                tint = glassCardTint,
-                                blurRadius = 24.dp,
-                                borderHighlightAlpha = glassBorderAlpha,
-                                shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                            border = BorderStroke(0.8.dp, accentPrimary.copy(alpha = 0.35f)),
-                                            modifier = Modifier.size(42.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                if (cloudUser != null) {
-                                                    val initials = cloudUser.name
-                                                        .ifBlank { cloudUser.email }
-                                                        .trim()
-                                                        .take(2)
-                                                        .uppercase()
-                                                    Text(
-                                                        text = initials,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = accentPrimary,
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Cloud,
-                                                        contentDescription = null,
-                                                        tint = accentPrimary,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.weight(1f).padding(end = 6.dp),
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = cloudUser?.name?.ifBlank {
-                                                            cloudUser.email.substringBefore("@")
-                                                        } ?: if (isZh) "Google 帳號" else "Google Account",
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        color = colors.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false),
-                                                    )
-                                                    if (cloudUser != null) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                                        ) {
-                                                            Text(
-                                                                text = "Google",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = accentPrimary,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                }
-
-                                                when {
-                                                    cloudUser != null -> {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = glassPillTint,
-                                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
-                                                            modifier = Modifier.pressableScale(
-                                                                pressedScale = 0.94f,
-                                                                shape = CircleShape,
-                                                                haptic = HapticStyle.NONE,
-                                                                onClick = onCloudSignOut,
-                                                            ),
-                                                        ) {
-                                                            Text(
-                                                                text = if (isZh) "登出" else "Sign Out",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colors.onSurface,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                    Cloud.canSignIn -> {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = accentPrimary,
-                                                            modifier = Modifier.pressableScale(
-                                                                pressedScale = 0.94f,
-                                                                shape = CircleShape,
-                                                                haptic = HapticStyle.NONE,
-                                                                onClick = onCloudSignIn,
-                                                            ),
-                                                        ) {
-                                                            Text(
-                                                                text = if (isZh) "登入" else "Sign In",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = accentOnPrimary,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                    else -> {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = glassPillTint,
-                                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
-                                                            modifier = Modifier.pressableScale(
-                                                                pressedScale = 0.94f,
-                                                                shape = CircleShape,
-                                                                haptic = HapticStyle.NONE,
-                                                                onClick = onSyncNews,
-                                                            ),
-                                                        ) {
-                                                            Text(
-                                                                text = if (isZh) "同步" else "Sync",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colors.onSurface,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                text = cloudUser?.email ?: if (isZh) {
-                                                    "點擊登入以啟用好友分帳與雲端 AI 同步"
-                                                } else {
-                                                    "Sign in for friend splits & cloud AI sync"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                    val miniHeightPx = with(density) { 48.dp.toPx() }
+                    val showHeroCard = collapseProgress < 0.78f
+                    if (showHeroCard) {
+                        val heroGapPx = with(density) { 8.dp.toPx() }
+                        val rawBaseH = if (expandedHeroHeightPx > 0) expandedHeroHeightPx.toFloat() else miniHeightPx * 3.1f
+                        val heroClipH = ((rawBaseH + heroGapPx) - (rawBaseH + heroGapPx - miniHeightPx) * collapseProgress)
+                            .roundToInt()
+                            .coerceAtLeast(0)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .layout { measurable, constraints ->
+                                    val p = measurable.measure(constraints)
+                                    val layoutH = if (expandedHeroHeightPx > 0) heroClipH else p.height
+                                    layout(p.width, layoutH) {
+                                        p.place(0, 0)
+                                    }
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { sz ->
+                                        if (heroCollapseRaw <= 0.01f && sz.height > 0) {
+                                            expandedHeroHeightPx = sz.height
                                         }
                                     }
-
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    .padding(bottom = 8.dp)
+                                    .graphicsLayer {
+                                        val s = 1f - 0.055f * heroOutT
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = 1f - heroOutT
+                                    },
+                            ) {
+                                LiquidGlassSurface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = glassCardTint,
+                                    blurRadius = 18.dp,
+                                    borderHighlightAlpha = glassBorderAlpha,
+                                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .pressableScale(
-                                                    pressedScale = 0.97f,
-                                                    shape = CircleShape,
-                                                    haptic = HapticStyle.NONE,
-                                                    onClick = onSyncNews,
-                                                )
-                                                .padding(vertical = 2.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Icon(
-                                                imageVector = if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
-                                                contentDescription = null,
-                                                tint = accentPrimary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = when {
-                                                    state.isSyncing -> if (isZh) "正在連線 data.enwei.org" else "Syncing server"
-                                                    syncTimeText != null -> if (isZh) "已同步 $syncTimeText" else "Synced $syncTimeText"
-                                                    else -> if (isZh) "點擊連線伺服器" else "Tap to connect server"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                                border = BorderStroke(0.8.dp, accentPrimary.copy(alpha = 0.35f)),
+                                                modifier = Modifier.size(42.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (cloudUser != null) {
+                                                        val initials = cloudUser.name
+                                                            .ifBlank { cloudUser.email }
+                                                            .trim()
+                                                            .take(2)
+                                                            .uppercase()
+                                                        Text(
+                                                            text = initials,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = accentPrimary,
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Cloud,
+                                                            contentDescription = null,
+                                                            tint = accentPrimary,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = cloudUser?.name?.ifBlank {
+                                                                cloudUser.email.substringBefore("@")
+                                                            } ?: if (isZh) "Google 帳號" else "Google Account",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = colors.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (cloudUser != null) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                                            ) {
+                                                                Text(
+                                                                    text = "Google",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = accentPrimary,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    when {
+                                                        cloudUser != null -> {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = glassPillTint,
+                                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                                modifier = Modifier.pressableScale(
+                                                                    pressedScale = 0.94f,
+                                                                    shape = CircleShape,
+                                                                    haptic = HapticStyle.NONE,
+                                                                    onClick = onCloudSignOut,
+                                                                ),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (isZh) "登出" else "Sign Out",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.onSurface,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        Cloud.canSignIn -> {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = accentPrimary,
+                                                                modifier = Modifier.pressableScale(
+                                                                    pressedScale = 0.94f,
+                                                                    shape = CircleShape,
+                                                                    haptic = HapticStyle.NONE,
+                                                                    onClick = onCloudSignIn,
+                                                                ),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (isZh) "登入" else "Sign In",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = accentOnPrimary,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        else -> {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = glassPillTint,
+                                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                                modifier = Modifier.pressableScale(
+                                                                    pressedScale = 0.94f,
+                                                                    shape = CircleShape,
+                                                                    haptic = HapticStyle.NONE,
+                                                                    onClick = onSyncNews,
+                                                                ),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (isZh) "同步" else "Sync",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.onSurface,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = cloudUser?.email ?: if (isZh) {
+                                                        "登入以啟用雲端還原與分帳"
+                                                    } else {
+                                                        "Sign in for cloud restore & splits"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
 
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                                        )
+
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            if (state.settings.featureSplit) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .pressableScale(
+                                                        pressedScale = 0.97f,
+                                                        shape = CircleShape,
+                                                        haptic = HapticStyle.NONE,
+                                                        onClick = onSyncNews,
+                                                    )
+                                                    .padding(vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
+                                                    contentDescription = null,
+                                                    tint = accentPrimary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = when {
+                                                        state.isSyncing -> if (isZh) "同步中…" else "Syncing…"
+                                                        syncTimeText != null -> if (isZh) "已同步 $syncTimeText" else "Synced $syncTimeText"
+                                                        else -> if (isZh) "同步伺服器" else "Sync server"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (cloudUser != null) {
+                                                    Surface(
+                                                        onClick = {
+                                                            haptics.tap()
+                                                            onDriveBackupNow()
+                                                        },
+                                                        shape = CircleShape,
+                                                        color = glassPillTint,
+                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                    ) {
+                                                        Text(
+                                                            text = if (driveBusy) (if (isZh) "處理中..." else "Busy...") else (if (isZh) "雲端備份" else "Backup"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                    Surface(
+                                                        onClick = {
+                                                            haptics.tap()
+                                                            onDriveRestore()
+                                                        },
+                                                        shape = CircleShape,
+                                                        color = glassPillTint,
+                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                    ) {
+                                                        Text(
+                                                            text = if (isZh) "雲端還原" else "Restore",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                }
+                                                if (state.settings.featureSplit) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = glassPillTint,
+                                                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                        modifier = Modifier.pressableScale(
+                                                            pressedScale = 0.94f,
+                                                            shape = CircleShape,
+                                                            haptic = HapticStyle.NONE,
+                                                            onClick = onOpenSplit,
+                                                        ),
+                                                    ) {
+                                                        Text(
+                                                            text = strings.friends,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = accentPrimary,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                }
                                                 Surface(
                                                     shape = CircleShape,
-                                                    color = glassPillTint,
-                                                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                    color = accentPrimary,
                                                     modifier = Modifier.pressableScale(
                                                         pressedScale = 0.94f,
                                                         shape = CircleShape,
                                                         haptic = HapticStyle.NONE,
-                                                        onClick = onOpenSplit,
+                                                        onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
                                                     ),
                                                 ) {
                                                     Text(
-                                                        text = strings.friends,
+                                                        text = strings.backup,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = accentPrimary,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = accentOnPrimary,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                                     )
                                                 }
-                                            }
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = accentPrimary,
-                                                modifier = Modifier.pressableScale(
-                                                    pressedScale = 0.94f,
-                                                    shape = CircleShape,
-                                                    haptic = HapticStyle.NONE,
-                                                    onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
-                                                ),
-                                            ) {
-                                                Text(
-                                                    text = strings.backup,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = accentOnPrimary,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                                )
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-            // 4 Clear Tabs: General | Ledger | Connect | Security
-            item {
+                    // Compact single-line frosted strip when scrolled
+                    if (miniInT > 0.01f) {
+                        LiquidGlassSurface(
+                            shape = CircleShape,
+                            tint = glassCardTint,
+                            blurRadius = 18.dp,
+                            borderHighlightAlpha = glassBorderAlpha,
+                            shadowElevation = if (ext.isDark) 3.dp else 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .graphicsLayer {
+                                    alpha = miniInT
+                                    scaleX = 0.96f + 0.04f * miniInT
+                                    scaleY = 0.96f + 0.04f * miniInT
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = if (cloudUser != null) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
+                                        contentDescription = null,
+                                        tint = accentPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = cloudUser?.name?.ifBlank { cloudUser.email.substringBefore("@") }
+                                            ?: if (isZh) "尚未登入 Google 帳號" else "Not signed in",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (syncTimeText != null) {
+                                        Text(
+                                            text = syncTimeText,
+                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (cloudUser != null) {
+                                        Surface(
+                                            onClick = {
+                                                haptics.tap()
+                                                onDriveBackupNow()
+                                            },
+                                            shape = CircleShape,
+                                            color = accentPrimary,
+                                        ) {
+                                            Text(
+                                                text = if (isZh) "雲端備份" else "Backup",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentOnPrimary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    } else if (Cloud.canSignIn) {
+                                        Surface(
+                                            onClick = onCloudSignIn,
+                                            shape = CircleShape,
+                                            color = accentPrimary,
+                                        ) {
+                                            Text(
+                                                text = if (isZh) "登入" else "Sign In",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentOnPrimary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pinned 4 Tabs anchored below the account card
                 val tabs = if (isZh) {
                     listOf("一般", "記帳", "連線", "安全")
                 } else {
@@ -724,8 +994,28 @@ fun SettingsScreen(
                         haptics.toggle()
                         selectedTab = it
                     },
+                    modifier = Modifier.padding(horizontal = hPad, vertical = 4.dp),
                 )
-            }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .nestedScroll(settingsNestedScroll)
+                        .verticalScrollbar(listState)
+                        .verticalEdgeFeather(
+                            topFade = if (listState.canScrollBackward) 16.dp else 0.dp,
+                            bottomFade = 0.dp,
+                            fadeTop = listState.canScrollBackward,
+                            fadeBottom = false,
+                        ),
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 6.dp, bottom = bottomClearance),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
 
             when (selectedTab) {
                 // Tab 0: General (Appearance, Handedness, Language, Feedback)
@@ -1124,7 +1414,7 @@ fun SettingsScreen(
                                 SettingsNavRow(
                                     icon = Icons.Rounded.AccountBalanceWallet,
                                     title = if (isZh) "帳戶管理" else "Manage Accounts",
-                                    subtitle = if (isZh) "${state.accounts.size} 個帳戶，預設 ${state.defaultAccountName}" else "${state.accounts.size} accounts, default ${state.defaultAccountName}",
+                                    subtitle = if (isZh) "${state.accounts.count { !it.raw.archived }} 個帳戶・預設 ${state.defaultAccountName}" else "${state.accounts.count { !it.raw.archived }} accounts・Default ${state.defaultAccountName}",
                                     onClick = { showAccountsManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
@@ -1162,6 +1452,40 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column {
+                                val driveBackupSubtitle = when {
+                                    driveBusy -> if (isZh) "正在同步 Google 雲端硬碟..." else "Syncing Google Drive..."
+                                    driveState.error.isNotBlank() -> driveState.error
+                                    driveState.last > 0L -> {
+                                        val timeTxt = Instant.ofEpochMilli(driveState.last)
+                                            .atZone(ZoneId.systemDefault())
+                                            .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))
+                                        if (isZh) "上次備份：$timeTxt" else "Last backup: $timeTxt"
+                                    }
+                                    state.cloudUser != null -> if (isZh) "點擊立即加密備份至 Google 雲端硬碟" else "Back up encrypted snapshot to Drive"
+                                    else -> if (isZh) "登入 Google 帳號並自動備份" else "Sign in with Google to back up"
+                                }
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.CloudDone,
+                                    title = if (isZh) "Google 雲端立即備份" else "Back Up to Google Drive",
+                                    subtitle = driveBackupSubtitle,
+                                    onClick = {
+                                        if (!driveBusy) onDriveBackupNow()
+                                    },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Sync,
+                                    title = if (isZh) "從 Google 雲端還原歷史備份" else "Restore History from Google Drive",
+                                    subtitle = if (state.cloudUser != null) {
+                                        if (isZh) "檢查並匯入雲端最新 .lgbak 備份" else "Check & restore latest Drive backup"
+                                    } else {
+                                        if (isZh) "先登入 Google 帳號後自動檢查還原" else "Sign in with Google & restore history"
+                                    },
+                                    onClick = {
+                                        if (!driveBusy) onDriveRestore()
+                                    },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Backup,
                                     title = if (isZh) "匯出加密備份 (.lgbak)" else "Export Encrypted Backup",
@@ -1470,61 +1794,253 @@ fun SettingsScreen(
     }
 
     updateInfo?.let { info ->
-        GlassAlertDialog(
+        GlassModalSheet(
             onDismissRequest = { if (updateProgress == null) updateInfo = null },
-            title = { Text(if (isZh) "發現新版本 ${info.display}" else "Update Available ${info.display}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (info.notes.isNotBlank()) {
-                        Text(text = info.notes, style = MaterialTheme.typography.bodySmall)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.14f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isZh) "發現新版本" else "Update Available",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                text = if (isZh) "v${BuildConfig.VERSION_NAME} → ${info.display}" else "v${BuildConfig.VERSION_NAME} → ${info.display}",
+                                style = MaterialTheme.typography.labelMedium.tabular,
+                                color = accentPrimary,
+                            )
+                        }
                     }
-                    updateProgress?.let { p ->
-                        LinearProgressIndicator(
-                            progress = { p.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
+                    Surface(
+                        shape = CircleShape,
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        border = BorderStroke(0.8.dp, accentPrimary.copy(alpha = 0.40f)),
+                    ) {
+                        Text(
+                            text = info.display,
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(enabled = updateProgress == null, onClick = { updateInfo = null }) {
-                    Text(strings.dismiss)
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = updateProgress == null,
-                    onClick = {
-                        if (!Updater.canInstall(context)) {
-                            Updater.openInstallPermission(context)
+
+                FrostedGlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val noteLines = remember(info.notes) {
+                            info.notes.lines()
+                                .map { it.trim().removePrefix("- ").removePrefix("* ").removePrefix("• ").trim() }
+                                .filter { it.isNotBlank() && !it.startsWith("#") }
+                        }
+                        if (noteLines.isEmpty()) {
+                            Text(
+                                text = if (isZh) "包含效能與穩定性修正。" else "Includes performance and stability improvements.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         } else {
-                            updateProgress = 0.02f
-                            onDownloadAndInstallUpdate(
-                                info,
-                                { p -> updateProgress = p },
-                            ) { res ->
-                                updateProgress = null
-                                updateInfo = null
-                                res.exceptionOrNull()?.let { e ->
-                                    updateMessage = e.message ?: if (isZh) "更新失敗" else "Update failed"
+                            noteLines.forEach { line ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 6.dp)
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(accentPrimary),
+                                    )
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurface,
+                                    )
                                 }
                             }
                         }
-                    },
-                ) { Text(if (Updater.canInstall(context)) (if (isZh) "下載並驗證安裝" else "Download & Install") else (if (isZh) "允許安裝權限" else "Grant Install Permission")) }
-            },
-        )
+                    }
+                }
+
+                updateProgress?.let { p ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(
+                            progress = { p.coerceIn(0f, 1f) },
+                            color = accentPrimary,
+                            trackColor = glassPillTint,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                        )
+                        Text(
+                            text = "${(p.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        enabled = updateProgress == null,
+                        onClick = { updateInfo = null },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(strings.dismiss)
+                    }
+                    Button(
+                        enabled = updateProgress == null,
+                        onClick = {
+                            if (!Updater.canInstall(context)) {
+                                Updater.openInstallPermission(context)
+                            } else {
+                                updateProgress = 0.02f
+                                onDownloadAndInstallUpdate(
+                                    info,
+                                    { p -> updateProgress = p },
+                                ) { res ->
+                                    updateProgress = null
+                                    updateInfo = null
+                                    res.exceptionOrNull()?.let { e ->
+                                        updateMessage = e.message ?: if (isZh) "更新失敗" else "Update failed"
+                                    }
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentPrimary,
+                            contentColor = accentOnPrimary,
+                        ),
+                        modifier = Modifier.weight(1.4f),
+                    ) {
+                        Text(
+                            text = if (Updater.canInstall(context)) {
+                                if (isZh) "下載並安裝" else "Download & Install"
+                            } else {
+                                if (isZh) "授權安裝" else "Allow Install"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     updateMessage?.let { msg ->
-        GlassAlertDialog(
+        GlassModalSheet(
             onDismissRequest = { updateMessage = null },
-            title = { Text(if (isZh) "系統提示" else "Notice") },
-            text = { Text(msg) },
-            confirmButton = {
-                TextButton(onClick = { updateMessage = null }) { Text(strings.confirm) }
-            },
-        )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.14f),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isZh) "版本更新檢查" else "Version Check",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                FrostedGlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                }
+                Button(
+                    onClick = { updateMessage = null },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentPrimary,
+                        contentColor = accentOnPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(strings.confirm, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 
     if (showAdbUnlockDialog) {
@@ -1578,17 +2094,15 @@ fun SettingsScreen(
                             pair.forEach { lang ->
                                 val active = state.settings.language == lang.code
                                 Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        onUpdateSettings { it.copy(language = lang.code) }
+                                        showLanguageDialog = false
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.5.dp, if (active) accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.72f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            onUpdateSettings { it.copy(language = lang.code) }
-                                            showLanguageDialog = false
-                                        },
+                                    border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1662,17 +2176,15 @@ fun SettingsScreen(
                             pair.forEach { cur ->
                                 val active = state.settings.baseCurrency.equals(cur.code, ignoreCase = true)
                                 Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        onUpdateSettings { it.copy(baseCurrency = cur.code) }
+                                        showCurrencyDialog = false
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.5.dp, if (active) accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.72f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            onUpdateSettings { it.copy(baseCurrency = cur.code) }
-                                            showCurrencyDialog = false
-                                        },
+                                    border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1745,17 +2257,15 @@ fun SettingsScreen(
                         }
                         val active = normalizedCurrent == key
                         Surface(
+                            onClick = {
+                                haptics.tap()
+                                onUpdateSettings { it.copy(fontStyle = key) }
+                                showFontDialog = false
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.5.dp, if (active) accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.72f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    haptics.tap()
-                                    onUpdateSettings { it.copy(fontStyle = key) }
-                                    showFontDialog = false
-                                },
+                            border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1816,17 +2326,15 @@ fun SettingsScreen(
                     state.accounts.forEach { acc ->
                         val selected = acc.id == state.settings.defaultAccountId
                         Surface(
+                            onClick = {
+                                haptics.tap()
+                                onUpdateSettings { it.copy(defaultAccountId = acc.id) }
+                                showAccountDialog = false
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.5.dp, if (selected) accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.72f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    haptics.tap()
-                                    onUpdateSettings { it.copy(defaultAccountId = acc.id) }
-                                    showAccountDialog = false
-                                },
+                            border = BorderStroke(0.85.dp, if (selected) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -2299,17 +2807,15 @@ fun SettingsScreen(
                     ).forEach { (sec, label) ->
                         val selected = state.settings.lockDelaySec == sec
                         Surface(
+                            onClick = {
+                                haptics.tap()
+                                onUpdateSettings { it.copy(lockDelaySec = sec) }
+                                showLockDelayDialog = false
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.5.dp, if (selected) accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.72f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    haptics.tap()
-                                    onUpdateSettings { it.copy(lockDelaySec = sec) }
-                                    showLockDelayDialog = false
-                                },
+                            border = BorderStroke(0.85.dp, if (selected) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),

@@ -555,7 +555,7 @@ fun StatisticsMapScreen(
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         if (!canCollapseActiveHero) return Offset.Zero
                         val dy = available.y
-                        if (dy < 0f && heroCollapseRaw < 1f) {
+                        if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
                             isNestedDragging = true
                             val prev = heroCollapseRaw
                             heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
@@ -974,9 +974,9 @@ fun StatisticsMapScreen(
                                 )
                                 Text(
                                     text = if (isZh) {
-                                        if (resolvedPins.isEmpty()) "OpenStreetMap 即時地圖" else "消費足跡  ${resolvedPins.size} 個地點"
+                                        if (resolvedPins.isEmpty()) "即時地圖" else "消費足跡  ${resolvedPins.size} 個地點"
                                     } else {
-                                        if (resolvedPins.isEmpty()) "Live Street Map" else "Footprints  ${resolvedPins.size} spots"
+                                        if (resolvedPins.isEmpty()) "Live Map" else "Footprints  ${resolvedPins.size} spots"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (ext.isDark) Color.White else BrandForest,

@@ -46,8 +46,13 @@ class LiquidLogoLoadingView @JvmOverloads constructor(
     /** 液滴膨脹量，0 = 沒有液體效果，建議 0.25 ~ 0.5 */
     var liquidAmount = 0.38f
     /** 底軌透明度，0 = 不顯示底軌 */
+    /** 底軌透明度，0 = 不顯示底軌 */
     var trackAlpha = 0.10f
         set(value) { field = value.coerceIn(0f, 1f); invalidate() }
+    /** 是否循環播放；false 時跑完一圈自動停止並回呼 */
+    var loop = true
+    var onFirstCycleFinished: (() -> Unit)? = null
+    private var firstCycleNotified = false
 
     // ---------- Logo 路徑資料（2048 x 2048 座標，已和原圖對齊）----------
     private val path = Path().apply {
@@ -176,7 +181,18 @@ class LiquidLogoLoadingView @JvmOverloads constructor(
     // ---------- 繪製 ----------
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val t = SystemClock.uptimeMillis() - startTime
+        val cycle = drawDuration + holdDuration + retractDuration + restDuration
+        val rawT = SystemClock.uptimeMillis() - startTime
+        val t = if (!loop && rawT >= cycle) {
+            running = false
+            if (!firstCycleNotified) {
+                firstCycleNotified = true
+                post { onFirstCycleFinished?.invoke() }
+            }
+            (cycle - 1L).coerceAtLeast(0L)
+        } else {
+            rawT
+        }
 
         trackBitmap?.takeIf { !it.isRecycled }?.let {
             if (trackAlpha > 0f) {

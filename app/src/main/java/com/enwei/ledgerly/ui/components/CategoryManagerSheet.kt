@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as lazyGridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,14 +43,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,6 +137,7 @@ fun CategoryManagerModal(
     var newMainText by remember { mutableStateOf("") }
     var newFirstSubText by remember { mutableStateOf("") }
     var inlineSubText by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
 
     val targetType = if (catIncomeMode) TxnType.INCOME else TxnType.EXPENSE
     val rawTypeCats = remember(state.categories, targetType) {
@@ -185,77 +189,132 @@ fun CategoryManagerModal(
         onReorderCategories(reorderedSubs.mapIndexed { idx, e -> e.copy(sortOrder = idx) })
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
+    GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header
+            // Header matching QuickAdd's Category Sheet ("類別管理" + Main Add + Edit/Done toggle)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isZh) "類別管理" else "Categories",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    text = if (isZh) {
+                        if (editMode) "編輯分類" else "類別管理"
+                    } else {
+                        if (editMode) "Edit Categories" else "Categories"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (editMode && selectedDeleteIds.isNotEmpty()) {
+                        Surface(
+                            onClick = {
+                                haptics.tap()
+                                showDeleteConfirm = true
+                            },
+                            shape = CircleShape,
+                            color = ext.destructive.copy(alpha = 0.16f),
+                            border = BorderStroke(0.8.dp, ext.destructive.copy(alpha = 0.50f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = ext.destructive,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = if (isZh) "刪除 (${selectedDeleteIds.size})" else "Delete (${selectedDeleteIds.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ext.destructive,
+                                )
+                            }
+                        }
+                    }
+                    if (editMode) {
+                        Surface(
+                            onClick = {
+                                haptics.tap()
+                                showNewMainBar = !showNewMainBar
+                            },
+                            shape = CircleShape,
+                            color = accentPrimary.copy(alpha = 0.16f),
+                            border = BorderStroke(0.8.dp, accentPrimary.copy(alpha = 0.50f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = if (isZh) "主分類" else "Group",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentPrimary,
+                                )
+                            }
+                        }
+                    }
                     Surface(
                         onClick = {
                             haptics.tap()
                             editMode = !editMode
-                            if (!editMode) selectedDeleteIds = emptySet()
+                            if (!editMode) {
+                                selectedDeleteIds = emptySet()
+                                showNewMainBar = false
+                            } else {
+                                search = ""
+                            }
                         },
                         shape = CircleShape,
-                        color = if (editMode) accentPrimary.copy(alpha = 0.16f) else glassPillTint,
-                        border = BorderStroke(0.75.dp, if (editMode) accentPrimary.copy(alpha = 0.4f) else softRim),
+                        color = if (editMode) accentPrimary else glassPillTint,
+                        border = if (editMode) null else BorderStroke(0.8.dp, softRim),
                     ) {
-                        Text(
-                            text = if (editMode) (if (isZh) "完成編輯" else "Done") else (if (isZh) "管理刪除" else "Select"),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editMode) accentPrimary else colors.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(glassPillTint)
-                            .border(0.75.dp, softRim, CircleShape)
-                            .pressableScale(
-                                pressedScale = 0.90f,
-                                shape = CircleShape,
-                                haptic = HapticStyle.TAP,
-                                onClick = onDismiss,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = if (isZh) "關閉" else "Close",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = if (editMode) accentOnPrimary else colors.onSurface,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (editMode) (if (isZh) "完成" else "Done") else (if (isZh) "編輯" else "Edit"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (editMode) accentOnPrimary else colors.onSurface,
+                            )
+                        }
                     }
                 }
             }
 
-            // Segmented Expense / Income Switch matching QuickAdd & Statistics
+            // Segmented Expense / Income Switch
             GlassSegmentedControl(
                 options = listOf(
                     if (isZh) "支出" else "Expense",
@@ -269,19 +328,63 @@ fun CategoryManagerModal(
                         selectedDeleteIds = emptySet()
                         showNewMainBar = false
                         inlineSubText = ""
+                        search = ""
                     }
                 },
             )
 
-            // Horizontal Main Category Pills (matching QuickAdd Category Picker!)
+            // Search bar (when browsing)
+            if (!editMode) {
+                Surface(
+                    shape = CircleShape,
+                    color = glassPillTint,
+                    border = BorderStroke(0.75.dp, softRim),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (search.isEmpty()) {
+                                Text(
+                                    text = if (isZh) "搜尋分類" else "Search categories",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                )
+                            }
+                            BasicTextField(
+                                value = search,
+                                onValueChange = { search = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                                cursorBrush = SolidColor(accentPrimary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Horizontal Main Category Tabs matching QuickAdd Category Sheet
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalEdgeFeather(leftFade = 6.dp, rightFade = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
-                items(mainCategories, key = { it.id }) { mainCat ->
+                items(mainCategories, key = { "set_cat_main_${it.id}" }) { mainCat ->
                     val isSelected = mainCat.id == selectedMainEntity?.id
-                    val subCount = subsByParentId[mainCat.id]?.size ?: 0
                     val pillBg by animateColorAsState(
                         targetValue = if (isSelected) accentPrimary else glassPillTint,
                         label = "catMgrMainBg",
@@ -295,375 +398,294 @@ fun CategoryManagerModal(
                             haptics.selection()
                             selectedMainId = mainCat.id
                         },
+                        modifier = Modifier.height(38.dp),
                         shape = CircleShape,
                         color = pillBg,
-                        border = BorderStroke(
-                            width = 0.75.dp,
-                            color = if (isSelected) Color.Transparent else softRim,
-                        ),
+                        border = if (isSelected) null else BorderStroke(0.75.dp, softRim),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = mainCat.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = pillFg,
                                 maxLines = 1,
                             )
-                            Text(
-                                text = if (isZh) "$subCount 項" else "$subCount",
-                                style = MaterialTheme.typography.labelSmall.tabular,
-                                color = pillFg.copy(alpha = 0.70f),
-                            )
-                        }
-                    }
-                }
-
-                // "+ 新增主分類" pill
-                item(key = "__add_main__") {
-                    Surface(
-                        onClick = {
-                            haptics.tap()
-                            showNewMainBar = !showNewMainBar
-                        },
-                        shape = CircleShape,
-                        color = if (showNewMainBar) accentPrimary.copy(alpha = 0.16f) else glassInputTint,
-                        border = BorderStroke(
-                            width = 0.75.dp,
-                            color = if (showNewMainBar) accentPrimary.copy(alpha = 0.45f) else softRim,
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = accentPrimary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = if (isZh) "新增主分類" else "New Group",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accentPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
                         }
                     }
                 }
             }
 
-            // Expandable inline form to create a new Main Category + first Subcategory
-            AnimatedVisibility(
-                visible = showNewMainBar,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                FrostedGlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                ) {
-                    Column(
+            if (!editMode) {
+                val filteredSubs = currentSubs.filter {
+                    search.isBlank() || it.name.contains(search.trim(), ignoreCase = true)
+                }
+                val gridRows = ((filteredSubs.size + 2) / 3).coerceIn(1, 4)
+                val dynamicGridHeight = (gridRows * 46 + (gridRows - 1) * 8).dp
+                if (filteredSubs.isEmpty()) {
+                    Text(
+                        text = if (isZh) "尚無相符分類" else "No matching categories",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .height(dynamicGridHeight),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(glassInputTint)
-                                    .border(0.75.dp, softRim, RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                        lazyGridItems(filteredSubs, key = { "grid_sub_${it.id}" }) { sub ->
+                            Surface(
+                                onClick = {
+                                    haptics.tap()
+                                    editMode = true
+                                },
+                                modifier = Modifier.height(46.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = glassPillTint,
+                                border = BorderStroke(0.75.dp, softRim),
                             ) {
-                                if (newMainText.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Text(
-                                        text = if (isZh) "主分類名稱 (例: 寵物)" else "Group name",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                        text = sub.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurface,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                BasicTextField(
-                                    value = newMainText,
-                                    onValueChange = { newMainText = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
-                                    cursorBrush = SolidColor(accentPrimary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(glassInputTint)
-                                    .border(0.75.dp, softRim, RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                            ) {
-                                if (newFirstSubText.isEmpty()) {
-                                    Text(
-                                        text = if (isZh) "子分類 (例: 飼料)" else "Subcategory",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f),
-                                        maxLines = 1,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = newFirstSubText,
-                                    onValueChange = { newFirstSubText = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
-                                    cursorBrush = SolidColor(accentPrimary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
+                    }
+                }
+            } else {
+                // Main Group Reorder Row + New Group Form
+                AnimatedVisibility(
+                    visible = showNewMainBar,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    FrostedGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TextButton(onClick = { showNewMainBar = false }) {
-                                Text(if (isZh) "取消" else "Cancel")
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Button(
-                                onClick = {
-                                    val m = newMainText.trim()
-                                    val s = newFirstSubText.trim().ifBlank { m }
-                                    if (m.isNotEmpty()) {
-                                        haptics.confirm()
-                                        onAddCategory(catIncomeMode, m, s)
-                                        newMainText = ""
-                                        newFirstSubText = ""
-                                        showNewMainBar = false
-                                        keyboard?.hide()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(glassInputTint)
+                                        .border(0.75.dp, softRim, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    if (newMainText.isEmpty()) {
+                                        Text(
+                                            text = if (isZh) "主分類名稱" else "Group name",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                        )
                                     }
+                                    BasicTextField(
+                                        value = newMainText,
+                                        onValueChange = { newMainText = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
+                                        cursorBrush = SolidColor(accentPrimary),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(glassInputTint)
+                                        .border(0.75.dp, softRim, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    if (newFirstSubText.isEmpty()) {
+                                        Text(
+                                            text = if (isZh) "首個子分類" else "Subcategory",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = newFirstSubText,
+                                        onValueChange = { newFirstSubText = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
+                                        cursorBrush = SolidColor(accentPrimary),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(onClick = { showNewMainBar = false }) {
+                                    Text(if (isZh) "取消" else "Cancel")
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Button(
+                                    onClick = {
+                                        val m = newMainText.trim()
+                                        val s = newFirstSubText.trim().ifBlank { m }
+                                        if (m.isNotEmpty()) {
+                                            haptics.confirm()
+                                            onAddCategory(catIncomeMode, m, s)
+                                            newMainText = ""
+                                            newFirstSubText = ""
+                                            showNewMainBar = false
+                                            keyboard?.hide()
+                                        }
+                                    },
+                                    enabled = newMainText.isNotBlank(),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentPrimary,
+                                        contentColor = accentOnPrimary,
+                                    ),
+                                ) {
+                                    Text(if (isZh) "新增" else "Add", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Scrollable subcategory edit/reorder list
+                val subListScrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalEdgeFeather(
+                            topFade = if (subListScrollState.canScrollBackward) 10.dp else 0.dp,
+                            bottomFade = 24.dp,
+                            fadeTop = subListScrollState.canScrollBackward,
+                            fadeBottom = subListScrollState.canScrollForward,
+                        )
+                        .verticalScroll(subListScrollState),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    currentSubs.forEachIndexed { index, sub ->
+                        key(sub.id) {
+                            val isDragging = draggingId == sub.id
+                            val isChecked = sub.id in selectedDeleteIds
+                            val latestIndex by rememberUpdatedState(index)
+                            val latestSubs by rememberUpdatedState(currentSubs)
+
+                            val siblingDisplacementPx by animateFloatAsState(
+                                targetValue = when {
+                                    draggingId == null || isDragging -> 0f
+                                    dragOriginIdx in 0 until dragTargetIdx && index in (dragOriginIdx + 1)..dragTargetIdx -> -rowHeightPx
+                                    dragOriginIdx > dragTargetIdx && dragTargetIdx >= 0 && index in dragTargetIdx until dragOriginIdx -> rowHeightPx
+                                    else -> 0f
                                 },
-                                enabled = newMainText.isNotBlank(),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accentPrimary,
-                                    contentColor = accentOnPrimary,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "catSubShift",
+                            )
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .zIndex(if (isDragging) 20f else 0f)
+                                    .graphicsLayer {
+                                        translationY = if (isDragging) dragOffsetPx else siblingDisplacementPx
+                                        scaleX = if (isDragging) 1.02f else 1f
+                                        scaleY = if (isDragging) 1.02f else 1f
+                                    }
+                                    .pointerInput(sub.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptics.selection()
+                                                draggingId = sub.id
+                                                dragOriginIdx = latestIndex
+                                                dragTargetIdx = latestIndex
+                                                dragOffsetPx = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val maxIdx = latestSubs.lastIndex
+                                                if (maxIdx > 0) {
+                                                    val minOff = -dragOriginIdx * rowHeightPx
+                                                    val maxOff = (maxIdx - dragOriginIdx) * rowHeightPx
+                                                    dragOffsetPx = (dragOffsetPx + dragAmount.y).coerceIn(minOff, maxOff)
+                                                    val deltaSlots = (dragOffsetPx / rowHeightPx).roundToInt()
+                                                    val nextTarget = (dragOriginIdx + deltaSlots).coerceIn(0, maxIdx)
+                                                    if (nextTarget != dragTargetIdx) {
+                                                        dragTargetIdx = nextTarget
+                                                        haptics.selection()
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val from = dragOriginIdx
+                                                val to = dragTargetIdx
+                                                val snapshot = latestSubs
+                                                draggingId = null
+                                                dragOriginIdx = -1
+                                                dragTargetIdx = -1
+                                                dragOffsetPx = 0f
+                                                if (from in snapshot.indices && to in snapshot.indices && from != to) {
+                                                    val mutable = snapshot.toMutableList()
+                                                    val moved = mutable.removeAt(from)
+                                                    mutable.add(to, moved)
+                                                    commitSubOrder(mutable)
+                                                    haptics.confirm()
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingId = null
+                                                dragOriginIdx = -1
+                                                dragTargetIdx = -1
+                                                dragOffsetPx = 0f
+                                            },
+                                        )
+                                    }
+                                    .clickable {
+                                        haptics.selection()
+                                        selectedDeleteIds = if (isChecked) {
+                                            selectedDeleteIds - sub.id
+                                        } else {
+                                            selectedDeleteIds + sub.id
+                                        }
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isChecked) ext.destructive.copy(alpha = 0.14f) else glassPillTint,
+                                border = BorderStroke(
+                                    0.8.dp,
+                                    if (isChecked) ext.destructive.copy(alpha = 0.55f) else softRim,
                                 ),
                             ) {
-                                Text(if (isZh) "新增" else "Add", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Single Selected Main Group Subcategories Card (clean, focused, no cluttered all-expanded list)
-            FrostedGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Card header: Main name + main-group shift arrows + drag hint
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AnimatedContent(
-                                targetState = selectedMainName,
-                                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                label = "selectedMainHeader",
-                            ) { title ->
-                                Text(
-                                    text = title.ifBlank { if (isZh) "尚無分類" else "Empty" },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onSurface,
-                                )
-                            }
-                            if (mainCategories.size > 1 && currentMainIndex >= 0) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Surface(
-                                        onClick = {
-                                            if (currentMainIndex > 0) {
-                                                haptics.selection()
-                                                val mutable = mainCategories.toMutableList()
-                                                val moved = mutable.removeAt(currentMainIndex)
-                                                mutable.add(currentMainIndex - 1, moved)
-                                                commitMainOrder(mutable)
-                                            }
-                                        },
-                                        enabled = currentMainIndex > 0,
-                                        shape = CircleShape,
-                                        color = glassPillTint,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                            contentDescription = if (isZh) "主分類左移" else "Move Left",
-                                            tint = if (currentMainIndex > 0) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                                            modifier = Modifier.padding(4.dp).size(16.dp),
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            if (currentMainIndex < mainCategories.lastIndex) {
-                                                haptics.selection()
-                                                val mutable = mainCategories.toMutableList()
-                                                val moved = mutable.removeAt(currentMainIndex)
-                                                mutable.add(currentMainIndex + 1, moved)
-                                                commitMainOrder(mutable)
-                                            }
-                                        },
-                                        enabled = currentMainIndex < mainCategories.lastIndex,
-                                        shape = CircleShape,
-                                        color = glassPillTint,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                            contentDescription = if (isZh) "主分類右移" else "Move Right",
-                                            tint = if (currentMainIndex < mainCategories.lastIndex) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                                            modifier = Modifier.padding(4.dp).size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            text = if (editMode) {
-                                if (isZh) "勾選欲刪除項目" else "Tap to select"
-                            } else {
-                                if (isZh) "長按拖曳排序" else "Hold to reorder"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-
-                    HorizontalDivider(
-                        color = colors.outline.copy(alpha = if (ext.isDark) 0.14f else 0.12f),
-                        thickness = 0.5.dp,
-                    )
-
-                    // Scrollable Subcategory list for selected main category
-                    val subListScrollState = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 310.dp)
-                            .verticalEdgeFeather(
-                                topFade = if (subListScrollState.canScrollBackward) 10.dp else 0.dp,
-                                bottomFade = 24.dp,
-                                fadeTop = subListScrollState.canScrollBackward,
-                                fadeBottom = true,
-                            )
-                            .verticalScroll(subListScrollState),
-                    ) {
-                        currentSubs.forEachIndexed { index, sub ->
-                            key(sub.id) {
-                                val isDragging = draggingId == sub.id
-                                val isChecked = sub.id in selectedDeleteIds
-                                val latestIndex by rememberUpdatedState(index)
-                                val latestSubs by rememberUpdatedState(currentSubs)
-
-                                val siblingDisplacementPx by animateFloatAsState(
-                                    targetValue = when {
-                                        draggingId == null || isDragging -> 0f
-                                        dragOriginIdx in 0 until dragTargetIdx && index in (dragOriginIdx + 1)..dragTargetIdx -> -rowHeightPx
-                                        dragOriginIdx > dragTargetIdx && dragTargetIdx >= 0 && index in dragTargetIdx until dragOriginIdx -> rowHeightPx
-                                        else -> 0f
-                                    },
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    label = "catSubShift",
-                                )
-
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .zIndex(if (isDragging) 20f else 0f)
-                                        .graphicsLayer {
-                                            translationY = if (isDragging) dragOffsetPx else siblingDisplacementPx
-                                            scaleX = if (isDragging) 1.02f else 1f
-                                            scaleY = if (isDragging) 1.02f else 1f
-                                        }
-                                        .background(
-                                            if (isDragging) {
-                                                colors.surfaceContainerHigh.copy(alpha = 0.94f)
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                        )
-                                        .pointerInput(sub.id) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    haptics.selection()
-                                                    draggingId = sub.id
-                                                    dragOriginIdx = latestIndex
-                                                    dragTargetIdx = latestIndex
-                                                    dragOffsetPx = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    val maxIdx = latestSubs.lastIndex
-                                                    if (maxIdx > 0) {
-                                                        val minOff = -dragOriginIdx * rowHeightPx
-                                                        val maxOff = (maxIdx - dragOriginIdx) * rowHeightPx
-                                                        dragOffsetPx = (dragOffsetPx + dragAmount.y).coerceIn(minOff, maxOff)
-                                                        val deltaSlots = (dragOffsetPx / rowHeightPx).roundToInt()
-                                                        val nextTarget = (dragOriginIdx + deltaSlots).coerceIn(0, maxIdx)
-                                                        if (nextTarget != dragTargetIdx) {
-                                                            dragTargetIdx = nextTarget
-                                                            haptics.selection()
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = {
-                                                    val from = dragOriginIdx
-                                                    val to = dragTargetIdx
-                                                    val snapshot = latestSubs
-                                                    draggingId = null
-                                                    dragOriginIdx = -1
-                                                    dragTargetIdx = -1
-                                                    dragOffsetPx = 0f
-                                                    if (from in snapshot.indices && to in snapshot.indices && from != to) {
-                                                        val mutable = snapshot.toMutableList()
-                                                        val moved = mutable.removeAt(from)
-                                                        mutable.add(to, moved)
-                                                        commitSubOrder(mutable)
-                                                        haptics.confirm()
-                                                    }
-                                                },
-                                                onDragCancel = {
-                                                    draggingId = null
-                                                    dragOriginIdx = -1
-                                                    dragTargetIdx = -1
-                                                    dragOffsetPx = 0f
-                                                },
-                                            )
-                                        }
-                                        .clickable(enabled = editMode) {
-                                            haptics.selection()
-                                            selectedDeleteIds = if (isChecked) {
-                                                selectedDeleteIds - sub.id
-                                            } else {
-                                                selectedDeleteIds + sub.id
-                                            }
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
@@ -672,67 +694,53 @@ fun CategoryManagerModal(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        AnimatedVisibility(visible = editMode) {
-                                            Icon(
-                                                imageVector = if (isChecked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                                contentDescription = null,
-                                                tint = if (isChecked) ext.destructive else colors.onSurfaceVariant,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = if (isChecked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                            contentDescription = null,
+                                            tint = if (isChecked) ext.destructive else colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                         Text(
                                             text = sub.name,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
                                             color = colors.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-
                                     Icon(
                                         imageVector = Icons.Rounded.DragHandle,
-                                        contentDescription = if (isZh) "長按拖曳排序" else "Hold to reorder",
+                                        contentDescription = null,
                                         tint = if (isDragging) accentPrimary else colors.onSurfaceVariant.copy(alpha = 0.68f),
                                         modifier = Modifier.size(18.dp),
-                                    )
-                                }
-
-                                if (index < currentSubs.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = colors.outline.copy(alpha = if (ext.isDark) 0.12f else 0.10f),
-                                        thickness = 0.5.dp,
                                     )
                                 }
                             }
                         }
                     }
+                }
 
-                    HorizontalDivider(
-                        color = colors.outline.copy(alpha = if (ext.isDark) 0.14f else 0.12f),
-                        thickness = 0.5.dp,
-                    )
-
-                    // Inline "+ 新增子分類" bar inside card (matching Welcome screen rounded glass input)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // Inline "+ 新增子分類" bar matching QuickAdd
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = CircleShape,
+                        color = glassPillTint,
+                        border = BorderStroke(0.75.dp, softRim),
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(glassInputTint)
-                                .border(0.75.dp, softRim, RoundedCornerShape(18.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
                             if (inlineSubText.isEmpty()) {
                                 Text(
-                                    text = if (isZh) "新增「$selectedMainName」子分類" else "Add to $selectedMainName",
+                                    text = if (isZh) "+ 新增「$selectedMainName」子分類" else "+ Add $selectedMainName subcategory",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                     maxLines = 1,
@@ -760,58 +768,37 @@ fun CategoryManagerModal(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Surface(
-                            onClick = {
-                                val s = inlineSubText.trim()
-                                if (s.isNotEmpty() && selectedMainName.isNotEmpty()) {
-                                    haptics.confirm()
-                                    onAddCategory(catIncomeMode, selectedMainName, s)
-                                    inlineSubText = ""
-                                    keyboard?.hide()
-                                }
-                            },
-                            enabled = inlineSubText.isNotBlank() && selectedMainName.isNotBlank(),
-                            shape = CircleShape,
-                            color = if (inlineSubText.isNotBlank()) accentPrimary else glassPillTint,
+                    }
+                    Surface(
+                        onClick = {
+                            val s = inlineSubText.trim()
+                            if (s.isNotEmpty() && selectedMainName.isNotEmpty()) {
+                                haptics.confirm()
+                                onAddCategory(catIncomeMode, selectedMainName, s)
+                                inlineSubText = ""
+                                keyboard?.hide()
+                            }
+                        },
+                        enabled = inlineSubText.isNotBlank() && selectedMainName.isNotBlank(),
+                        modifier = Modifier.height(42.dp),
+                        shape = CircleShape,
+                        color = if (inlineSubText.isNotBlank()) accentPrimary else glassPillTint,
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = if (isZh) "新增子分類" else "Add",
-                                tint = if (inlineSubText.isNotBlank()) accentOnPrimary else colors.onSurfaceVariant,
-                                modifier = Modifier.padding(9.dp).size(18.dp),
+                            Text(
+                                text = if (isZh) "新增" else "Add",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (inlineSubText.isNotBlank()) accentOnPrimary else colors.onSurfaceVariant,
                             )
                         }
                     }
                 }
             }
-
-            // Batch Delete Action Bar (appears only when items checked in Edit Mode)
-            AnimatedVisibility(
-                visible = editMode && selectedDeleteIds.isNotEmpty(),
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Button(
-                    onClick = {
-                        haptics.tap()
-                        showDeleteConfirm = true
-                    },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.destructive,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isZh) "刪除所選項目 (${selectedDeleteIds.size})" else "Delete Selected (${selectedDeleteIds.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+            Spacer(Modifier.height(4.dp))
         }
     }
 

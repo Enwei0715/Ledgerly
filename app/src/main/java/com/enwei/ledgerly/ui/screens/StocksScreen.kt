@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -272,7 +273,7 @@ fun StocksScreen(
                 object : NestedScrollConnection {
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         val dy = available.y
-                        if (dy < 0f && heroCollapseRaw < 1f) {
+                        if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
                             isNestedDragging = true
                             val prev = heroCollapseRaw
                             heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
@@ -720,7 +721,31 @@ fun StocksScreen(
                                         }
                                     }
                                 }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(24.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = 1.dp,
+                                            color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
+                                            shape = CircleShape,
+                                        ),
+                                )
                             }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = 1.dp,
+                                        color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
+                                        shape = CircleShape,
+                                    ),
+                            )
                         }
                     }
                     }
@@ -818,7 +843,7 @@ fun StocksScreen(
                         ) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = if (isZh) "搜尋台美日韓股（2330 / NVDA / 7203）" else "Search TW / US / JP / KR stocks",
+                                    text = if (isZh) "搜尋台美日韓股代號" else "Search TW/US/JP/KR stocks",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,
