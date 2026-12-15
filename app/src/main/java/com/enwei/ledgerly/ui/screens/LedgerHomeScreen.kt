@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.material.icons.rounded.Close
@@ -413,6 +414,18 @@ fun LedgerHomeScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            // 手指全部放開：一定結束「拖曳中」。沒有甩動（例如明細少、清單捲不動）時不會收到 onPostFling，
+                            // 卡片會停在收一半，「最近紀錄」那列就蓋在卡片上
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                        if (ev.changes.none { it.pressed } && isNestedDragging && !listState.isScrollInProgress) {
+                                            isNestedDragging = false
+                                        }
+                                    }
+                                }
+                            }
                             .nestedScroll(heroNestedScroll),
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
