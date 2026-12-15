@@ -397,6 +397,8 @@ data class AppSettings(
     val dismissedDividends: Set<String> = emptySet(),
     /** 已清理過舊版自動建立的預設帳戶 */
     val seedCleaned: Boolean = false,
+    /** 舊版只建了主分類：已補上預設子分類（只做一次） */
+    val defaultSubsSeeded: Boolean = false,
     /** 信用卡 id → 結帳日遇週末的調整（StatementShift 名稱） */
     val cardShift: Map<Long, String> = emptyMap(),
     /** 信用卡 id → 發卡銀行代碼 */
@@ -737,6 +739,7 @@ class SettingsStore(context: Context) {
         toolPos = prefs.getStringSet("toolPos", emptySet()).orEmpty().mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
         accountGroupOrder = prefs.getString("accountGroupOrder", "")!!.split(',').filter { it.isNotBlank() },
         seedCleaned = prefs.getBoolean("seedCleaned", false),
+        defaultSubsSeeded = prefs.getBoolean("defaultSubsSeeded", false),
         language = prefs.getInt("language", 1),
         autoBackupUri = prefs.getString("autoBackupUri", "")!!,
         autoBackupDays = prefs.getInt("autoBackupDays", 1),
@@ -972,6 +975,7 @@ class SettingsStore(context: Context) {
             .putString("brokerRebates", json.encodeToString(rebateSerializer, s.brokerRebates))
             .putStringSet("dismissedDividends", s.dismissedDividends)
             .putBoolean("seedCleaned", s.seedCleaned)
+            .putBoolean("defaultSubsSeeded", s.defaultSubsSeeded)
             .putString("cardShift", json.encodeToString(longStrSerializer, s.cardShift))
             .putString("cardBank", json.encodeToString(longStrSerializer, s.cardBank))
             .putInt("language", s.language)

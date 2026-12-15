@@ -1373,14 +1373,9 @@ private fun MainRoot(
 
             AnimatedVisibility(
                 visible = quickAddVisible,
-                enter = androidx.compose.animation.slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetY = { it / 3 },
-                ) + fadeIn(tween(180)),
-                exit = androidx.compose.animation.slideOutVertically(
-                    animationSpec = tween(190, easing = FastOutSlowInEasing),
-                    targetOffsetY = { it / 3 },
-                ) + fadeOut(tween(140)),
+                // 記一筆用淡入淡出，不再從下方彈上來
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)),
             ) {
                 val q = topPopup as? SheetPopup.QuickAdd
                 if (q != null) {

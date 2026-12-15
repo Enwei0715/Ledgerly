@@ -213,6 +213,9 @@ fun CategoryManagerModal(
                     },
                     style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -240,6 +243,8 @@ fun CategoryManagerModal(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
+                                    maxLines = 1,
+                                    softWrap = false,
                                     text = strings.tr("刪除 (${selectedDeleteIds.size})", "Delete (${selectedDeleteIds.size})", "削除 (${selectedDeleteIds.size})"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
@@ -248,7 +253,7 @@ fun CategoryManagerModal(
                             }
                         }
                     }
-                    if (editMode) {
+                    if (editMode && selectedDeleteIds.isEmpty()) {
                         Surface(
                             onClick = {
                                 haptics.tap()
@@ -270,6 +275,8 @@ fun CategoryManagerModal(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
+                                    maxLines = 1,
+                                    softWrap = false,
                                     text = strings.tr("主分類", "Group", "大分類"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
@@ -305,6 +312,8 @@ fun CategoryManagerModal(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
+                                maxLines = 1,
+                                softWrap = false,
                                 text = if (editMode) (strings.tr("完成", "Done", "完了")) else (strings.tr("編輯", "Edit", "編集")),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -334,8 +343,16 @@ fun CategoryManagerModal(
                 },
             )
 
-            // Search bar (when browsing)
-            if (!editMode) {
+            // Search bar (when browsing)；編輯時換成同高的說明，下面的分類不會跳
+            if (editMode) {
+                Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = strings.tr("點選要刪除的分類，長按拖曳排序", "Tap to select for deleting, hold and drag to reorder", "タップで選択、長押しでドラッグして並べ替え"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            } else {
                 Surface(
                     shape = CircleShape,
                     color = glassPillTint,
@@ -376,98 +393,45 @@ fun CategoryManagerModal(
                 }
             }
 
-            // Horizontal Main Category Tabs matching QuickAdd Category Sheet
-            com.enwei.ledgerly.ui.components.ScrollHintRow(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                items(mainCategories, key = { "set_cat_main_${it.id}" }) { mainCat ->
-                    val isSelected = mainCat.id == selectedMainEntity?.id
-                    val pillBg by animateColorAsState(
-                        targetValue = if (isSelected) accentPrimary else glassPillTint,
-                        label = "catMgrMainBg",
-                    )
-                    val pillFg by animateColorAsState(
-                        targetValue = if (isSelected) accentOnPrimary else colors.onSurface,
-                        label = "catMgrMainFg",
-                    )
-                    Surface(
-                        onClick = {
-                            haptics.selection()
-                            selectedMainId = mainCat.id
-                        },
-                        modifier = Modifier.height(38.dp),
-                        shape = CircleShape,
-                        color = pillBg,
-                        border = if (isSelected) null else BorderStroke(0.75.dp, softRim),
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = mainCat.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = pillFg,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+            // 主分類一列、子分類三欄格（和記一筆選分類同一套）：長按進入編輯並選取，按住拖曳排序，編輯中點一下加選
+            val toggleSel: (Long) -> Unit = { id ->
+                selectedDeleteIds = if (id in selectedDeleteIds) selectedDeleteIds - id else selectedDeleteIds + id
+            }
+            val enterEdit: (EditChip) -> Unit = {
+                if (!editMode) {
+                    editMode = true
+                    search = ""
                 }
             }
+            val mainChips = remember(mainCategories) { mainCategories.map { EditChip("m${it.id}", it.id, it.name) } }
+            ReorderableChips(
+                items = mainChips,
+                editMode = editMode,
+                selected = selectedDeleteIds,
+                grid = false,
+                activeKey = selectedMainEntity?.let { "m${it.id}" },
+                accent = accentPrimary,
+                onAccent = accentOnPrimary,
+                fg = colors.onSurface,
+                pillTint = glassPillTint,
+                rim = SolidColor(softRim),
+                moreText = { "" },
+                onTap = { c ->
+                    val id = c.id ?: return@ReorderableChips
+                    haptics.selection()
+                    // 編輯中：點別的主分類是切過去看它的子分類，再點一次目前這個才是選取
+                    if (editMode && id == selectedMainEntity?.id) toggleSel(id) else selectedMainId = id
+                },
+                onLongPress = { c -> enterEdit(c); c.id?.let { selectedMainId = it } },
+                onReorder = { list ->
+                    val byId = mainCategories.associateBy { it.id }
+                    commitMainOrder(list.mapNotNull { it.id?.let(byId::get) })
+                },
+                onDropNoMove = { c -> c.id?.let { if (it !in selectedDeleteIds) toggleSel(it) } },
+                onMoved = { c -> c.id?.let { selectedDeleteIds = selectedDeleteIds - it } },
+            )
 
-            if (!editMode) {
-                val filteredSubs = currentSubs.filter {
-                    search.isBlank() || it.name.contains(search.trim(), ignoreCase = true)
-                }
-                val gridRows = ((filteredSubs.size + 2) / 3).coerceIn(1, 4)
-                val dynamicGridHeight = (gridRows * 46 + (gridRows - 1) * 8).dp
-                if (filteredSubs.isEmpty()) {
-                    Text(
-                        text = strings.tr("尚無相符分類", "No matching categories", "一致する分類がありません"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(dynamicGridHeight),
-                    ) {
-                        lazyGridItems(filteredSubs, key = { "grid_sub_${it.id}" }) { sub ->
-                            Surface(
-                                onClick = {
-                                    haptics.tap()
-                                    editMode = true
-                                },
-                                modifier = Modifier.height(46.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                color = glassPillTint,
-                                border = BorderStroke(0.75.dp, softRim),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 8.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    FitText(
-                                        text = sub.name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Main Group Reorder Row + New Group Form
+            if (editMode) {
                 AnimatedVisibility(
                     visible = showNewMainBar,
                     enter = expandVertically() + fadeIn(),
@@ -573,150 +537,47 @@ fun CategoryManagerModal(
                         }
                     }
                 }
+            }
 
-                // Scrollable subcategory edit/reorder list
-                val subListScrollState = rememberScrollState()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalEdgeFeather(
-                            topFade = if (subListScrollState.canScrollBackward) 10.dp else 0.dp,
-                            bottomFade = 24.dp,
-                            fadeTop = subListScrollState.canScrollBackward,
-                            fadeBottom = subListScrollState.canScrollForward,
-                        )
-                        .verticalScroll(subListScrollState),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    currentSubs.forEachIndexed { index, sub ->
-                        key(sub.id) {
-                            val isDragging = draggingId == sub.id
-                            val isChecked = sub.id in selectedDeleteIds
-                            val latestIndex by rememberUpdatedState(index)
-                            val latestSubs by rememberUpdatedState(currentSubs)
+            val subChips = remember(currentSubs, search, editMode) {
+                currentSubs
+                    .filter { editMode || search.isBlank() || it.name.contains(search.trim(), ignoreCase = true) }
+                    .map { EditChip("s${it.id}", it.id, it.name) }
+            }
+            if (subChips.isEmpty()) {
+                Text(
+                    text = if (editMode || search.isBlank()) strings.tr("「$selectedMainName」還沒有子分類", "No subcategories in $selectedMainName yet", "「$selectedMainName」に小分類はまだありません")
+                    else strings.tr("尚無相符分類", "No matching categories", "一致する分類がありません"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                ReorderableChips(
+                    items = subChips,
+                    editMode = editMode,
+                    selected = selectedDeleteIds,
+                    grid = true,
+                    activeKey = null,
+                    accent = accentPrimary,
+                    onAccent = accentOnPrimary,
+                    fg = colors.onSurface,
+                    pillTint = glassPillTint,
+                    rim = SolidColor(softRim),
+                    maxGridRows = 4,
+                    moreText = { n -> if (n > 0) strings.tr("往下還有 $n 個", "$n more below", "下にあと $n 件") else strings.tr("往下還有更多", "More below", "下にまだあります") },
+                    onTap = { c -> if (editMode) c.id?.let(toggleSel) },
+                    onLongPress = enterEdit,
+                    onReorder = { list ->
+                        val byId = currentSubs.associateBy { it.id }
+                        commitSubOrder(list.mapNotNull { it.id?.let(byId::get) })
+                    },
+                    onDropNoMove = { c -> c.id?.let { if (it !in selectedDeleteIds) toggleSel(it) } },
+                    onMoved = { c -> c.id?.let { selectedDeleteIds = selectedDeleteIds - it } },
+                )
+            }
 
-                            val siblingDisplacementPx by animateFloatAsState(
-                                targetValue = when {
-                                    draggingId == null || isDragging -> 0f
-                                    dragOriginIdx in 0 until dragTargetIdx && index in (dragOriginIdx + 1)..dragTargetIdx -> -rowHeightPx
-                                    dragOriginIdx > dragTargetIdx && dragTargetIdx >= 0 && index in dragTargetIdx until dragOriginIdx -> rowHeightPx
-                                    else -> 0f
-                                },
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "catSubShift",
-                            )
-
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .zIndex(if (isDragging) 20f else 0f)
-                                    .graphicsLayer {
-                                        translationY = if (isDragging) dragOffsetPx else siblingDisplacementPx
-                                        scaleX = if (isDragging) 1.02f else 1f
-                                        scaleY = if (isDragging) 1.02f else 1f
-                                    }
-                                    .pointerInput(sub.id) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                haptics.selection()
-                                                draggingId = sub.id
-                                                dragOriginIdx = latestIndex
-                                                dragTargetIdx = latestIndex
-                                                dragOffsetPx = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                val maxIdx = latestSubs.lastIndex
-                                                if (maxIdx > 0) {
-                                                    val minOff = -dragOriginIdx * rowHeightPx
-                                                    val maxOff = (maxIdx - dragOriginIdx) * rowHeightPx
-                                                    dragOffsetPx = (dragOffsetPx + dragAmount.y).coerceIn(minOff, maxOff)
-                                                    val deltaSlots = (dragOffsetPx / rowHeightPx).roundToInt()
-                                                    val nextTarget = (dragOriginIdx + deltaSlots).coerceIn(0, maxIdx)
-                                                    if (nextTarget != dragTargetIdx) {
-                                                        dragTargetIdx = nextTarget
-                                                        haptics.selection()
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val from = dragOriginIdx
-                                                val to = dragTargetIdx
-                                                val snapshot = latestSubs
-                                                draggingId = null
-                                                dragOriginIdx = -1
-                                                dragTargetIdx = -1
-                                                dragOffsetPx = 0f
-                                                if (from in snapshot.indices && to in snapshot.indices && from != to) {
-                                                    val mutable = snapshot.toMutableList()
-                                                    val moved = mutable.removeAt(from)
-                                                    mutable.add(to, moved)
-                                                    commitSubOrder(mutable)
-                                                    haptics.confirm()
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                draggingId = null
-                                                dragOriginIdx = -1
-                                                dragTargetIdx = -1
-                                                dragOffsetPx = 0f
-                                            },
-                                        )
-                                    }
-                                    .clickable {
-                                        haptics.selection()
-                                        selectedDeleteIds = if (isChecked) {
-                                            selectedDeleteIds - sub.id
-                                        } else {
-                                            selectedDeleteIds + sub.id
-                                        }
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isChecked) ext.destructive.copy(alpha = 0.14f) else glassPillTint,
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (isChecked) ext.destructive.copy(alpha = 0.55f) else softRim,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isChecked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            tint = if (isChecked) ext.destructive else colors.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        FitText(
-                                            text = sub.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.onSurface,
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.DragHandle,
-                                        contentDescription = null,
-                                        tint = if (isDragging) accentPrimary else colors.onSurfaceVariant.copy(alpha = 0.68f),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Inline "+ 新增子分類" bar matching QuickAdd
+            if (editMode) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -812,8 +673,11 @@ fun CategoryManagerModal(
                     color = colors.onSurface,
                 )
                 Text(
-                    text = if (isZh) "將刪除 ${selectedDeleteIds.size} 個所選子分類，既有交易紀錄仍會保留。"
-                    else "Delete ${selectedDeleteIds.size} selected subcategories? Existing transactions remain.",
+                    text = if (state.categories.any { it.id in selectedDeleteIds && it.parentId == null }) {
+                        strings.tr("將刪除 ${selectedDeleteIds.size} 個分類，主分類底下的子分類會一起刪除，已記下的交易會保留。", "Delete ${selectedDeleteIds.size} categories? Subcategories of a main category go too. Existing entries are kept.", "${selectedDeleteIds.size} 個の分類を削除します。大分類の小分類も一緒に削除され、記録済みの取引は残ります。")
+                    } else {
+                        strings.tr("將刪除 ${selectedDeleteIds.size} 個分類，已記下的交易會保留。", "Delete ${selectedDeleteIds.size} categories? Existing entries are kept.", "${selectedDeleteIds.size} 個の分類を削除します。記録済みの取引は残ります。")
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
