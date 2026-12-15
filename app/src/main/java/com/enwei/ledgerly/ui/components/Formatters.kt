@@ -410,6 +410,8 @@ fun AnimatedMoneyText(
     modifier: Modifier = Modifier,
     signed: Boolean = false,
     compact: Boolean = false,
+    /** true：停下來後也只顯示整數（主頁用） */
+    wholeNumbers: Boolean = false,
 ) {
     val strings = LedgerlyStringsCurrent
     val animatedValue by animateFloatAsState(
@@ -420,10 +422,12 @@ fun AnimatedMoneyText(
         ),
         label = "hero_money_roll",
     )
+    // 數字跑動時只顯示整數，不會閃過一串小數；停下來後才顯示實際金額（有小數才帶小數）
+    val shown = if (!wholeNumbers && kotlin.math.abs(animatedValue - amount.toFloat()) < 0.005f) amount else kotlin.math.round(if (kotlin.math.abs(animatedValue - amount.toFloat()) < 0.005f) amount.toFloat() else animatedValue).toDouble()
     val formatted = if (compact) {
-        strings.compact(animatedValue.toDouble(), masked = false)
+        strings.compact(shown, masked = false)
     } else {
-        strings.money(animatedValue.toDouble(), signed = signed, masked = false)
+        strings.money(shown, signed = signed, masked = false)
     }
     FramelessParticleMoney(
         text = formatted,

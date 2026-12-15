@@ -612,6 +612,7 @@ fun LedgerHomeScreen(
                                         }
 
                                         AnimatedMoneyText(
+    wholeNumbers = true,
                                             amount = balance,
                                             masked = masked,
                                             style = MaterialTheme.typography.displaySmall.tabular.copy(
@@ -625,12 +626,14 @@ fun LedgerHomeScreen(
                                         val today = java.time.LocalDate.now()
                                         if (budgetCap > 0.0 && budgetRemaining > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
                                             val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
+                                            // 每天可花只顯示整數（無條件捨去，不會多算）
+                                            val perDay = kotlin.math.floor(budgetRemaining / daysLeft)
                                             Text(
                                                 // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
                                                 text = strings.tr(
-                                                    "每天約可花 ${strings.compact(budgetRemaining / daysLeft, false)}",
-                                                    "About ${strings.compact(budgetRemaining / daysLeft, false)} a day",
-                                                    "1日あたり約 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                    "每天約可花 ${strings.compact(perDay, false)}",
+                                                    "About ${strings.compact(perDay, false)} a day",
+                                                    "1日あたり約 ${strings.compact(perDay, false)}",
                                                 ),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
@@ -784,6 +787,7 @@ fun LedgerHomeScreen(
                                             softWrap = false,
                                         )
                                         AnimatedMoneyText(
+    wholeNumbers = true,
                                             amount = balance,
                                             masked = masked,
                                             compact = kotlin.math.abs(balance) >= 100_000.0,
