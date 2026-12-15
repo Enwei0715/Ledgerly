@@ -1196,19 +1196,25 @@ fun ConfirmDeleteDialog(
     confirmLabel: String = com.enwei.ledgerly.ui.tr("刪除"),
 ) {
     val colors = MaterialTheme.colorScheme
-    GlassAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(confirmLabel, color = colors.error, fontWeight = FontWeight.SemiBold)
+    // 和其他介面一樣從下方彈出：標題、說明、取消／刪除兩顆一樣大的按鈕
+    GlassModalSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            SheetTitle(title = title, subtitle = message)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text(com.enwei.ledgerly.ui.tr("取消"), color = colors.onSurface) }
+                androidx.compose.material3.Button(
+                    onClick = { onConfirm(); onDismiss() },
+                    shape = CircleShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text(confirmLabel, fontWeight = FontWeight.SemiBold) }
             }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(com.enwei.ledgerly.ui.tr("取消"), color = colors.onSurface) }
-        },
-    )
+        }
+    }
 }
 
 /** 彈出視窗、面板的底色：跟著目前主題色調（深色用主題的 surfaceContainer，淺色用 surfaceContainerLow） */

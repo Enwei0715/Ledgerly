@@ -271,10 +271,10 @@ fun AccountEditorModal(
                 )
             }
             val formScroll = rememberScrollState()
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .padding(top = 2.dp, bottom = 6.dp)
                     .verticalEdgeFeather(
                         topFade = 18.dp,
@@ -620,15 +620,14 @@ fun AccountEditorModal(
                     )
                 }
             }
-
             // 表單比畫面長（例如信用卡）：提示下面還有欄位，點一下直接捲下去
             val moreScope = androidx.compose.runtime.rememberCoroutineScope()
-            // 提示只淡出、不收起：位置一直保留，捲動時整個介面不會忽高忽低
+            // 提示浮在表單底部，不佔版面：捲動時介面不會忽高忽低，捲到底也不會多出空白
             val moreAlpha by androidx.compose.animation.core.animateFloatAsState(
                 if (formScroll.canScrollForward && formScroll.value < 40) 1f else 0f, label = "more_hint",
             )
             if (formScroll.maxValue > 0) {
-                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = moreAlpha }, contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).graphicsLayer { alpha = moreAlpha }, contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape,
                         color = glassPillTint,
@@ -654,6 +653,8 @@ fun AccountEditorModal(
                         }
                     }
                 }
+            }
+
             }
 
             Button(
@@ -728,30 +729,15 @@ fun AccountEditorModal(
     }
 
     if (confirmDelete && editing != null) {
-        GlassAlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(strings.tr("刪除帳戶", "Delete Account", "口座を削除")) },
-            text = {
-                Text(
-                    text = if (isZh) "確定要刪除「${editing.name}」嗎？歷史交易將保留並解除帳戶連結。"
-                    else "Delete \"${editing.name}\"? Transactions will be kept unlinked.",
-                )
+        ConfirmDeleteDialog(
+            title = strings.tr("刪除「${editing.name}」？", "Delete \"${editing.name}\"?", "「${editing.name}」を削除しますか？"),
+            message = strings.tr("已記下的交易會保留，只是不再連到這個帳戶。", "Entries are kept but no longer linked to this account.", "取引は残り、口座との紐付けだけ外れます。"),
+            onConfirm = {
+                haptics.rigidImpact()
+                onDeleteAccount(editing.id)
+                onDismiss()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.rigidImpact()
-                        onDeleteAccount(editing.id)
-                        confirmDelete = false
-                        onDismiss()
-                    },
-                ) {
-                    Text(strings.tr("確認刪除", "Delete", "削除"), color = colors.error, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(strings.dismiss) }
-            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }

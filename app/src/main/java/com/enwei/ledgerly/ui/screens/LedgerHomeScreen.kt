@@ -1258,7 +1258,23 @@ fun LedgerHomeScreen(
             }
         }
         when (batchPick) {
-            1, 2 -> {
+            1 -> GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
+                // 和記一筆一樣的選分類介面
+                val kind = picked.map { it.raw.type }.distinct().singleOrNull() ?: com.enwei.ledgerly.data.TxnType.EXPENSE
+                com.enwei.ledgerly.ui.components.CategoryPickerContent(
+                    title = strings.tr("改成哪個分類？", "Move to which category?", "どの分類に変更しますか？"),
+                    subtitle = strings.tr("會套用到已選的 ${selectedIds.size} 筆", "Applies to ${selectedIds.size} selected", "選択した ${selectedIds.size} 件に適用"),
+                    categories = state.categories,
+                    kind = kind,
+                    onPick = { id ->
+                        haptics.tap()
+                        onSetCategoryMany(selectedIds.toList(), id)
+                        batchPick = 0
+                        selectedIds.clear()
+                    },
+                )
+            }
+            2 -> {
                 // 和待審核一樣的彈出卡片：標題、說明、兩欄可點的選項
                 data class Opt(val id: Long, val name: String, val parent: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
                 val options: List<Opt> = if (batchPick == 1) {

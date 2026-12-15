@@ -2590,25 +2590,15 @@ fun QuickAddScreen(
     }
 
     if (showConfirmCatDelete) {
-        GlassAlertDialog(
-            onDismissRequest = { showConfirmCatDelete = false },
-            title = { Text("確認刪除分類") },
-            text = { Text("確定刪除已選取的 ${selectedDeleteCatIds.size} 個分類嗎？歷史交易仍會保留。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.rigidImpact()
-                        onDeleteCategories(selectedDeleteCatIds)
-                        selectedDeleteCatIds = emptySet()
-                        showConfirmCatDelete = false
-                    },
-                ) {
-                    Text("確認刪除", color = colors.error, fontWeight = FontWeight.SemiBold)
-                }
+        com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+            title = strings.tr("刪除 ${selectedDeleteCatIds.size} 個分類？", "Delete ${selectedDeleteCatIds.size} categories?", "${selectedDeleteCatIds.size} 個の分類を削除しますか？"),
+            message = strings.tr("已記下的交易會保留。", "Existing entries are kept.", "記録済みの取引は残ります。"),
+            onConfirm = {
+                haptics.rigidImpact()
+                onDeleteCategories(selectedDeleteCatIds)
+                selectedDeleteCatIds = emptySet()
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirmCatDelete = false }) { Text("取消") }
-            },
+            onDismiss = { showConfirmCatDelete = false },
         )
     }
 

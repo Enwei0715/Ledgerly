@@ -341,8 +341,8 @@ fun AccountDetailScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             var showAdjust by remember { mutableStateOf(false) }
                             Row(
@@ -350,7 +350,7 @@ fun AccountDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = if (isZh) selectedAcc.raw.type.label else selectedAcc.category,
@@ -363,10 +363,10 @@ fun AccountDetailScreen(
                                         SlimActionPill(
                                             onClick = { showAdjust = true },
                                             containerColor = colors.onSurface.copy(alpha = 0.08f),
-                                            horizontalPadding = 12.dp,
-                                            verticalPadding = 7.dp,
+                                            horizontalPadding = 10.dp,
+                                            verticalPadding = 4.dp,
                                         ) {
-                                            Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                            Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
                                         }
                                     }
                                     }
@@ -374,8 +374,9 @@ fun AccountDetailScreen(
                                         amount = selectedAcc.balance,
                                         masked = masked,
                                         style = MaterialTheme.typography.displaySmall.tabular.copy(
-                                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
-                                            lineHeight = androidx.compose.ui.unit.TextUnit(32f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                            fontSize = androidx.compose.ui.unit.TextUnit(25f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                            lineHeight = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                            fontWeight = FontWeight.Bold,
                                         ),
                                         color = colors.onSurface,
                                     )
