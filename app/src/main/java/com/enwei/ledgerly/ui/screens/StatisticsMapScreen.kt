@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -342,6 +343,7 @@ fun StatisticsMapScreen(
     val chartPalette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
     var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
     var pieBottomPx by remember { mutableStateOf(0) }
+    var subPick by remember(selectedSliceName) { mutableStateOf<String?>(null) }
 
     val filteredTx = remember(activeTransactions, chartMode) {
         activeTransactions.filter { it.kind == chartMode }
@@ -632,6 +634,16 @@ fun StatisticsMapScreen(
                         pair
                     }
                 }
+                // 選中主分類的子分類：名稱與佔比（由大到小）
+                val pickedSubs = remember(filteredTx, selectedSliceName) {
+                    val name = selectedSliceName ?: return@remember emptyList<Pair<String, Float>>()
+                    val l = filteredTx.filter { it.categoryMain == name }
+                    val tot = l.sumOf { it.amount }.coerceAtLeast(0.0001)
+                    l.groupBy { it.categorySub.ifBlank { name } }
+                        .map { (k, v) -> k to (v.sumOf { it.amount } / tot).toFloat() }
+                        .sortedByDescending { it.second }
+                        .let { if (it.size <= 1) emptyList() else it }
+                }
                 val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
                 val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
                 val fallbackHeroPx = with(density) { 238.dp.toPx() }
@@ -775,7 +787,16 @@ fun StatisticsMapScreen(
                                                         if (hitIdx in slices.indices) {
                                                             val hitName = slices[hitIdx].name
                                                             haptics.toggle()
-                                                            selectedSliceName = if (selectedSliceName == hitName) null else hitName
+                                                            if (selectedSliceName == hitName && pickedSubs.isNotEmpty()) {
+                                                                // 再點選中的那一塊：依角度選子分類，點同一段取消
+                                                                val (s0, e0) = sliceAngles[hitIdx]
+                                                                val f = ((deg - s0) / (e0 - s0)).coerceIn(0f, 1f)
+                                                                var acc = 0f
+                                                                val sub = pickedSubs.firstOrNull { acc += it.second; f <= acc }?.first ?: pickedSubs.last().first
+                                                                subPick = if (subPick == sub) null else sub
+                                                            } else {
+                                                                selectedSliceName = if (selectedSliceName == hitName) null else hitName
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -815,7 +836,26 @@ fun StatisticsMapScreen(
                                                             style = Stroke(width = baseStroke * 1.30f, cap = StrokeCap.Butt),
                                                         )
                                                     }
-                                                    drawArc(
+                                                    if (isSel && pickedSubs.isNotEmpty()) {
+                                                        // 依子分類拆段：同色、越小越淡，中間留細縫；選到的子分類最亮
+                                                        var a0 = startAngle
+                                                        val subGap = 1.6f
+                                                        pickedSubs.forEachIndexed { si, (subName, frac) ->
+                                                            val sw0 = visibleSweep * frac
+                                                            val shade = (1f - si * 0.22f).coerceAtLeast(0.38f)
+                                                            val dim = subPick != null && subPick != subName
+                                                            drawArc(
+                                                                color = slice.color.copy(alpha = if (dim) 0.30f else shade),
+                                                                startAngle = a0,
+                                                                sweepAngle = (sw0 - subGap).coerceAtLeast(0.6f),
+                                                                useCenter = false,
+                                                                topLeft = topLeft,
+                                                                size = Size(diameter, diameter),
+                                                                style = Stroke(width = baseStroke * (if (subPick == subName) 1.30f else 1.12f), cap = StrokeCap.Butt),
+                                                            )
+                                                            a0 += sw0
+                                                        }
+                                                    } else drawArc(
                                                         color = drawColor,
                                                         startAngle = startAngle,
                                                         sweepAngle = visibleSweep,
@@ -837,7 +877,7 @@ fun StatisticsMapScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = pickedSlice?.name
+                                            text = (if (pickedSlice != null && subPick != null) "${pickedSlice.name} · $subPick" else pickedSlice?.name)
                                                 ?: (if (chartMode == "EXPENSE") strings.expense else strings.income),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
@@ -858,7 +898,7 @@ fun StatisticsMapScreen(
                                         )
                                         if (pickedSlice != null) {
                                             Text(
-                                                text = strings.tr("點中心還原", "Tap to reset", "中央をタップで戻す"),
+                                                text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點中心還原", "Tap to reset", "中央をタップで戻す"),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1332,40 +1372,44 @@ fun StatisticsMapScreen(
                                         value = String.format("%.1f%%", savingsRate),
                                         detail = strings.tr("日均 ${strings.money(dailyAvg, masked = masked)}", "Daily ${strings.money(dailyAvg, masked = masked)}", "日平均 ${strings.money(dailyAvg, masked = masked)}"),
                                     )
+                                    // 分隔線清楚一點，每一項各自分得開
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 0.75.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                        thickness = 1.dp,
+                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
                                     )
                                     InsightMetricRow(
                                         label = strings.topCategory,
                                         value = topCatName,
                                         detail = if (topCatSum > 0.0) strings.money(topCatSum, masked = masked) else "",
                                     )
+                                    // 分隔線清楚一點，每一項各自分得開
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 0.75.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                        thickness = 1.dp,
+                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
                                     )
                                     InsightMetricRow(
                                         label = strings.topMerchant,
                                         value = topMerchantName,
                                         detail = if (topMerchantCount > 0) (strings.tr("$topMerchantCount 筆", "$topMerchantCount visits", "$topMerchantCount 回")) else "",
                                     )
+                                    // 分隔線清楚一點，每一項各自分得開
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 0.75.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                        thickness = 1.dp,
+                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
                                     )
                                     InsightMetricRow(
                                         label = strings.peakExpense,
                                         value = if (peakSum > 0.0) strings.money(peakSum, masked = masked) else "—",
                                         detail = peakDay?.key ?: "",
                                     )
+                                    // 分隔線清楚一點，每一項各自分得開
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 0.75.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
+                                        thickness = 1.dp,
+                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
                                     )
                                     InsightMetricRow(
                                         label = strings.tr("平日與週末日均", "Weekday vs Weekend", "平日と週末の日平均"),
@@ -1721,7 +1765,6 @@ fun StatisticsMapScreen(
     selectedSliceName?.let { activeCatName ->
         val allCatEntries = filteredTx.filter { it.categoryMain == activeCatName }
         // 子分類細項：同一個主分類底下再依子分類拆開，點一下只看那個子分類
-        var subPick by remember(activeCatName) { mutableStateOf<String?>(null) }
         val subTotals = remember(allCatEntries) {
             allCatEntries.groupBy { it.categorySub.ifBlank { activeCatName } }
                 .map { (k, l) -> Triple(k, l.sumOf { it.amount }, l.size) }
@@ -1781,37 +1824,33 @@ fun StatisticsMapScreen(
                     thickness = 0.75.dp,
                     color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
                 )
-                if (subTotals.size > 1 || (subTotals.size == 1 && subTotals[0].first != activeCatName)) {
+                if (subTotals.size > 1) {
                     val catTotal = subTotals.sumOf { it.second }.coerceAtLeast(0.0001)
-                    val barColor = activeSlice?.color ?: accentPrimary
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(strings.tr("子分類細項", "Subcategories", "小分類の内訳"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        subTotals.forEach { (sub, total, cnt) ->
-                            val picked = subPick == sub
-                            val frac = (total / catTotal).toFloat()
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (picked) barColor.copy(alpha = 0.14f) else Color.Transparent)
-                                    .clickable { haptics.toggle(); subPick = if (picked) null else sub }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    val chipColor = activeSlice?.color ?: accentPrimary
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val chips = listOf<Triple<String?, String, Int>>(Triple(null, strings.tr("全部", "All", "すべて"), 100)) +
+                            subTotals.map { (sub, total, _) -> Triple(sub, if (sub == activeCatName) strings.tr("未細分", "General", "未分類") else sub, ((total / catTotal) * 100).toInt()) }
+                        lazyRowItems(chips, key = { "subchip_${it.first}" }) { (key, label, pct) ->
+                            val on = subPick == key
+                            Surface(
+                                onClick = { haptics.toggle(); subPick = key },
+                                shape = CircleShape,
+                                color = if (on) chipColor.copy(alpha = 0.22f) else colors.onSurface.copy(alpha = 0.06f),
+                                border = BorderStroke(0.75.dp, if (on) chipColor.copy(alpha = 0.7f) else colors.onSurface.copy(alpha = 0.10f)),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (sub == activeCatName) strings.tr("未細分", "General", "未分類") else sub,
-                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = colors.onSurface, modifier = Modifier.weight(1f))
-                                    Text("${(frac * 100).toInt()}% · $cnt ${strings.tr("筆", "", "件")}  ", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
-                                    SpoilerMoneyText(amount = total, masked = masked, style = MaterialTheme.typography.labelLarge.tabular, color = colors.onSurface)
-                                }
-                                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = 0.07f))) {
-                                    Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)).height(5.dp).clip(CircleShape).background(barColor))
-                                }
+                                Text(
+                                    if (key == null) label else "$label $pct%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = colors.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
                             }
                         }
                     }
-                    HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f))
                 }
                 val catListState = rememberLazyListState()
                 // 「往下滑還有幾筆」浮在清單底部、不佔版面：捲動時清單高度不變，不會抖、捲軸也不會跳
@@ -1890,7 +1929,7 @@ private fun InsightMetricRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -200,8 +200,10 @@ fun PendingReviewScreen(
                             tint = accentPrimary,
                             modifier = Modifier.size(18.dp),
                         )
+                        // 本月真的由通知／錢包畫面自動記下的筆數
+                        val autoCount = state.monthTransactions.count { it.raw.source == com.enwei.ledgerly.data.TxnSource.NOTIFICATION || it.raw.source == com.enwei.ledgerly.data.TxnSource.SCREEN }
                         FitText(
-                            text = strings.tr("自動記帳  已匯入 ${state.totalNotifCount} 則", "Auto-Log  ${state.totalNotifCount} logged", "自動記録  ${state.totalNotifCount} 件取り込み済み"),
+                            text = strings.tr("自動記帳  本月記了 $autoCount 筆", "Auto-Log  $autoCount this month", "自動記録  今月 $autoCount 件"),
                             style = MaterialTheme.typography.labelMedium.tabular,
                             color = colors.onSurface,
                         )

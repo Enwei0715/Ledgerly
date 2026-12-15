@@ -850,26 +850,6 @@ fun SettingsScreen(
                                                         )
                                                     }
                                                 }
-                                                if (state.settings.featureSplit) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = glassPillTint,
-                                                        border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
-                                                        modifier = Modifier.pressableScale(
-                                                            pressedScale = 0.94f,
-                                                            shape = CircleShape,
-                                                            haptic = HapticStyle.NONE,
-                                                            onClick = onOpenSplit,
-                                                        ),
-                                                    ) {
-                                                        Text(
-                                                            text = strings.friends,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = accentPrimary,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                        )
-                                                    }
-                                                }
                                                 Surface(
                                                     shape = CircleShape,
                                                     color = accentPrimary,
@@ -1276,6 +1256,43 @@ fun SettingsScreen(
                 1 -> {
                     item {
                         val cap = state.monthlyBudgetCap
+                        var showBudgetInput by remember { mutableStateOf(false) }
+                        var budgetInput by remember { mutableStateOf("") }
+                        if (showBudgetInput) {
+                            GlassModalSheet(onDismissRequest = { showBudgetInput = false }, dragToClose = false) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    com.enwei.ledgerly.ui.components.SheetTitle(
+                                        title = strings.monthlyCap,
+                                        subtitle = strings.tr("輸入每月想花的上限", "Your monthly spending limit", "毎月の上限を入力"),
+                                    )
+                                    OutlinedTextField(
+                                        value = budgetInput,
+                                        onValueChange = { v -> budgetInput = v.filter { it.isDigit() }.take(7) },
+                                        singleLine = true,
+                                        prefix = { Text("NT$ ") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            val v = budgetInput.toLongOrNull()
+                                            if (v != null && v > 0) {
+                                                onUpdateSettings { st -> st.copy(budgets = st.budgets + (0L to v * 100L)) }
+                                            }
+                                            showBudgetInput = false
+                                        },
+                                        enabled = (budgetInput.toLongOrNull() ?: 0L) > 0L,
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth().height(50.dp).padding(bottom = 0.dp),
+                                    ) { Text(strings.tr("儲存", "Save", "保存"), fontWeight = FontWeight.SemiBold) }
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                            }
+                        }
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -1319,7 +1336,7 @@ fun SettingsScreen(
                                                     shape = CircleShape,
                                                     haptic = HapticStyle.KEY_TICK,
                                                     onClick = {
-                                                        val nextCap = (cap - 5000).coerceAtLeast(5000)
+                                                        val nextCap = (cap - 1000).coerceAtLeast(1000)
                                                         onUpdateSettings { st ->
                                                             st.copy(budgets = st.budgets + (0L to nextCap * 100L))
                                                         }
@@ -1330,10 +1347,15 @@ fun SettingsScreen(
                                                 Text("-", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                                             }
                                         }
+                                        // 點金額直接輸入任意數字
                                         Text(
                                             text = strings.money(cap.toDouble()),
                                             style = MaterialTheme.typography.titleSmall.tabular,
                                             color = colors.onSurface,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { budgetInput = cap.toLong().toString(); showBudgetInput = true }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                         Surface(
                                             shape = CircleShape,
@@ -1346,7 +1368,7 @@ fun SettingsScreen(
                                                     shape = CircleShape,
                                                     haptic = HapticStyle.KEY_TICK,
                                                     onClick = {
-                                                        val nextCap = (cap + 5000).coerceAtMost(500_000)
+                                                        val nextCap = (cap + 1000).coerceAtMost(9_999_000)
                                                         onUpdateSettings { st ->
                                                             st.copy(budgets = st.budgets + (0L to nextCap * 100L))
                                                         }

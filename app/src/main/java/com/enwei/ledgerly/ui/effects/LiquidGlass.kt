@@ -642,7 +642,13 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
  * 左右兩側往中段淡到完全沒有，和大卡片的邊緣同一套語言。
  */
 fun glassEdgeBrush(isDark: Boolean): Brush {
-    val k = if (isDark) 1f else 1.6f
+    // 淺色：白邊在淺色卡片上看不見，改用一圈淡淡的深色細線，卡片裡的小卡片才分得出邊界
+    if (!isDark) return Brush.verticalGradient(
+        0.00f to Color.Black.copy(alpha = 0.07f),
+        0.50f to Color.Black.copy(alpha = 0.06f),
+        1.00f to Color.Black.copy(alpha = 0.10f),
+    )
+    val k = 1f
     return Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.10f * k),
         0.32f to Color.Transparent,

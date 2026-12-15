@@ -1013,6 +1013,60 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * 編輯既有的一筆並改成分帳：保留原本那筆（同一個 id），金額、帳戶、分類、日期一起更新，
+     * 再依好友名單建立或更新代墊／代收。原本編輯只更新名稱、金額、分類與備註，分帳和日期都沒存到。
+     */
+    fun updateTransactionAsSplit(
+        id: Long,
+        kind: String,
+        amountTwd: Double,
+        merchant: String,
+        catMain: String,
+        catSub: String,
+        accountName: String,
+        contacts: String,
+        dateIso: String,
+        timeText: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val existing = repo.getTxn(id) ?: return@launch
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
+            val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
+            val named = contacts.split('\u001F').map { it.trim() }.filter { it.isNotBlank() }.map { e ->
+                val parts = e.split('\u001E')
+                parts[0].trim() to parts.getOrNull(1)?.toLongOrNull()
+            }.filter { it.first.isNotBlank() }.distinctBy { it.first }
+            if (named.isEmpty()) return@launch
+            val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
+            val wanted = named.map { (n, m) -> n to (m ?: equalEach) }
+            if (wanted.sumOf { it.second } > minor) return@launch
+            val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
+            val type = if (kind == "SPLIT_IN") TxnType.INCOME else TxnType.EXPENSE
+            val allAccs = repo.db.accounts().all().filter { !it.archived }
+            val accId = allAccs.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+            val catId = resolveOrCreateCategory(type, catMain, catSub) ?: existing.categoryId
+            val txnId = repo.saveWithSplits(
+                existing.copy(
+                    type = type,
+                    amount = minor,
+                    accountId = accId,
+                    categoryId = catId,
+                    merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                    note = note.trim().takeIf { it.isNotEmpty() },
+                    date = date.toMillis(time),
+                    status = TxnStatus.CONFIRMED,
+                ),
+                shares = shares,
+            )
+            if (type == TxnType.EXPENSE && Cloud.user.value != null) {
+                Friends.afterSave(txnId, total = minor, shares = shares)
+            }
+        }
+    }
+
     fun deleteTransaction(id: Long, onDeleted: (TxnEntity) -> Unit = {}) {
         viewModelScope.launch {
             val t = repo.getTxn(id) ?: return@launch

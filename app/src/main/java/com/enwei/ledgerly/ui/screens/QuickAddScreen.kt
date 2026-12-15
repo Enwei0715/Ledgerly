@@ -1573,7 +1573,7 @@ fun QuickAddScreen(
                                                         rim = pillGlassRim,
                                                         textColor = colors.onSurface,
                                                         subtleColor = colors.onSurfaceVariant,
-                                                        allLabel = strings.tr("金額", "Amounts", "金額"),
+                                                        allLabel = strings.tr("分攤方式", "Split by", "分担方法"),
                                                         allTag = "split_friends_all",
                                                         onPick = { name ->
                                                             haptics.tap()
@@ -1611,47 +1611,6 @@ fun QuickAddScreen(
                                             }
                                         }
                                     }
-                                    }
-                                }
-
-                                // Past note suggestions bar (only shown while Note field is focused)
-                                val pastNotes = remember(state.transactions, note) {
-                                    val q = note.trim()
-                                    state.transactions
-                                        .asSequence()
-                                        .map { it.note.trim() }
-                                        .filter { it.isNotBlank() && it != q && (q.isBlank() || it.contains(q, ignoreCase = true)) }
-                                        .distinct()
-                                        .take(8)
-                                        .toList()
-                                }
-                                AnimatedVisibility(
-                                    visible = noteFocused && pastNotes.isNotEmpty(),
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut(),
-                                ) {
-                                    com.enwei.ledgerly.ui.components.ScrollHintRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        lazyRowItems(pastNotes, key = { it }) { hintNote ->
-                                            Surface(
-                                                onClick = {
-                                                    haptics.selection()
-                                                    note = hintNote
-                                                },
-                                                shape = CircleShape,
-                                                color = glassPillTint,
-                                                border = BorderStroke(0.6.dp, pillGlassRim),
-                                            ) {
-                                                FitText(
-                                                    text = hintNote,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                                )
-                                            }
-                                        }
                                     }
                                 }
 
@@ -1769,6 +1728,47 @@ fun QuickAddScreen(
                                         locThumbBtn()
                                         noteBox(Modifier.weight(1f))
                                     }
+                                }
+
+                                // Past note suggestions bar (only shown while Note field is focused)
+                                val pastNotes = remember(state.transactions, note) {
+                                    val q = note.trim()
+                                    state.transactions
+                                        .asSequence()
+                                        .map { it.note.trim() }
+                                        .filter { it.isNotBlank() && it != q && (q.isBlank() || it.contains(q, ignoreCase = true)) }
+                                        .distinct()
+                                        .take(8)
+                                        .toList()
+                                }
+                                // 鍵盤完全升起、數字鍵盤收起後才出現在備註下方（佔原本數字鍵盤的位置），畫面不會上下跳
+                                if (noteFocused && pastNotes.isNotEmpty() && imeFraction >= 0.99f) {
+                                    val sugAlpha by animateFloatAsState(1f, label = "note_sug").let { it }
+                                    Box(Modifier.graphicsLayer { alpha = sugAlpha }) {
+                                    com.enwei.ledgerly.ui.components.ScrollHintRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        lazyRowItems(pastNotes, key = { it }) { hintNote ->
+                                            Surface(
+                                                onClick = {
+                                                    haptics.selection()
+                                                    note = hintNote
+                                                },
+                                                shape = CircleShape,
+                                                color = glassPillTint,
+                                                border = BorderStroke(0.6.dp, pillGlassRim),
+                                            ) {
+                                                FitText(
+                                                    text = hintNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 }
 
                                 // 4x4 Ergonomic Frosted Keypad (synced frame-by-frame with IME insets so amount stays visible)

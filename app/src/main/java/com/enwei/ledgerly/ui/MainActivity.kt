@@ -794,6 +794,7 @@ private fun MainRoot(
                             PrimaryTab.LEDGER -> LedgerHomeScreen(
                                 state = state,
                                 isForeground = popupStack.isEmpty() && pagerState.currentPage == pageIndex,
+                                isPageActive = pagerState.currentPage == pageIndex,
                                 onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
                                 onTogglePrivacyMask = {
                                     viewModel.togglePrivacyMask()
@@ -1408,7 +1409,14 @@ private fun MainRoot(
                         onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
                         onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
                             val editId = q.editTxId
-                            if (editId != null) {
+                            if (editId != null && kind.startsWith("SPLIT")) {
+                                // 編輯時開了分帳：照分帳存（原本會被忽略）
+                                viewModel.updateTransactionAsSplit(
+                                    id = editId, kind = kind, amountTwd = amt, merchant = merch,
+                                    catMain = cMain, catSub = cSub, accountName = acc, contacts = contact,
+                                    dateIso = dateIso, timeText = time, note = note,
+                                )
+                            } else if (editId != null) {
                                 viewModel.updateTransaction(
                                     id = editId,
                                     merchant = merch,

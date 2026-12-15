@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -121,7 +122,11 @@ fun BiometricLockOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            // 先鋪一層不透明底，後面的帳本完全看不到；再疊主題色與漸層
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
             .background(ext.brandForest.copy(alpha = 0.94f))
+            // 吃掉所有點擊，不會點到後面的畫面
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
             .heroGradientFlow(isDark = true)
             .statusBarsPadding()
             .navigationBarsPadding(),
