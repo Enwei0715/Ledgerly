@@ -1087,8 +1087,9 @@ fun SettingsScreen(
                         val currentCurrencyLabel = SupportedCurrencies.firstOrNull { it.code == state.settings.baseCurrency.uppercase() }?.label ?: "TWD (NT$)"
                         val currentFontLabel = when (state.settings.fontStyle) {
                             "noto_sans_tc" -> strings.tr("思源黑體", "Noto Sans", "Noto Sans")
-                            "inter", "clean", "mono" -> strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")
-                            "serif" -> strings.tr("襯線體", "Serif", "明朝体")
+                            "inter", "clean", "mono" -> strings.tr("系統預設", "System Default", "システム既定")
+                            "serif" -> strings.tr("思源宋體", "Noto Serif", "Noto Serif")
+                            "wenkai" -> strings.tr("霞鶩文楷", "LXGW WenKai", "霞鶩文楷")
                             else -> strings.tr("系統預設", "System Default", "システム既定")
                         }
                         FrostedGlassCard(
@@ -2251,8 +2252,8 @@ fun SettingsScreen(
         val fontChoices = listOf(
             "system" to (strings.tr("系統預設", "System Default", "システム既定")),
             "noto_sans_tc" to (strings.tr("思源黑體", "Noto Sans", "Noto Sans")),
-            "clean" to (strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")),
-            "serif" to (strings.tr("襯線體", "Serif", "明朝体")),
+            "serif" to (strings.tr("思源宋體", "Noto Serif", "Noto Serif")),
+            "wenkai" to (strings.tr("霞鶩文楷", "LXGW WenKai", "霞鶩文楷")),
         )
         GlassModalSheet(
             onDismissRequest = { showFontDialog = false },
@@ -2271,7 +2272,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     fontChoices.forEach { (key, label) ->
                         val normalizedCurrent = when (state.settings.fontStyle) {
-                            "inter", "mono" -> "clean"
+                            "inter", "mono", "clean" -> "system"
                             else -> state.settings.fontStyle
                         }
                         val active = normalizedCurrent == key

@@ -657,6 +657,13 @@ private fun MainRoot(
         }
     }
     val modalBlurCoordinator = remember { ModalBlurCoordinator() }
+    // 彈出視窗本身已由系統模糊背後（blur-behind）時，不再對整頁做逐格變化的 RenderEffect 模糊：
+    // 兩層模糊疊在一起，開關彈出介面的動畫每一格都要重畫整頁，部分手機（如 Galaxy S24+）會明顯卡頓
+    val ctxForBlur = androidx.compose.ui.platform.LocalContext.current
+    val systemBlursPopups = remember(ctxForBlur) {
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            (ctxForBlur.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager).isCrossWindowBlurEnabled
+    }
     val globalModalBlurFraction by animateFloatAsState(
         targetValue = if (modalBlurCoordinator.activeCount > 0) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -698,7 +705,7 @@ private fun MainRoot(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .gestureFocusBlur(blurFraction = globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
+            .gestureFocusBlur(blurFraction = if (systemBlursPopups) 0f else globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
     ) {
         androidx.compose.animation.AnimatedContent(
             targetState = isShowingOnboarding,
