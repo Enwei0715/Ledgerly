@@ -1419,13 +1419,11 @@ private fun MainRoot(
                                     dateIso = dateIso, timeText = time, note = note,
                                 )
                             } else if (editId != null) {
-                                viewModel.updateTransaction(
-                                    id = editId,
-                                    merchant = merch,
-                                    amountTwd = amt,
-                                    categorySub = cSub,
-                                    accountName = acc,
-                                    note = note,
+                                // 編輯：類型、分類、日期時間、對象等全部都存（原本只存名稱、金額、子分類、帳戶、備註）
+                                viewModel.updateTransactionFull(
+                                    id = editId, kind = kind, amountTwd = amt, merchant = merch,
+                                    catMain = cMain, catSub = cSub, accountName = acc, toAccountName = toAcc,
+                                    iouLent = lent, iouContact = contact, dateIso = dateIso, timeText = time, note = note,
                                 )
                             } else {
                                 viewModel.saveQuickTransaction(

@@ -979,6 +979,64 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * 編輯既有的一筆並按「更新」：所有欄位都要存到。
+     * 支出／收入：原地更新（同一個 id），類型、主／子分類、帳戶、金額、日期時間、備註一起更新。
+     * 轉帳、借貸（往來）或在這幾種之間切換：對象、方向、轉入帳戶牽涉其他紀錄，改成刪掉舊的再照新內容建一筆。
+     */
+    fun updateTransactionFull(
+        id: Long,
+        kind: String,
+        amountTwd: Double,
+        merchant: String,
+        catMain: String,
+        catSub: String,
+        accountName: String,
+        toAccountName: String,
+        iouLent: Boolean,
+        iouContact: String,
+        dateIso: String,
+        timeText: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val existing = repo.getTxn(id) ?: return@launch
+            val simple = setOf("EXPENSE", "INCOME")
+            val oldKind = existing.type.name
+            if (kind in simple && oldKind in simple) {
+                val type = if (kind == "INCOME") TxnType.INCOME else TxnType.EXPENSE
+                val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+                val accId = repo.db.accounts().all().filter { !it.archived }.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+                val catId = if (catSub.isNotBlank() || catMain.isNotBlank()) {
+                    resolveOrCreateCategory(type, catMain.ifBlank { catSub }, catSub.ifBlank { catMain }) ?: existing.categoryId
+                } else existing.categoryId
+                val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
+                val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
+                val newDate = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date
+                val savedId = repo.saveTxn(
+                    existing.copy(
+                        type = type,
+                        status = TxnStatus.CONFIRMED,
+                        amount = minor,
+                        accountId = accId,
+                        categoryId = catId,
+                        merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                        note = note.trim().takeIf { it.isNotEmpty() },
+                        date = newDate,
+                    ),
+                )
+                if (Cloud.user.value != null) Friends.afterSave(savedId)
+            } else {
+                repo.deleteTxn(id)
+                saveQuickTransaction(
+                    kind = kind, amountTwd = amountTwd, merchant = merchant, catMain = catMain, catSub = catSub,
+                    accountName = accountName, toAccountName = toAccountName, iouLent = iouLent, iouContact = iouContact,
+                    dateIso = dateIso, timeText = timeText, note = note,
+                )
+            }
+        }
+    }
+
     fun updateTransaction(
         id: Long,
         merchant: String,

@@ -141,7 +141,7 @@ internal fun ReorderableChips(
         val isDrag = dragKey == c.key
         val sel = c.id != null && c.id in selected
         val active = c.key == activeKey
-        val lift by animateFloatAsState(if (isDrag) 1.08f else 1f, spring(dampingRatio = 0.7f), label = "chip_lift")
+        val lift by animateFloatAsState(if (isDrag) 1.05f else 1f, spring(dampingRatio = 0.7f), label = "chip_lift")
         // 外層 Box 只負責「格位」：量位置、收手勢，不做任何位移縮放，量到的永遠是沒拖動時的位置
         Box(
             modifier = chipModifier
@@ -304,7 +304,8 @@ internal fun ReorderableChips(
                         rightFade = if (rowScroll.canScrollForward) 34.dp else 0.dp,
                     )
                     .horizontalScroll(rowScroll, enabled = dragKey == null)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    // 上下左右留空間，拖起來放大、加陰影時不會被邊界截到
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 order.forEachIndexed { i, c -> key(c.key) { Chip(c, i, Modifier.height(38.dp)) } }
@@ -355,7 +356,8 @@ internal fun ReorderableChips(
                     fadeTop = gridScroll.canScrollBackward,
                     fadeBottom = gridScroll.canScrollForward,
                 )
-                .verticalScroll(gridScroll, enabled = dragKey == null),
+                .verticalScroll(gridScroll, enabled = dragKey == null)
+                .padding(4.dp),
         ) { measurables, constraints ->
             val gapPx = gap.roundToPx()
             val cellW = ((constraints.maxWidth - gapPx * 2) / 3).coerceAtLeast(0)
