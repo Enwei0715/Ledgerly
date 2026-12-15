@@ -1869,6 +1869,22 @@ fun QuickAddScreen(
                                                                 }
                                                                 return@pressableScale
                                                             }
+                                                            if ((mode == "Expense" || mode == "Income") && splitOn && splitFriends.isEmpty()) {
+                                                                // 開了分帳卻沒選好友：原本會悄悄存成一般支出，現在先停下來提醒
+                                                                haptics.warning()
+                                                                android.widget.Toast.makeText(
+                                                                    ctx,
+                                                                    strings.tr("還沒選要分帳的好友，選好再儲存就可以了", "Pick who to split with, then save", "割り勘する友達を選んでから保存してください"),
+                                                                    android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                                scope.launch {
+                                                                    val shakePx = with(density) { 10.dp.toPx() }
+                                                                    for (offset in listOf(-shakePx, shakePx, -shakePx * 0.6f, shakePx * 0.4f, 0f)) {
+                                                                        zeroShake.animateTo(offset, tween(45))
+                                                                    }
+                                                                }
+                                                                return@pressableScale
+                                                            }
                                                             val isSplit = (mode == "Expense" || mode == "Income") && splitOn && splitFriends.isNotEmpty()
                                                             if (isSplit && splitPlan(com.enwei.ledgerly.core.Money.toMinor(freshNum)).second < 0L) {
                                                                 // 好友的自訂金額加起來超過總額：不存，請使用者調整
