@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -241,6 +242,8 @@ fun Modifier.verticalScrollbar(
         label = "lazy_scrollbar_alpha",
     )
     val thumbColor = colors.onSurfaceVariant
+    val sizes = remember(state) { HashMap<Int, Int>() }
+    val stableCount = remember(state) { IntArray(1) }
 
     drawWithContent {
         drawContent()
@@ -250,15 +253,27 @@ fun Modifier.verticalScrollbar(
         val visibleItems = layoutInfo.visibleItemsInfo
         if (totalItems <= 0 || visibleItems.isEmpty()) return@drawWithContent
 
-        val firstIdx = state.firstVisibleItemIndex.toFloat()
-        val firstVis = visibleItems.first()
-        val firstFraction = if (firstVis.size > 0) state.firstVisibleItemScrollOffset.toFloat() / firstVis.size else 0f
-        val avgVisibleCount = visibleItems.size.toFloat().coerceAtLeast(1f)
+        // 記住每一列量過的高度：已量過的用實際高度，沒看過的用已知平均估計。
+        // 捲過的列越多估計越準，總高度幾乎不變，捲軸長度就不會忽大忽小
+        if (totalItems != stableCount[0]) { sizes.clear(); stableCount[0] = totalItems }
+        visibleItems.forEach { sizes[it.index] = it.size }
+        val gap = layoutInfo.mainAxisItemSpacing
+        val knownSum = sizes.values.sum().toFloat()
+        val avgItem = (knownSum / sizes.size).coerceAtLeast(1f)
+        val total = knownSum + (totalItems - sizes.size) * avgItem + gap * (totalItems - 1).coerceAtLeast(0)
+        val viewportPx = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).toFloat().coerceAtLeast(1f)
+        val firstIndex = state.firstVisibleItemIndex
+        var before = 0f
+        for (i in 0 until firstIndex) before += (sizes[i]?.toFloat() ?: avgItem) + gap
+        val scrolledPx = before + state.firstVisibleItemScrollOffset
         val viewportH = (size.height - verticalInset.toPx() * 2f).coerceAtLeast(1f)
-        val thumbH = ((avgVisibleCount / totalItems.toFloat()).coerceIn(0.10f, 0.72f) * viewportH)
+        val thumbH = ((viewportPx / total.coerceAtLeast(viewportPx + 1f)).coerceIn(0.10f, 0.72f) * viewportH)
             .coerceAtLeast(28.dp.toPx())
-        val maxOffsetIdx = (totalItems - avgVisibleCount).coerceAtLeast(1f)
-        val scrollFraction = ((firstIdx + firstFraction) / maxOffsetIdx).coerceIn(0f, 1f)
+        val scrollFraction = when {
+            !state.canScrollBackward -> 0f
+            !state.canScrollForward -> 1f
+            else -> (scrolledPx / (total - viewportPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        }
         val thumbY = verticalInset.toPx() + scrollFraction * (viewportH - thumbH)
         val wPx = width.toPx()
         val x = size.width + sheetOutset.toPx() - wPx - endInset.toPx()

@@ -31,8 +31,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         runCatching { warnFunding(applicationContext, repo) }
         runCatching { warnLoans(applicationContext, repo) }
         runCatching { warnCardDue(applicationContext, repo) }
-        runCatching { nudgePending(applicationContext, repo) }
-        runCatching { monthRecap(applicationContext, repo) }
+        // 已移除：每天晚上的「有待確認的交易」與每月的「上個月收支整理好了」——
+        // 待確認的交易每筆本來就有通知、App 首頁也看得到；月報在統計頁隨時可看，不必另外推播
         runCatching { StockAlertWorker.checkUpdate(applicationContext) }
         if (isStopped) return Result.success()
         val ok = runCatching { refreshMarket(repo) }.isSuccess
@@ -160,8 +160,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val w = list.first()
             val M = com.enwei.ledgerly.core.Money
             com.enwei.ledgerly.notify.AppNotices.post(context, com.enwei.ledgerly.notify.NoticeKind.BILLS, 9300,
-                com.enwei.ledgerly.ui.tr("「${w.from.name}」餘額不足，卡費可能扣款失敗"),
-                "${w.date.monthValue}/${w.date.dayOfMonth} " + com.enwei.ledgerly.ui.tr("自動扣繳") + " ${M.withSymbol(w.needed, w.from.currency)}・" +
+                com.enwei.ledgerly.ui.tr("卡費扣款餘額不足"),
+                "${w.from.name} ${w.date.monthValue}/${w.date.dayOfMonth} " + com.enwei.ledgerly.ui.tr("自動扣繳") + " ${M.withSymbol(w.needed, w.from.currency)}・" +
                     com.enwei.ledgerly.ui.tr("還差") + " ${M.withSymbol(w.shortBy, w.from.currency)}",
                 "acct/${w.from.id}",
                 list.take(4).map { x ->

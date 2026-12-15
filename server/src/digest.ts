@@ -1,6 +1,6 @@
 import type { Env } from "./index";
 import type { NewsItem } from "./types";
-import { chatJson, type AiDeps } from "./ai";
+import { REPORT_SHARE, chatJson, type AiDeps } from "./ai";
 import { taipeiDay } from "./holidays";
 
 export interface DigestPoint { text: string; symbols: string[]; sentiment: number; count: number; sourceIds: string[] }
@@ -95,7 +95,7 @@ export async function buildReport(env: Env, deps: AiDeps, day: string, digests: 
     "【題材重點】", ...digests.flatMap(d => d.points.slice(0, 6).map(p => `${d.theme}：${p.text}`)),
     "【重要新聞】", ...important.map((n, k) => `${k}. ${n.title}${n.note ? `（${n.note}）` : ""}`),
   ].join("\n");
-  const r: any = await chatJson(env, deps, REPORT_SYSTEM, user, 1500);
+  const r: any = await chatJson(env, deps, REPORT_SYSTEM, user, 1500, REPORT_SHARE);
   if (!r || typeof r !== "object") return null;
   const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, len)).filter(Boolean).slice(0, n);
   const outlook = (["偏多", "盤整", "偏空"] as const).find(o => o === r.outlook) ?? "盤整";
@@ -107,4 +107,20 @@ export async function buildReport(env: Env, deps: AiDeps, day: string, digests: 
     }).slice(0, 8),
     overview: strs(r.overview, 8, 80), createdAt: deps.now,
   };
+}
+
+/**
+ * AI 不能用時的保底報告：直接用題材重點與重要新聞組成，不推論、不給展望（固定「盤整」）。
+ * 確保交易日一定有報告，App 不會整天空白。
+ */
+export function fallbackReport(day: string, digests: Digest[], important: NewsItem[], now: number): PublicReport {
+  const byCount = [...digests].sort((a, b) => b.count - a.count);
+  const themes = [...new Set(byCount.map(d => d.theme).filter(Boolean))].slice(0, 6);
+  const points = byCount.flatMap(d => [...d.points].sort((a, b) => b.count - a.count).slice(0, 2).map(p => p.text))
+    .filter(Boolean).slice(0, 8);
+  const key = important.slice(0, 5).map(n => ({ id: n.id, why: (n.note ?? "").slice(0, 60) }));
+  const lead = themes.length ? `今日焦點題材：${themes.slice(0, 3).join("、")}。` : "今日新聞量較少。";
+  const summary = (lead + (points[0] ?? important[0]?.title ?? "")).slice(0, 300);
+  const overview = points.length ? points.map(t => t.slice(0, 80)) : important.slice(0, 6).map(n => n.title.slice(0, 80));
+  return { day, summary, outlook: "盤整", themes: themes.map(t => t.slice(0, 20)), keyNews: key, overview, createdAt: now };
 }

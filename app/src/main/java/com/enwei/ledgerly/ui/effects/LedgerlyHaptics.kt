@@ -119,6 +119,22 @@ class LedgerlyHaptics(
 
     fun tap() = selection()
 
+    /** 滑過圖表（K 線）時的極輕刻度：力道很小、而且間隔拉長，不會一路震個不停 */
+    fun chartTick() {
+        if (!enabled || !shouldEmitDetent(55L)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsAll(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
+            composeSupported(intArrayOf(VibrationEffect.Composition.PRIMITIVE_LOW_TICK), 0, 0, 5L, 30) {
+                addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.16f)
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsAll(VibrationEffect.Composition.PRIMITIVE_TICK)) {
+            composeSupported(intArrayOf(VibrationEffect.Composition.PRIMITIVE_TICK), 0, 0, 5L, 30) {
+                addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.14f)
+            }
+        } else {
+            vibrateEffect(VibrationEffect.createOneShot(5L, 30))
+        }
+    }
+
     /** Ultra-light detent when swiping across pager tabs or dock slots */
     fun glide() {
         if (!enabled || !shouldEmitDetent()) return

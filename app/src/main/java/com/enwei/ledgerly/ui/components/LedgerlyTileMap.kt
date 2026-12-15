@@ -168,6 +168,15 @@ fun LedgerlyTileMap(
     userLocation: Pair<Double, Double>? = null,
     viewportCenterYFraction: Float = 0.5f,
     onSelectPin: (MapPin?) -> Unit = {},
+    /** 使用者用手勢移動或縮放地圖（每次手勢回報一次） */
+    onUserGesture: () -> Unit = {},
+    /** 地圖中心移動時回報 (lat, lon)，給「拖地圖對準位置」用 */
+    onCenterChanged: ((Double, Double) -> Unit)? = null,
+    /** 點地圖選位置：回報點到的 (lat, lon) */
+    onTapLocation: ((Double, Double) -> Unit)? = null,
+    /** 選定的位置，畫成主題色圖釘 */
+    marker: Pair<Double, Double>? = null,
+    markerColor: Color = Color(0xFFF08A68),
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -210,6 +219,13 @@ fun LedgerlyTileMap(
     var cx by remember(viewKey) { mutableDoubleStateOf(0.5) }
     var cy by remember(viewKey) { mutableDoubleStateOf(0.5) }
 
+    if (onCenterChanged != null) {
+        androidx.compose.runtime.LaunchedEffect(cx, cy) {
+            val lon = cx * 360.0 - 180.0
+            val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * cy))))
+            onCenterChanged(lat, lon)
+        }
+    }
     val picked = pins.firstOrNull { it.id == selectedPinId }
 
     LaunchedEffect(focusTick) {
@@ -440,6 +456,7 @@ fun LedgerlyTileMap(
             Modifier.pointerInput(pins) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var reported = false
                     do {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
@@ -449,6 +466,10 @@ fun LedgerlyTileMap(
                             val centroid = event.calculateCentroid(useCurrent = true)
                             if (scale != 1f || pan != Offset.Zero) {
                                 userPanned = true
+                                if (!reported) {
+                                    reported = true
+                                    onUserGesture()
+                                }
                                 val oldWorld = tilePx * 2.0.pow(zoom)
                                 val newZoom = (zoom + log2(scale.toDouble())).coerceIn(1.0, 18.0)
                                 val newWorld = tilePx * 2.0.pow(newZoom)
@@ -498,6 +519,14 @@ fun LedgerlyTileMap(
                         }
                     },
                     onTap = { o ->
+                        if (zoom >= 0 && onTapLocation != null) {
+                            val world = tilePx * 2.0.pow(zoom)
+                            val wx = cx + (o.x - sizePx.width / 2.0) / world
+                            val wy = (cy + (o.y - sizePx.height * viewportCenterYFraction) / world).coerceIn(0.0, 1.0)
+                            val lon = (wx - floor(wx)) * 360.0 - 180.0
+                            val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * wy))))
+                            onTapLocation(lat, lon)
+                        }
                         if (zoom >= 0) {
                             val world = tilePx * 2.0.pow(zoom)
                             fun distTo(p: MapPin): Double = hypot(
@@ -614,6 +643,26 @@ fun LedgerlyTileMap(
                 drawCircle(blue.copy(alpha = 0.22f), 16.dp.toPx(), c)
                 drawCircle(Color.White, 7.5.dp.toPx(), c)
                 drawCircle(blue, 5.5.dp.toPx(), c)
+            }
+
+            // 選位置用的圖釘：尖端對準座標
+            marker?.let { (la, lo) ->
+                val tip = Offset(
+                    (wrapDx(mx(lo) - cx) * world + size.width / 2.0).toFloat(),
+                    ((my(la) - cy) * world + centerY).toFloat(),
+                )
+                val r = 11.dp.toPx()
+                val head = tip - Offset(0f, r * 2.3f)
+                drawCircle(Color.Black.copy(alpha = 0.18f), 4.dp.toPx(), tip)
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(head.x - r * 0.82f, head.y + r * 0.6f)
+                    lineTo(head.x + r * 0.82f, head.y + r * 0.6f)
+                    close()
+                }
+                drawPath(path, markerColor)
+                drawCircle(markerColor, r, head)
+                drawCircle(Color.White, r * 0.42f, head)
             }
 
             // Store / Spending Pins

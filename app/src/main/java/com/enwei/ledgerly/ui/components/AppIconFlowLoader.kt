@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.enwei.ledgerly.R
 import com.enwei.ledgerly.ui.effects.FrostedGlassCard
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
@@ -69,185 +70,21 @@ fun AppIconFlowLoader(
     caption: String? = null,
     compact: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val ext = LedgerlyTheme.colors
-    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
-
-    val transition = rememberInfiniteTransition(label = "app_icon_flow_loader")
-    // 0 -> 1 forward, 1 -> 2 backward (linear progression mapped smoothly via cosine/fluid curve)
-    val rawCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "app_icon_cycle",
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FluidTrackEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "app_icon_breath",
-    )
-
-    val forward = rawCycle < 1f
-    val localT = if (forward) rawCycle else (2f - rawCycle)
-    // Apply smooth S-curve easing analytically for consistent velocity curve & tilt
-    val posFraction = (0.5f - 0.5f * kotlin.math.cos(localT * PI).toFloat()).coerceIn(0f, 1f)
-    val speed = sin(localT * PI).toFloat().coerceIn(0f, 1f)
-    val dirSign = if (forward) 1f else -1f
-
-    val iconSize = if (compact) 24.dp else 34.dp
-    val trackHeight = if (compact) 32.dp else 44.dp
-    val density = LocalDensity.current
-
+    // 與開場相同的 logo 流動載入動畫（LiquidLogoLoadingView），各頁載入一致
+    val isDark = LedgerlyTheme.colors.isDark
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val totalW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            val iconPx = with(density) { iconSize.toPx() }
-            val padPx = iconPx * 0.5f
-            val travelSpan = (totalW - iconPx).coerceAtLeast(1f)
-            val iconCenterX = padPx + posFraction * travelSpan
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cy = size.height * 0.5f
-                val railH = if (compact) 2.5.dp.toPx() else 3.2.dp.toPx()
-                val railStart = padPx
-                val railEnd = totalW - padPx
-                val railW = (railEnd - railStart).coerceAtLeast(1f)
-
-                // Frosted base rail
-                drawRoundRect(
-                    color = colors.onSurfaceVariant.copy(alpha = if (ext.isDark) 0.22f else 0.16f),
-                    topLeft = Offset(railStart, cy - railH / 2f),
-                    size = Size(railW, railH),
-                    cornerRadius = CornerRadius(railH / 2f, railH / 2f),
-                )
-
-                // Soft glowing endpoint nodes + subtle splash ripple on rebound
-                val leftBounce = (1f - (posFraction / 0.14f)).coerceIn(0f, 1f)
-                val rightBounce = (1f - ((1f - posFraction) / 0.14f)).coerceIn(0f, 1f)
-                val dotR = if (compact) 2.2.dp.toPx() else 2.8.dp.toPx()
-
-                drawCircle(
-                    color = accent.copy(alpha = 0.28f + 0.55f * leftBounce),
-                    radius = dotR,
-                    center = Offset(railStart, cy),
-                )
-                if (leftBounce > 0.02f) {
-                    drawCircle(
-                        color = accent.copy(alpha = leftBounce * 0.32f),
-                        radius = dotR + (1f - leftBounce) * 9.dp.toPx(),
-                        center = Offset(railStart, cy),
-                    )
+        AndroidView(
+            factory = { ctx ->
+                LiquidLogoLoadingView(ctx).apply {
+                    trackAlpha = if (isDark) 0.14f else 0.12f
                 }
-                drawCircle(
-                    color = accent.copy(alpha = 0.28f + 0.55f * rightBounce),
-                    radius = dotR,
-                    center = Offset(railEnd, cy),
-                )
-                if (rightBounce > 0.02f) {
-                    drawCircle(
-                        color = accent.copy(alpha = rightBounce * 0.32f),
-                        radius = dotR + (1f - rightBounce) * 9.dp.toPx(),
-                        center = Offset(railEnd, cy),
-                    )
-                }
-
-                // Luminous liquid comet trail flowing behind the moving icon
-                val wakeLen = (railW * (0.28f + 0.22f * speed)).coerceAtLeast(18.dp.toPx())
-                val wakeStart = (iconCenterX - dirSign * wakeLen).coerceIn(railStart, railEnd)
-                val segLeft = minOf(wakeStart, iconCenterX)
-                val segRight = maxOf(wakeStart, iconCenterX)
-                if (segRight - segLeft > 2f) {
-                    val tailAlpha = 0.10f + 0.38f * speed
-                    val brushColors = if (forward) {
-                        listOf(Color.Transparent, accent.copy(alpha = tailAlpha), accent.copy(alpha = 0.88f))
-                    } else {
-                        listOf(accent.copy(alpha = 0.88f), accent.copy(alpha = tailAlpha), Color.Transparent)
-                    }
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = brushColors,
-                            startX = segLeft,
-                            endX = segRight,
-                        ),
-                        start = Offset(segLeft, cy),
-                        end = Offset(segRight, cy),
-                        strokeWidth = railH * 1.45f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                // Soft aura halo right underneath the gliding icon
-                drawCircle(
-                    color = accent.copy(alpha = (0.14f + 0.14f * speed)),
-                    radius = iconPx * 0.68f,
-                    center = Offset(iconCenterX, cy),
-                )
-            }
-
-            // App icon gliding smoothly with fluid tilt + wave hover
-            val floatY = sin(localT * PI * 2.0).toFloat() * (if (compact) 1.5f else 2.2f)
-            val iconScaleX = breath * (1f + speed * 0.06f)
-            val iconScaleY = breath * (1f - speed * 0.04f)
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (iconCenterX - iconPx / 2f).roundToInt(),
-                            y = with(density) { floatY.dp.toPx().roundToInt() },
-                        )
-                    }
-                    .size(iconSize)
-                    .graphicsLayer {
-                        rotationZ = dirSign * speed * 11f
-                        scaleX = iconScaleX
-                        scaleY = iconScaleY
-                    }
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                if (ext.isDark) ext.brandForest else Color.White,
-                                if (ext.isDark) Color(0xFF0E1A13) else ext.brandForest.copy(alpha = 0.10f),
-                            ),
-                        ),
-                    )
-                    .border(
-                        width = 0.9.dp,
-                        color = accent.copy(alpha = 0.58f),
-                        shape = CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_launcher_logo_fg),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.38f
-                            scaleY = 1.38f
-                        },
-                )
-            }
-        }
-
+            },
+            modifier = Modifier.size(if (compact) 64.dp else 96.dp),
+        )
         if (!caption.isNullOrBlank()) {
             ShimmerText(
                 text = caption,
@@ -282,16 +119,7 @@ fun FrostedFlowLoadingCard(
             AppIconFlowLoader(
                 caption = caption,
                 compact = compact,
-                modifier = Modifier.fillMaxWidth(0.86f),
             )
-            // Soft translucent shimmer skeleton rows hinting incoming card structure
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth(0.68f)
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(colors.onSurfaceVariant.copy(alpha = if (ext.isDark) 0.12f else 0.10f)),
-            ) {}
         }
     }
 }

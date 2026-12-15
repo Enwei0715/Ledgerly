@@ -22,23 +22,21 @@ enum class NoticeKind(
     val channel: String, val label: String, val desc: String, val group: String,
     val importance: Int, val category: String,
 ) {
-    RECORDED("records", "自動記帳結果", "每筆從通知自動記下或待確認的交易，可在通知上直接改分類、寫說明", GROUP_LEDGER,
+    RECORDED("records", "自動記帳", "從通知記下的交易，可直接改分類", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_LOW, NotificationCompat.CATEGORY_STATUS),
-    BUDGET("budget", "預算與月報", "支出跨過預算 80%、100% 時提醒一次；每月初整理上個月的收支", GROUP_LEDGER,
+    BUDGET("budget", "預算提醒", "支出到預算 80%、100% 時各提醒一次", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_REMINDER),
-    SHARED("shared", "共用帳與好友", "好友傳來的分帳、還款與好友邀請", GROUP_LEDGER,
+    SHARED("shared", "好友分帳", "好友傳來的分帳、還款與邀請", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_SOCIAL),
-    BILLS("bills", "卡費與借貸", "扣款帳戶餘額不足、借貸要收付或快到期", GROUP_LEDGER,
+    BILLS("bills", "卡費與借貸", "卡費繳款、扣款餘額不足、借貸到期", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_REMINDER),
-    STOCK("stock_alerts", "股價提醒", "保本停利、減碼、目標價、停損與除權息", GROUP_INVEST,
+    STOCK("stock_alerts", "股價提醒", "停利、停損、目標價與除權息", GROUP_INVEST,
         NotificationManager.IMPORTANCE_HIGH, NotificationCompat.CATEGORY_ALARM),
-    REPORT("reports", "報告與助理", "投資報告完成或失敗、股票助理回覆", GROUP_INVEST,
+    REPORT("reports", "投資報告", "報告完成或失敗、AI 助理回覆", GROUP_INVEST,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_MESSAGE),
-    PROGRESS("progress", "背景進度", "新聞更新、報告產生中的進度（不會響）", GROUP_INVEST,
-        NotificationManager.IMPORTANCE_LOW, NotificationCompat.CATEGORY_PROGRESS),
-    BACKUP("backup", "備份", "自動備份失敗時通知", GROUP_SYSTEM,
+    BACKUP("backup", "備份", "自動備份失敗時", GROUP_SYSTEM,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_ERROR),
-    UPDATE("updates", "App 更新", "有新版本時通知", GROUP_SYSTEM,
+    UPDATE("updates", "App 更新", "有新版本時", GROUP_SYSTEM,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_RECOMMENDATION),
     // 解除通知隱藏時輸入配對碼：要在系統設定畫面上方跳出，使用者不必離開配對視窗
     SETUP("setup_steps", "設定步驟", "解除通知隱藏時輸入配對碼", GROUP_SYSTEM,
@@ -49,8 +47,6 @@ enum class NoticeKind(
         RECORDED -> s.featureNotif
         STOCK -> s.featureStocks
         REPORT -> s.featureStocks && s.aiEnabled
-        // 新聞更新的進度：沒有 AI 時也會蒐集新聞
-        PROGRESS -> s.featureStocks
         SHARED -> s.featureSplit
         BUDGET, BILLS, BACKUP -> true
         UPDATE -> com.enwei.ledgerly.BuildConfig.SELF_UPDATE
@@ -77,6 +73,8 @@ object AppNotices {
             NotificationChannel(k.channel, tr(k.label), k.importance).apply { description = tr(k.desc); group = k.group }
         })
         runCatching { nm.deleteNotificationChannel("alerts") }
+        // 已移除的通知：背景進度（新聞更新、報告產生中）只是過程，在 App 裡就看得到，不再推播
+        runCatching { nm.deleteNotificationChannel("progress") }
     }
 
     /** 這種通知現在能不能發：App 內開關、系統總開關、系統頻道都要開著。 */
@@ -98,7 +96,13 @@ object AppNotices {
     )
 
     /**
-     * 統一版型：小標（類別）· 標題 · 一行摘要；展開後顯示完整內容（[lines] 每項一行）。
+     * 統一版型（各品牌都看得清楚）：
+     * - 標題要短：OPPO / vivo / 小米把時間放在標題同一行，標題大約 10 個字就被截斷，所以重點（金額、事件）放最前面。
+     * - 摘要一行：三星、Pixel 收合時只顯示一行，OPPO 顯示兩行；第二重要的資訊放這裡。
+     * - 展開後才列細節，不重複標題與摘要。
+     * - 不用 subText、不自己分組：部分品牌（ColorOS、MIUI）會把小標擠成很長的一串，
+     *   或在沒有群組摘要時把通知藏起來；交給系統自動分組最穩。
+     * - 小圖示是單色剪影（各品牌都會自己上色），顏色只當重點色。
      * [route] 是點通知要打開的畫面。回傳 builder 給呼叫端加按鈕；用 [show] 發出。
      */
     fun builder(
@@ -108,13 +112,16 @@ object AppNotices {
         val body = lines.filter { it.isNotBlank() }
         return NotificationCompat.Builder(context, kind.channel)
             .setSmallIcon(R.drawable.ic_stat_ledger)
-            .setColor(0xFFE5B13A.toInt())
-            .setSubText(tr(kind.label))
+            .setColor(0xFFF08A68.toInt())
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(if (body.isEmpty()) text else body.joinToString("\n")))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(title)
+                    .bigText(if (body.isEmpty()) text else (listOf(text) + body.filter { it != text }).joinToString("\n")),
+            )
             .setCategory(kind.category)
-            .setGroup(kind.channel)
+            .setShowWhen(true)
             .setContentIntent(openIntent(context, route, id))
             .setAutoCancel(true)
             .addExtras(android.os.Bundle().apply { putString(EXTRA_ROUTE_KEY, route) })

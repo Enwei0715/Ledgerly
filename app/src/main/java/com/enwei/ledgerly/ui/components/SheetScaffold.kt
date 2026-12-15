@@ -1,5 +1,10 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.consumeWindowInsets
+
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
+import androidx.compose.ui.graphics.SolidColor
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -40,6 +45,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -171,13 +178,10 @@ fun PrimaryScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            FitText(
                 text = title,
                 style = if (isCompactWidth) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
                 color = colors.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             titleBadge?.invoke()
@@ -229,14 +233,11 @@ fun HeaderTagPill(
                         .background(resolvedDot),
                 )
             }
-            Text(
+            FitText(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.tabular,
                 fontWeight = FontWeight.SemiBold,
                 color = resolvedFg,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -806,16 +807,13 @@ fun SheetScaffold(
                                             )
                                             .padding(vertical = 4.dp),
                                     ) {
-                                        Text(
+                                        FitText(
                                             text = title,
                                             style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
-                                                lineHeight = if (isCompact) 26.sp else 30.sp,
+                                                fontSize = 24.sp,
+                                                lineHeight = 30.sp,
                                             ),
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Icon(
@@ -828,16 +826,13 @@ fun SheetScaffold(
                                         )
                                     }
                                 } else {
-                                    Text(
+                                    FitText(
                                         text = title,
                                         style = MaterialTheme.typography.headlineLarge.copy(
-                                            fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
-                                            lineHeight = if (isCompact) 26.sp else 30.sp,
+                                            fontSize = 24.sp,
+                                            lineHeight = 30.sp,
                                         ),
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                 }
@@ -896,7 +891,7 @@ fun SheetScaffold(
             LiquidGlassSurface(
                 modifier = sheetContainerModifier,
                 shape = sheetShape,
-                tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.48f) else Color(0xFFF3F6F3).copy(alpha = 0.58f),
+                tint = com.enwei.ledgerly.ui.components.themedPanel(0.48f, 0.58f),
                 blurRadius = 26.dp,
                 borderOverride = BorderStroke(
                     0.75.dp,
@@ -922,17 +917,24 @@ fun GlassModalSheet(
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    /** 表單類（例如帳戶編輯）設 false：只能按返回或點外面關閉，填寫時滑動不會誤關 */
+    dragToClose: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 表單類：手指放在卡片上（或剛放開）時不准變成收起；點外面、按返回照常關閉
+    val touchState = remember { LongArray(2) } // [0] 按著的手指數，[1] 最後放開的時間
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            dragToClose || target != SheetValue.Hidden ||
+                (touchState[0] == 0L && android.os.SystemClock.uptimeMillis() - touchState[1] > 400)
+        },
+    )
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
-    val resolvedContainer = containerColor ?: if (ext.isDark) {
-        Color(0xFF0E1611).copy(alpha = 0.56f)
-    } else {
-        Color(0xFFF3F6F3).copy(alpha = 0.72f)
-    }
+    // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
+    val resolvedContainer = containerColor ?: themedPanel(0.50f, 0.60f)
     val resolvedContent = contentColor ?: colors.onSurface
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val curvedRimBrush = remember(ext.isDark) {
@@ -952,7 +954,10 @@ fun GlassModalSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = resolvedContent,
-        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.42f else 0.24f),
+        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f),
+        // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
+        // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) {
         val modalView = LocalView.current
         val isDismissing = sheetState.targetValue == SheetValue.Hidden
@@ -995,17 +1000,71 @@ fun GlassModalSheet(
                 }
             }
         }
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val screenH = LocalConfiguration.current.screenHeightDp.dp
+        val fitHeight = minOf(maxSheetHeight, (screenH - statusTop - imeBottom - 12.dp).coerceAtLeast(160.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
-                .border(0.95.dp, curvedRimBrush, sheetShape),
+                .heightIn(max = fitHeight)
+                .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f), sheetShape)
+                // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
+                .then(
+                    if (!dragToClose) Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val down = ev.changes.count { it.pressed }.toLong()
+                                if (touchState[0] > 0 && down == 0L) touchState[1] = android.os.SystemClock.uptimeMillis()
+                                touchState[0] = down
+                            }
+                        }
+                    }.pointerInput(Unit) {
+                        detectVerticalDragGestures { change, _ -> change.consume() }
+                    } else Modifier,
+                ),
         ) {
+            val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+                .asPaddingValues().calculateBottomPadding()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 8.dp, bottom = navBottom + 4.dp)
+                    // 已經在這裡留過導覽列的空間：裡面各頁再寫 navigationBarsPadding() 不會再加一次
+                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+                    // 內容捲到頂後繼續往下滑，不要把整個介面拉下來關掉（要關請拉標題區或點外面）
+                    .nestedScroll(remember {
+                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset =
+                                if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
+                            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity =
+                                if (available.y > 0f) androidx.compose.ui.unit.Velocity(0f, available.y) else androidx.compose.ui.unit.Velocity.Zero
+                        }
+                    }),
             ) {
+                // 和待審核一樣：平常不顯示字，往下拉的時候才浮出「向下滑動關閉／放開即可關閉」
+                val density = LocalDensity.current
+                var restOffset by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                val curOffset = runCatching { sheetState.requireOffset() }.getOrNull()
+                if (curOffset != null && curOffset < restOffset) restOffset = curOffset
+                val pulled = if (curOffset != null && restOffset != Float.MAX_VALUE) curOffset - restOffset else 0f
+                val showPull = pulled > with(density) { 16.dp.toPx() } && !isDismissing
+                val pastClose = pulled > with(density) { 110.dp.toPx() }
+                Box(Modifier.fillMaxWidth().height(if (showPull) 30.dp else 6.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.animation.AnimatedVisibility(showPull, enter = fadeIn(), exit = fadeOut()) {
+                        Surface(shape = CircleShape, color = if (pastClose) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f)) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (pastClose) ext.brandLime else colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                Text(
+                                    if (pastClose) LedgerlyStringsCurrent.releaseToClose else LedgerlyStringsCurrent.pullToClose,
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                                    color = if (pastClose) ext.brandLime else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
                 CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
                     content()
                 }
@@ -1039,7 +1098,7 @@ fun GlassFilterPill(
         border = if (selected) {
             BorderStroke(0.75.dp, if (ext.isDark) ext.brandLime.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f))
         } else {
-            BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.58f))
+            BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark))
         },
         modifier = modifier.pressableScale(
             pressedScale = 0.94f,
@@ -1064,6 +1123,122 @@ fun GlassFilterPill(
                 .padding(horizontal = horizontalPadding, vertical = 7.dp),
         )
     }
+}
+
+/** 彈出介面的標題列，和待審核一樣：大標題靠左，右邊可放膠囊或按鈕，下方可加一行說明 */
+@Composable
+fun SheetTitle(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            trailing()
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+/** 彈出介面裡的一組內容：上面一個小標，下面一張和待審核一樣的玻璃卡片，內距寬鬆 */
+@Composable
+fun SheetSection(
+    label: String? = null,
+    modifier: Modifier = Modifier,
+    spacing: androidx.compose.ui.unit.Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val ext = LedgerlyTheme.colors
+    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        com.enwei.ledgerly.ui.effects.FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                content = content,
+            )
+        }
+    }
+}
+
+/** 彈出介面的內文：左右 20dp、區塊間 16dp、內容太長可以捲動 */
+@Composable
+fun ColumnScope.SheetBody(
+    modifier: Modifier = Modifier,
+    scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(scroll)
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
+    )
+}
+
+/** 刪除前的確認：標題寫要刪的東西，說明寫刪掉後的影響 */
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = com.enwei.ledgerly.ui.tr("刪除"),
+) {
+    val colors = MaterialTheme.colorScheme
+    // 和其他介面一樣從下方彈出：標題、說明、取消／刪除兩顆一樣大的按鈕
+    GlassModalSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            SheetTitle(title = title, subtitle = message)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text(com.enwei.ledgerly.ui.tr("取消"), color = colors.onSurface) }
+                androidx.compose.material3.Button(
+                    onClick = { onConfirm(); onDismiss() },
+                    shape = CircleShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text(confirmLabel, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+/** 彈出視窗、面板的底色：跟著目前主題色調（深色用主題的 surfaceContainer，淺色用 surfaceContainerLow） */
+@Composable
+fun themedPanel(darkAlpha: Float, lightAlpha: Float): Color {
+    val c = MaterialTheme.colorScheme
+    return if (LedgerlyTheme.colors.isDark) c.surfaceContainer.copy(alpha = darkAlpha) else c.surfaceContainerLow.copy(alpha = lightAlpha)
 }
 
 /**
@@ -1142,7 +1317,7 @@ fun GlassAlertDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 420.dp),
             shape = shape,
-            color = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.62f) else Color(0xFFF3F6F3).copy(alpha = 0.72f),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.62f, 0.72f),
             border = BorderStroke(
                 0.95.dp,
                 rimBrush,
@@ -1246,7 +1421,7 @@ fun GlassSegmentedControl(
                     .background(if (ext.isDark) colors.surfaceContainerHigh else Color.White)
                     .border(
                         width = 0.6.dp,
-                        color = if (ext.isDark) Color.White.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.18f),
+                        brush = glassEdgeBrush(ext.isDark),
                         shape = CircleShape,
                     ),
             )
@@ -1266,14 +1441,11 @@ fun GlassSegmentedControl(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        FitText(
                             text = label,
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (active) colors.onSurface else colors.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

@@ -85,4 +85,19 @@ class StoreMapFileTest {
         org.junit.Assert.assertFalse(com.enwei.ledgerly.core.places.StoreMapFile.accept(index.copy(sha256 = sha("x".toByteArray())), bytes))
         org.junit.Assert.assertFalse(com.enwei.ledgerly.core.places.StoreMapFile.accept(index.copy(schema = 2), bytes))
     }
+
+    @Test
+    fun picksCountryByBoundingBox() {
+        fun idx(cc: String, bbox: List<Double> = emptyList()) = com.enwei.ledgerly.core.places.StoreMapIndex(cc = cc, bbox = bbox)
+        val tw = idx(cc = "tw", bbox = listOf(21.8, 119.3, 26.4, 122.1))
+        val jp = idx(cc = "jp", bbox = listOf(24.0, 122.9, 45.6, 146.0))
+        val ph = idx(cc = "ph", bbox = listOf(4.5, 116.9, 21.2, 126.7))
+        val all = listOf(tw, jp, ph)
+        val at = com.enwei.ledgerly.core.places.StoreMapFile::countryAt
+        assertEquals("jp", at(all, 35.68, 139.76)?.cc)
+        assertEquals("tw", at(all, 25.03, 121.56)?.cc)
+        assertEquals("ph", at(all, 14.6, 121.0)?.cc)
+        assertNull(at(all, 51.5, -0.12))
+        assertNull(at(listOf(idx(cc = "old")), 25.0, 121.5))
+    }
 }

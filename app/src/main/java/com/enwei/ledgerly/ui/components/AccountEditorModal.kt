@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
@@ -43,18 +44,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.core.Money
 import com.enwei.ledgerly.data.AccountEntity
 import com.enwei.ledgerly.data.AccountType
@@ -75,6 +79,8 @@ fun AccountEditorModal(
     state: LedgerlyUiState,
     initialAccount: UiAccount? = null,
     onDismiss: () -> Unit,
+    /** 功能導覽帶進來時，顯示在視窗最上方的說明 */
+    topHint: (@Composable () -> Unit)? = null,
     onAddAccount: (AddAccountRequest) -> Unit,
     onUpdateAccount: (entity: AccountEntity, isDefault: Boolean) -> Unit,
     onDeleteAccount: (Long) -> Unit,
@@ -113,6 +119,7 @@ fun AccountEditorModal(
     }
     var statementDayStr by remember(editing?.id) { mutableStateOf(editing?.statementDay?.toString() ?: "") }
     var dueDayStr by remember(editing?.id) { mutableStateOf(editing?.dueDay?.toString() ?: "") }
+    var dueAutoFilled by remember(editing?.id) { mutableStateOf(false) }
     var autopayEnabled by remember(editing?.id) { mutableStateOf(editing?.autopayFromId != null) }
     var autopayAccountId by remember(editing?.id, state.cashAndBankAccounts) {
         mutableStateOf(
@@ -142,34 +149,35 @@ fun AccountEditorModal(
 
     val typeOptions = remember(isZh) {
         listOf(
-            AccountType.BANK to if (isZh) "銀行帳戶" else "Bank",
-            AccountType.CASH to if (isZh) "現金" else "Cash",
-            AccountType.CREDIT_CARD to if (isZh) "信用卡" else "Card",
-            AccountType.EWALLET to if (isZh) "電子支付" else "E-Pay",
-            AccountType.TRANSIT_CARD to if (isZh) "電子票證" else "Transit",
-            AccountType.BROKERAGE to if (isZh) "證券交割" else "Brokerage",
-            AccountType.LOAN to if (isZh) "借貸" else "Loan",
-            AccountType.OTHER to if (isZh) "自訂義" else "Custom",
+            AccountType.BANK to strings.tr("銀行帳戶", "Bank", "銀行口座"),
+            AccountType.CASH to strings.tr("現金", "Cash", "現金"),
+            AccountType.CREDIT_CARD to strings.tr("信用卡", "Card", "カード"),
+            AccountType.EWALLET to strings.tr("電子支付", "E-Pay", "電子マネー"),
+            AccountType.TRANSIT_CARD to strings.tr("電子票證", "Transit", "交通系IC"),
+            AccountType.BROKERAGE to strings.tr("證券交割", "Brokerage", "証券口座"),
+            AccountType.LOAN to strings.tr("借貸", "Loan", "貸し借り"),
+            AccountType.OTHER to strings.tr("自訂義", "Custom", "カスタム"),
         )
     }
 
-    GlassModalSheet(onDismissRequest = onDismiss) {
+    GlassModalSheet(onDismissRequest = onDismiss, dragToClose = false) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            topHint?.invoke()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isEditMode) (if (isZh) "編輯帳戶資訊" else "Edit Account") else strings.addAccount,
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = if (isEditMode) (strings.tr("編輯帳戶資訊", "Edit Account", "口座を編集")) else strings.addAccount,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
                 )
@@ -204,7 +212,7 @@ fun AccountEditorModal(
                             )
                         }
                     }
-                } else {
+                } else if (!expandTypePicker) {
                     Text(
                         text = typeOptions.firstOrNull { it.first == selectedType }?.second ?: selectedType.label,
                         style = MaterialTheme.typography.labelMedium,
@@ -226,7 +234,7 @@ fun AccountEditorModal(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(36.dp)
+                                        .height(40.dp)
                                         .pressableScale(
                                             pressedScale = 0.94f,
                                             shape = CircleShape,
@@ -235,63 +243,75 @@ fun AccountEditorModal(
                                         ),
                                     shape = CircleShape,
                                     color = if (active) accentPrimary else glassPillTint,
-                                    border = if (active) null else BorderStroke(0.6.dp, colors.outline.copy(alpha = if (ext.isDark) 0.20f else 0.24f)),
+                                    border = if (active) null else BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
                                 ) {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                        Text(
+                                        FitText(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                             color = if (active) accentOnPrimary else colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
                 }
             }
 
+            // 和待審核一樣：每一段各自一張玻璃卡片
+            val nameField: @Composable () -> Unit = {
+                AccountFormField(
+                    label = strings.tr("帳戶名稱", "Account Name", "口座名"),
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = strings.tr("輸入帳戶名稱", "Enter account name", "口座名を入力"),
+                    isDark = ext.isDark,
+                )
+            }
             val formScroll = rememberScrollState()
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
+                    .padding(top = 2.dp, bottom = 6.dp)
                     .verticalEdgeFeather(
                         topFade = 18.dp,
                         bottomFade = 44.dp,
                         fadeTop = formScroll.canScrollBackward,
                         fadeBottom = formScroll.canScrollForward,
                     )
-                    .verticalScroll(formScroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .verticalScrollbar(formScroll, endInset = 0.dp)
+                    .verticalScroll(formScroll)
+                    // 右邊留一條給捲軸，欄位不會被它壓到
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AccountSectionLabel(
-                    title = if (isZh) "基本資訊" else "Basic Info",
-                    accentColor = accentPrimary,
-                )
-                AccountFormField(
-                    label = if (isZh) "帳戶名稱" else "Account Name",
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = if (isZh) "輸入帳戶名稱" else "Enter account name",
-                    isDark = ext.isDark,
-                )
 
                 AnimatedContent(
                     targetState = selectedType,
                     transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
                     label = "account_editor_fields",
                 ) { curType ->
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (curType) {
                             AccountType.CREDIT_CARD -> {
+                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
+                                // 發卡銀行：點一下帶入名稱
+                                ScrollHintRow {
+                                    items(CARD_ISSUERS) { bank ->
+                                        GlassFilterPill(
+                                            label = bank,
+                                            selected = name.startsWith(bank),
+                                            onClick = { name = if (name.isBlank() || CARD_ISSUERS.any { name.startsWith(it) }) "$bank 信用卡" else name },
+                                        )
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
-                                        label = if (isZh) "期初欠款 ($currencyCode)" else "Initial Debt ($currencyCode)",
+                                        label = strings.tr("期初欠款 ($currencyCode)", "Initial Debt ($currencyCode)", "初期残債 ($currencyCode)"),
                                         value = balanceStr,
                                         onValueChange = { balanceStr = it },
                                         placeholder = "0",
@@ -300,7 +320,7 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1.3f),
                                     )
                                     AccountFormField(
-                                        label = if (isZh) "末四碼" else "Last 4",
+                                        label = strings.tr("末四碼", "Last 4", "下4桁"),
                                         value = cardLast4,
                                         onValueChange = { v -> cardLast4 = v.filter { it.isDigit() }.take(4) },
                                         placeholder = "1234",
@@ -309,17 +329,11 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                HorizontalDivider(
-                                    thickness = 0.6.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                )
-                                AccountSectionLabel(
-                                    title = if (isZh) "額度與帳期" else "Credit Limit & Cycle",
-                                    accentColor = accentPrimary,
-                                )
+                                }
+                                SheetSection(strings.tr("額度與帳期", "Credit Limit & Cycle", "限度額と締め日")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
-                                        label = if (isZh) "信用額度" else "Credit Limit",
+                                        label = strings.tr("信用額度", "Credit Limit", "利用限度額"),
                                         value = creditLimitStr,
                                         onValueChange = { creditLimitStr = it },
                                         placeholder = "150000",
@@ -328,44 +342,49 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1.3f),
                                     )
                                     AccountFormField(
-                                        label = if (isZh) "結帳日" else "Stmt Day",
+                                        label = strings.tr("結帳日", "Stmt Day", "締め日"),
                                         value = statementDayStr,
-                                        onValueChange = { v -> statementDayStr = v.filter { it.isDigit() }.take(2) },
+                                        onValueChange = { v ->
+                                            statementDayStr = v.filter { it.isDigit() }.take(2)
+                                            // 繳款日還沒填：依常見規則（結帳後約 15 天）自動帶入，可再修改
+                                            val sd = statementDayStr.toIntOrNull()
+                                            if (sd != null && sd in 1..31 && (dueDayStr.isBlank() || dueAutoFilled)) {
+                                                dueDayStr = suggestedDueDay(sd.coerceAtMost(28)).toString(); dueAutoFilled = true
+                                            }
+                                        },
                                         placeholder = "15",
                                         isDark = ext.isDark,
                                         keyboardType = KeyboardType.Number,
                                         modifier = Modifier.weight(0.85f),
                                     )
                                     AccountFormField(
-                                        label = if (isZh) "繳款日" else "Due Day",
+                                        label = strings.tr("繳款日", "Due Day", "支払日"),
                                         value = dueDayStr,
-                                        onValueChange = { v -> dueDayStr = v.filter { it.isDigit() }.take(2) },
+                                        onValueChange = { v -> dueDayStr = v.filter { it.isDigit() }.take(2); dueAutoFilled = false },
                                         placeholder = "2",
                                         isDark = ext.isDark,
                                         keyboardType = KeyboardType.Number,
                                         modifier = Modifier.weight(0.85f),
                                     )
                                 }
+                                if (dueAutoFilled) {
+                                    Text(
+                                        strings.tr("繳款日已依常見規則（結帳後約 15 天）自動帶入，可以再修改。", "Due day filled as statement + ~15 days; edit if needed.", "支払日は締め日の約15日後で自動入力しました。"),
+                                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                                    )
+                                }
                                 val autopayOptions = remember(state.cashAndBankAccounts, editing?.id) {
                                     state.cashAndBankAccounts.filter { it.id != editing?.id }
                                 }
                                 if (autopayOptions.isNotEmpty()) {
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                    )
-                                    AccountSectionLabel(
-                                        title = if (isZh) "自動扣繳" else "Auto-Pay",
-                                        accentColor = accentPrimary,
-                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = if (isZh) "週期自動扣繳" else "Auto-Pay Billing",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            text = strings.tr("自動扣繳", "Auto-pay", "自動引き落とし"),
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = colors.onSurface,
                                         )
                                         Switch(checked = autopayEnabled, onCheckedChange = { autopayEnabled = it })
@@ -374,15 +393,14 @@ fun AccountEditorModal(
                                         val apListState = rememberLazyListState()
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(
-                                                text = if (isZh) "扣款來源帳戶" else "Autopay Source Account",
+                                                text = strings.tr("扣款來源帳戶", "Autopay Source Account", "引き落とし元口座"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
                                             )
-                                            LazyRow(
+                                            com.enwei.ledgerly.ui.components.ScrollHintRow(
                                                 state = apListState,
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .horizontalEdgeFeather(rightFade = 24.dp),
+                                                    .fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
                                                 items(autopayOptions, key = { "ed_ap_${it.id}" }) { acc ->
@@ -409,12 +427,15 @@ fun AccountEditorModal(
                                         }
                                     }
                                 }
+                                }
                             }
 
                             AccountType.BANK, AccountType.BROKERAGE -> {
+                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
-                                        label = if (isZh) "期初餘額 ($currencyCode)" else "Initial Balance ($currencyCode)",
+                                        label = strings.tr("期初餘額 ($currencyCode)", "Initial Balance ($currencyCode)", "初期残高 ($currencyCode)"),
                                         value = balanceStr,
                                         onValueChange = { balanceStr = it },
                                         placeholder = "0",
@@ -423,7 +444,7 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1.4f),
                                     )
                                     AccountFormField(
-                                        label = if (isZh) "帳號末四碼" else "Last 4",
+                                        label = strings.tr("帳號末四碼", "Last 4", "口座番号下4桁"),
                                         value = cardLast4,
                                         onValueChange = { v -> cardLast4 = v.filter { it.isDigit() }.take(4) },
                                         placeholder = "5678",
@@ -432,17 +453,22 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                if (curType == AccountType.BROKERAGE) {
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                    )
-                                    AccountSectionLabel(
-                                        title = if (isZh) "證券費率" else "Brokerage Fee",
-                                        accentColor = accentPrimary,
-                                    )
+                                }
+                                if (curType == AccountType.BROKERAGE) SheetSection(strings.tr("證券費率", "Brokerage Fee", "証券手数料")) {
+                                    ScrollHintRow {
+                                        items(BROKER_PRESETS) { b ->
+                                            GlassFilterPill(
+                                                label = brokerLabel(b),
+                                                selected = feeDiscountStr.toDoubleOrNull()?.let { kotlin.math.abs(it - b.discount) < 0.001 } == true,
+                                                onClick = {
+                                                    feeDiscountStr = b.discount.toString()
+                                                    if (name.isBlank()) name = "${b.name}證券"
+                                                },
+                                            )
+                                        }
+                                    }
                                     AccountFormField(
-                                        label = if (isZh) "手續費折數（如 0.28）" else "Fee Discount",
+                                        label = strings.tr("手續費折數（如 0.28）", "Fee Discount", "手数料割引率（例 0.28）"),
                                         value = feeDiscountStr,
                                         onValueChange = { feeDiscountStr = it },
                                         placeholder = "0.28",
@@ -452,10 +478,11 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> {
+                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
-                                        label = if (isZh) "期初儲值餘額 ($currencyCode)" else "Initial Balance",
+                                        label = strings.tr("期初儲值餘額 ($currencyCode)", "Initial Balance", "初期チャージ残高 ($currencyCode)"),
                                         value = balanceStr,
                                         onValueChange = { balanceStr = it },
                                         placeholder = "0",
@@ -464,7 +491,7 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1.4f),
                                     )
                                     AccountFormField(
-                                        label = if (isZh) "卡號末四碼" else "Last 4",
+                                        label = strings.tr("卡號末四碼", "Last 4", "カード番号下4桁"),
                                         value = cardLast4,
                                         onValueChange = { v -> cardLast4 = v.filter { it.isDigit() }.take(4) },
                                         placeholder = "0000",
@@ -475,11 +502,12 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.LOAN -> {
+                            AccountType.LOAN -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     listOf(
-                                        true to if (isZh) "別人欠我" else "Owed to Me",
-                                        false to if (isZh) "我欠別人" else "I Owe",
+                                        true to strings.tr("別人欠我", "Owed to Me", "貸している"),
+                                        false to strings.tr("我欠別人", "I Owe", "借りている"),
                                     ).forEach { (isLend, lbl) ->
                                         val picked = loanOwedToYou == isLend
                                         Surface(
@@ -507,7 +535,7 @@ fun AccountEditorModal(
                                     }
                                 }
                                 AccountFormField(
-                                    label = if (isZh) "期初金額 ($currencyCode)" else "Amount ($currencyCode)",
+                                    label = strings.tr("期初金額 ($currencyCode)", "Amount ($currencyCode)", "金額 ($currencyCode)"),
                                     value = balanceStr,
                                     onValueChange = { balanceStr = it },
                                     placeholder = "0",
@@ -516,9 +544,10 @@ fun AccountEditorModal(
                                 )
                             }
 
-                            AccountType.CASH, AccountType.OTHER -> {
+                            AccountType.CASH, AccountType.OTHER -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 AccountFormField(
-                                    label = if (isZh) "期初金額 ($currencyCode)" else "Initial Amount ($currencyCode)",
+                                    label = strings.tr("期初金額 ($currencyCode)", "Initial Amount ($currencyCode)", "初期金額 ($currencyCode)"),
                                     value = balanceStr,
                                     onValueChange = { balanceStr = it },
                                     placeholder = "0",
@@ -527,20 +556,12 @@ fun AccountEditorModal(
                                 )
                             }
                         }
-
-                        HorizontalDivider(
-                            thickness = 0.6.dp,
-                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                        )
-                        AccountSectionLabel(
-                            title = if (isZh) "補充說明與設定" else "Notes & Preferences",
-                            accentColor = accentPrimary,
-                        )
+                        SheetSection(strings.tr("補充說明與設定", "Notes & Preferences", "メモと設定")) {
                         AccountFormField(
-                            label = if (isZh) "說明 / 銀行與備註" else "Description / Notes",
+                            label = strings.tr("說明 / 銀行與備註", "Description / Notes", "説明／銀行とメモ"),
                             value = description,
                             onValueChange = { description = it },
-                            placeholder = if (isZh) "選填" else "Optional",
+                            placeholder = strings.tr("選填", "Optional", "任意"),
                             isDark = ext.isDark,
                         )
 
@@ -551,39 +572,89 @@ fun AccountEditorModal(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = if (isZh) "設為預設扣款帳戶" else "Set as Default Account",
+                                    text = strings.tr("設為預設扣款帳戶", "Set as Default Account", "既定の口座にする"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface,
                                 )
                                 Switch(checked = isDefault, onCheckedChange = { isDefault = it })
                             }
-                            if (state.accounts.size > 1) {
-                                HorizontalDivider(
-                                    thickness = 0.75.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.35f else 0.45f),
-                                )
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            haptics.warning()
-                                            confirmDelete = true
-                                        },
-                                    ) {
-                                        Text(
-                                            text = if (isZh) "刪除此帳戶" else "Delete Account",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.error.copy(alpha = 0.85f),
-                                        )
-                                    }
+                            // 例如公司代墊卡、家用共同帳戶：餘額照算，但不算進每月收支與預算
+                            val accKey = editing!!.id.toString()
+                            var inStats by remember(accKey) { mutableStateOf(accKey !in com.enwei.ledgerly.LedgerlyApp.repo.settings.value.statsExcluded) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(strings.tr("納入收支統計", "Count in income & spending", "収支集計に含める"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                                    Text(
+                                        strings.tr("關閉後這個帳戶的交易不算進每月收支、統計與預算，餘額照常計算", "Off: entries stay in the balance but not in monthly stats or budget", "オフにすると月次集計と予算から除外されます"),
+                                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                                    )
                                 }
+                                Switch(checked = inStats, onCheckedChange = { on ->
+                                    inStats = on
+                                    com.enwei.ledgerly.LedgerlyApp.repo.settings.update { st ->
+                                        st.copy(statsExcluded = if (on) st.statsExcluded - accKey else st.statsExcluded + accKey)
+                                    }
+                                })
                             }
+
+                        }
                         }
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+                // 刪除放在表單最底、灰色小字：要捲到最下面才看得到，不會誤按
+                if (isEditMode && state.accounts.size > 1) {
+                    Text(
+                        text = strings.tr("刪除這個帳戶", "Delete this account", "この口座を削除"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(CircleShape)
+                            .clickable { haptics.warning(); confirmDelete = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            // 表單比畫面長（例如信用卡）：提示下面還有欄位，點一下直接捲下去
+            val moreScope = androidx.compose.runtime.rememberCoroutineScope()
+            // 提示浮在表單底部，不佔版面：捲動時介面不會忽高忽低，捲到底也不會多出空白
+            val moreAlpha by androidx.compose.animation.core.animateFloatAsState(
+                if (formScroll.canScrollForward && formScroll.value < 40) 1f else 0f, label = "more_hint",
+            )
+            if (formScroll.maxValue > 0) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).graphicsLayer { alpha = moreAlpha }, contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape,
+                        color = glassPillTint,
+                        border = BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier.pressableScale(
+                            pressedScale = 0.95f,
+                            shape = CircleShape,
+                            haptic = HapticStyle.NONE,
+                            onClick = { moreScope.launch { formScroll.animateScrollTo(formScroll.maxValue) } },
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = strings.tr("下方還有更多欄位", "More fields below", "下にほかの項目があります"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Icon(Icons.Rounded.ExpandMore, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
             }
 
             Button(
@@ -653,35 +724,20 @@ fun AccountEditorModal(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(2.dp))
         }
     }
 
     if (confirmDelete && editing != null) {
-        GlassAlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(if (isZh) "刪除帳戶" else "Delete Account") },
-            text = {
-                Text(
-                    text = if (isZh) "確定要刪除「${editing.name}」嗎？歷史交易將保留並解除帳戶連結。"
-                    else "Delete \"${editing.name}\"? Transactions will be kept unlinked.",
-                )
+        ConfirmDeleteDialog(
+            title = strings.tr("刪除「${editing.name}」？", "Delete \"${editing.name}\"?", "「${editing.name}」を削除しますか？"),
+            message = strings.tr("已記下的交易會保留，只是不再連到這個帳戶。", "Entries are kept but no longer linked to this account.", "取引は残り、口座との紐付けだけ外れます。"),
+            onConfirm = {
+                haptics.rigidImpact()
+                onDeleteAccount(editing.id)
+                onDismiss()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.rigidImpact()
-                        onDeleteAccount(editing.id)
-                        confirmDelete = false
-                        onDismiss()
-                    },
-                ) {
-                    Text(if (isZh) "確認刪除" else "Delete", color = colors.error, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(strings.dismiss) }
-            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }
@@ -700,7 +756,7 @@ private fun AccountSectionLabel(
 }
 
 @Composable
-private fun AccountFormField(
+internal fun AccountFormField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -715,31 +771,28 @@ private fun AccountFormField(
     val fillTint = if (isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerLow.copy(alpha = 0.84f)
     val rimColor = if (isDark) Color.White.copy(alpha = 0.16f) else colors.outline.copy(alpha = 0.22f)
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
+    // 欄位高度跟著字的大小走（系統字體放大時不會擠），文字與外框比例一致
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FitText(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(fillTint)
-                .border(0.7.dp, rimColor, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp),
+                .border(0.7.dp, rimColor, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {
-                Text(
+                FitText(
                     text = placeholder,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             }
             BasicTextField(
@@ -747,7 +800,7 @@ private fun AccountFormField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(focusColor),
                 modifier = Modifier.fillMaxWidth(),
             )

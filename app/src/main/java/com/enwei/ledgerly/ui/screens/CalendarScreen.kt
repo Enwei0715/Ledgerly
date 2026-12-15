@@ -186,12 +186,23 @@ fun CalendarScreen(
         }
     }
 
-    val canCollapseCalendar by remember(selectedDayTx.size) {
+    // 只有「日曆收合後清單仍然放不下」才允許收合。原本用「清單現在能不能捲」判斷：
+    // 收合一點 → 清單變高 → 變成不能捲 → 自動展開 → 又能捲……來回抖動。
+    val collapseDeltaPx = with(density) { ((82 + weekCount * 54) - 50).dp.toPx() }
+    val canCollapseCalendar by remember(selectedDayTx.size, collapseDeltaPx) {
         derivedStateOf {
-            selectedDayTx.isNotEmpty() && (listState.canScrollForward || listState.canScrollBackward)
+            if (selectedDayTx.isEmpty()) return@derivedStateOf false
+            val info = listState.layoutInfo
+            val items = info.visibleItemsInfo
+            if (items.isEmpty()) return@derivedStateOf false
+            val allVisible = items.first().index == 0 && items.last().index == info.totalItemsCount - 1
+            if (!allVisible) return@derivedStateOf true
+            val contentH = items.last().offset + items.last().size - items.first().offset + info.afterContentPadding + info.beforeContentPadding
+            val viewportCollapsed = info.viewportSize.height + (1f - collapseAnim.value) * collapseDeltaPx
+            contentH > viewportCollapsed + 1f
         }
     }
-    LaunchedEffect(selectedDayTx.size, listState.canScrollForward, listState.canScrollBackward) {
+    LaunchedEffect(selectedDayTx.size, canCollapseCalendar) {
         if (!canCollapseCalendar && collapseAnim.value > 0.01f) {
             collapseAnim.animateTo(
                 targetValue = 0f,

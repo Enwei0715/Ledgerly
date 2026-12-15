@@ -1,5 +1,18 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.foundation.layout.asPaddingValues
+
+import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.statusBars
+
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+
+import androidx.compose.ui.layout.boundsInWindow
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
+import com.enwei.ledgerly.ui.components.FitText
 import android.annotation.SuppressLint
 import android.location.LocationManager
 import androidx.activity.compose.BackHandler
@@ -180,7 +193,9 @@ fun StatisticsMapScreen(
 
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
+    // 設成「不納入收支統計」的帳戶不算進來
     val activeTransactions = remember(
+        state.settings.statsExcluded,
         state.monthTransactions,
         state.transactions,
         statsRange,
@@ -199,13 +214,13 @@ fun StatisticsMapScreen(
                 state.transactions.filter { it.dateIso in lo..hi }
             }
             else -> state.monthTransactions
-        }
+        }.filter { it.accountId?.toString() !in state.settings.statsExcluded }
     }
     val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, isZh, customStartDate, customEndDate) {
         when (statsRange) {
-            "3M" -> if (isZh) "近 3 個月" else "3 Months"
-            "YEAR" -> if (isZh) "今年" else "This Year"
-            "ALL" -> if (isZh) "全部期間" else "All Time"
+            "3M" -> strings.tr("近 3 個月", "3 Months", "直近 3 か月")
+            "YEAR" -> strings.tr("今年", "This Year", "今年")
+            "ALL" -> strings.tr("全部期間", "All Time", "全期間")
             "CUSTOM" -> {
                 val lo = minOf(customStartDate, customEndDate)
                 val hi = maxOf(customStartDate, customEndDate)
@@ -324,17 +339,9 @@ fun StatisticsMapScreen(
         label = "stats_drawer_blur",
     )
 
-    val chartPalette = remember(ext.isDark, accentPrimary, colors.secondary, colors.tertiary) {
-        listOf(
-            accentPrimary,
-            colors.secondary,
-            Color(0xFF4F8CC9),
-            Color(0xFFE09F3E),
-            Color(0xFFD96B62),
-            Color(0xFF9C7CE0),
-        )
-    }
+    val chartPalette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
     var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
+    var pieBottomPx by remember { mutableStateOf(0) }
 
     val filteredTx = remember(activeTransactions, chartMode) {
         activeTransactions.filter { it.kind == chartMode }
@@ -421,7 +428,7 @@ fun StatisticsMapScreen(
                 ) {
                     LiquidGlassSurface(
                         shape = RoundedCornerShape(22.dp),
-                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+                        tint = com.enwei.ledgerly.ui.components.themedPanel(0.50f, 0.64f),
                         blurRadius = 26.dp,
                         borderOverride = BorderStroke(
                             0.8.dp,
@@ -443,11 +450,11 @@ fun StatisticsMapScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val opts = listOf(
-                                    "MONTH" to (if (isZh) "單月" else "Month"),
-                                    "3M" to (if (isZh) "近3月" else "3M"),
-                                    "YEAR" to (if (isZh) "今年" else "Year"),
-                                    "ALL" to (if (isZh) "全部" else "All"),
-                                    "CUSTOM" to (if (isZh) "自訂" else "Custom"),
+                                    "MONTH" to (strings.tr("單月", "Month", "月")),
+                                    "3M" to (strings.tr("近3月", "3M", "3か月")),
+                                    "YEAR" to (strings.tr("今年", "Year", "今年")),
+                                    "ALL" to (strings.tr("全部", "All", "すべて")),
+                                    "CUSTOM" to (strings.tr("自訂", "Custom", "カスタム")),
                                 )
                                 opts.forEach { (key, lbl) ->
                                     GlassFilterPill(
@@ -510,7 +517,7 @@ fun StatisticsMapScreen(
             var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
             val canCollapseStatsHero = selectedTab == 0 && slices.isNotEmpty()
             val canCollapseMap = false
-            val canCollapseActiveHero = canCollapseStatsHero
+            val canCollapseActiveHero = canCollapseStatsHero && selectedSliceName == null
 
             val snapStatsHero: (Float) -> Unit = remember(listState, canCollapseMap) {
                 { vy ->
@@ -609,10 +616,17 @@ fun StatisticsMapScreen(
             // Collapsible Centered Enlarged Donut Hero + Mini Pill on Tab 0
             if (selectedTab == 0 && slices.isNotEmpty()) {
                 val pickedSlice = slices.firstOrNull { it.name == selectedSliceName }
-                val sliceAngles = remember(slices) {
+                val sliceSweeps = remember(slices) {
+                    val minDeg = if (slices.size > 1) 14f else 360f
+                    val raw = slices.map { (it.pct * 360f).toFloat() }
+                    val small = raw.count { it < minDeg }
+                    val bigTotal = raw.filter { it >= minDeg }.sum().coerceAtLeast(0.001f)
+                    val room = (360f - small * minDeg).coerceAtLeast(0f)
+                    raw.map { if (it < minDeg) minDeg else it / bigTotal * room }
+                }
+                val sliceAngles = remember(sliceSweeps) {
                     var cur = -90f
-                    slices.map { sl ->
-                        val sw = (sl.pct * 360f).coerceAtLeast(3f)
+                    sliceSweeps.map { sw ->
                         val pair = cur to (cur + sw)
                         cur += sw
                         pair
@@ -634,6 +648,7 @@ fun StatisticsMapScreen(
                         .fillMaxWidth()
                         .height(containerHeightDp)
                         .padding(top = 2.dp, bottom = 2.dp)
+                        .onGloballyPositioned { pieBottomPx = it.boundsInWindow().bottom.toInt() }
                         .zIndex(2f),
                 ) {
                     if (heroOutT < 0.99f) {
@@ -662,7 +677,21 @@ fun StatisticsMapScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .pointerInput(chartMode) {
+                                        var dragged = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { dragged = 0f },
+                                            onHorizontalDrag = { _, d -> dragged += d },
+                                            onDragEnd = {
+                                                if (kotlin.math.abs(dragged) > 60.dp.toPx()) {
+                                                    haptics.toggle()
+                                                    chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
+                                                    selectedSliceName = null
+                                                }
+                                            },
+                                        )
+                                    }
+                                    .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -716,7 +745,8 @@ fun StatisticsMapScreen(
                                 val sweepFraction = donutSweepAnim.value
                                 Box(
                                     modifier = Modifier
-                                        .size(224.dp)
+                                        .padding(top = 2.dp, bottom = 10.dp)
+                                        .size(208.dp)
                                         .graphicsLayer {
                                             val s = 0.86f + 0.14f * sweepFraction
                                             scaleX = s
@@ -751,8 +781,8 @@ fun StatisticsMapScreen(
                                                 }
                                             },
                                     ) {
-                                        val baseStroke = 22.dp.toPx()
-                                        val diameter = min(size.width, size.height) - baseStroke - 10.dp.toPx()
+                                        val baseStroke = 20.dp.toPx()
+                                        val diameter = min(size.width, size.height) - baseStroke * 1.3f
                                         val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                                         drawArc(
                                             color = colors.onSurface.copy(alpha = if (ext.isDark) 0.06f else 0.07f),
@@ -769,7 +799,7 @@ fun StatisticsMapScreen(
                                             val isSel = pickedSlice?.name == slice.name
                                             val startAngle = sliceAngles[idx].first + gapDeg / 2f
                                             if (startAngle < maxSweepEnd) {
-                                                val sw = (slice.pct * 360f).coerceAtLeast(3f)
+                                                val sw = sliceSweeps[idx]
                                                 val fullSweep = (sw - gapDeg).coerceAtLeast(1.8f)
                                                 val visibleSweep = fullSweep.coerceAtMost((maxSweepEnd - startAngle).coerceAtLeast(0f))
                                                 val drawColor = if (pickedSlice == null || isSel) slice.color else slice.color.copy(alpha = 0.28f)
@@ -807,21 +837,28 @@ fun StatisticsMapScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
-                                            text = pickedSlice?.let { "${it.name} ${(it.pct * 100f).toInt()}%" }
+                                            text = pickedSlice?.name
                                                 ?: (if (chartMode == "EXPENSE") strings.expense else strings.income),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = pickedSlice?.color ?: colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurfaceVariant,
                                         )
                                         SpoilerMoneyText(
                                             amount = pickedSlice?.total ?: totalAmt,
                                             masked = masked,
                                             compact = false,
-                                            style = MaterialTheme.typography.titleLarge.tabular,
+                                            style = MaterialTheme.typography.headlineSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
                                             color = colors.onSurface,
+                                        )
+                                        Text(
+                                            text = pickedSlice?.let { "${(it.pct * 100f).toInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
+                                                ?: "${filteredTx.size} ${strings.tr("筆", "items", "件")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
                                         )
                                         if (pickedSlice != null) {
                                             Text(
-                                                text = if (isZh) "點中心還原" else "Tap to reset",
+                                                text = strings.tr("點中心還原", "Tap to reset", "中央をタップで戻す"),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1000,7 +1037,8 @@ fun StatisticsMapScreen(
                         fadeTop = collapseProgress > 0.05f || listState.canScrollBackward,
                         fadeBottom = false,
                     ),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                // 圓餅圖卡片和下方分類卡之間留出和卡片間距一致的空間
+                contentPadding = PaddingValues(top = if (selectedTab == 0 && slices.isNotEmpty()) 12.dp else 6.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (selectedTab) {
@@ -1099,12 +1137,10 @@ fun StatisticsMapScreen(
                                                                         .clip(CircleShape)
                                                                         .background(slice.color),
                                                                 )
-                                                                Text(
+                                                                FitText(
                                                                     text = slice.name,
                                                                     style = MaterialTheme.typography.titleSmall,
                                                                     color = colors.onSurface,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
                                                                 )
                                                             }
                                                             Text(
@@ -1127,7 +1163,7 @@ fun StatisticsMapScreen(
                                                                 color = colors.onSurface,
                                                             )
                                                             Text(
-                                                                text = if (isZh) "${slice.count} 筆" else "${slice.count}",
+                                                                text = strings.tr("${slice.count} 筆", "${slice.count}", "${slice.count} 件"),
                                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                                 color = colors.onSurfaceVariant,
                                                             )
@@ -1263,7 +1299,7 @@ fun StatisticsMapScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = if (isZh) "預算上限" else "Budget",
+                                                text = strings.tr("預算上限", "Budget", "予算上限"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1294,7 +1330,7 @@ fun StatisticsMapScreen(
                                     InsightMetricRow(
                                         label = strings.savingsRate,
                                         value = String.format("%.1f%%", savingsRate),
-                                        detail = if (isZh) "日均 ${strings.money(dailyAvg, masked = masked)}" else "Daily ${strings.money(dailyAvg, masked = masked)}",
+                                        detail = strings.tr("日均 ${strings.money(dailyAvg, masked = masked)}", "Daily ${strings.money(dailyAvg, masked = masked)}", "日平均 ${strings.money(dailyAvg, masked = masked)}"),
                                     )
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1314,7 +1350,7 @@ fun StatisticsMapScreen(
                                     InsightMetricRow(
                                         label = strings.topMerchant,
                                         value = topMerchantName,
-                                        detail = if (topMerchantCount > 0) (if (isZh) "$topMerchantCount 筆" else "$topMerchantCount visits") else "",
+                                        detail = if (topMerchantCount > 0) (strings.tr("$topMerchantCount 筆", "$topMerchantCount visits", "$topMerchantCount 回")) else "",
                                     )
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1332,9 +1368,9 @@ fun StatisticsMapScreen(
                                         color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.46f),
                                     )
                                     InsightMetricRow(
-                                        label = if (isZh) "平日與週末日均" else "Weekday vs Weekend",
-                                        value = if (isZh) "平日 ${strings.money(weekdayAvg, masked = masked)}" else "Wkday ${strings.money(weekdayAvg, masked = masked)}",
-                                        detail = if (isZh) "週末 ${strings.money(weekendAvg, masked = masked)}" else "Wkend ${strings.money(weekendAvg, masked = masked)}",
+                                        label = strings.tr("平日與週末日均", "Weekday vs Weekend", "平日と週末の日平均"),
+                                        value = strings.tr("平日 ${strings.money(weekdayAvg, masked = masked)}", "Wkday ${strings.money(weekdayAvg, masked = masked)}", "平日 ${strings.money(weekdayAvg, masked = masked)}"),
+                                        detail = strings.tr("週末 ${strings.money(weekendAvg, masked = masked)}", "Wkend ${strings.money(weekendAvg, masked = masked)}", "週末 ${strings.money(weekendAvg, masked = masked)}"),
                                     )
                                 }
                             }
@@ -1367,7 +1403,7 @@ fun StatisticsMapScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = if (isZh) "每日消費趨勢" else "Daily Spending Trend",
+                                                text = strings.tr("每日消費趨勢", "Daily Spending Trend", "日別の支出推移"),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
                                             )
@@ -1376,7 +1412,7 @@ fun StatisticsMapScreen(
                                                 color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
                                             ) {
                                                 Text(
-                                                    text = if (isZh) "最高 ${strings.money(maxDayAmt, masked = masked)}" else "Peak ${strings.money(maxDayAmt, masked = masked)}",
+                                                    text = strings.tr("最高 ${strings.money(maxDayAmt, masked = masked)}", "Peak ${strings.money(maxDayAmt, masked = masked)}", "最高 ${strings.money(maxDayAmt, masked = masked)}"),
                                                     style = MaterialTheme.typography.labelSmall.tabular,
                                                     color = accentPrimary,
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
@@ -1423,7 +1459,7 @@ fun StatisticsMapScreen(
                                                 color = colors.onSurfaceVariant,
                                             )
                                             Text(
-                                                text = if (isZh) "虛線為日均 ${strings.money(dailyAvg, masked = masked)}" else "Dashed avg ${strings.money(dailyAvg, masked = masked)}",
+                                                text = strings.tr("虛線為日均 ${strings.money(dailyAvg, masked = masked)}", "Dashed avg ${strings.money(dailyAvg, masked = masked)}", "点線は日平均 ${strings.money(dailyAvg, masked = masked)}"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1440,7 +1476,7 @@ fun StatisticsMapScreen(
 
                         // Top Payment Accounts Breakdown Card
                         val accountSpendRows = expenses
-                            .groupBy { it.accountName.ifBlank { if (isZh) "預設帳戶" else "Default" } }
+                            .groupBy { it.accountName.ifBlank { strings.tr("預設帳戶", "Default", "既定の口座") } }
                             .entries
                             .map { (acct, rows) -> acct to rows.sumOf { it.amount } }
                             .sortedByDescending { it.second }
@@ -1459,7 +1495,7 @@ fun StatisticsMapScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Text(
-                                            text = if (isZh) "帳戶支出分布" else "Spending by Account",
+                                            text = strings.tr("帳戶支出分布", "Spending by Account", "口座別の支出"),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.onSurface,
                                         )
@@ -1471,12 +1507,10 @@ fun StatisticsMapScreen(
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
-                                                    Text(
+                                                    FitText(
                                                         text = acct,
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         color = colors.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f),
                                                     )
                                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1517,7 +1551,7 @@ fun StatisticsMapScreen(
                             item {
                                 LedgerlyEmptyState(
                                     icon = Icons.Rounded.Map,
-                                    title = if (isZh) "此期間尚無消費地點足跡" else "No Location Footprints Yet",
+                                    title = strings.tr("此期間尚無消費地點足跡", "No Location Footprints Yet", "この期間の支出場所はまだありません"),
                                     description = if (isZh) {
                                         "在快速記帳或通知紀錄加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。"
                                     } else {
@@ -1578,19 +1612,15 @@ fun StatisticsMapScreen(
                                                                 modifier = Modifier.size(18.dp),
                                                             )
                                                             Column(modifier = Modifier.weight(1f)) {
-                                                                Text(
+                                                                FitText(
                                                                     text = place,
                                                                     style = MaterialTheme.typography.titleSmall,
                                                                     color = colors.onSurface,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
                                                                 )
-                                                                Text(
-                                                                    text = if (isZh) "$count 筆消費" else "$count visits",
+                                                                FitText(
+                                                                    text = strings.tr("$count 筆消費", "$count visits", "$count 回"),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = colors.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
                                                                 )
                                                             }
                                                         }
@@ -1640,21 +1670,19 @@ fun StatisticsMapScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                            contentDescription = if (isZh) "返回" else "Back",
+                                                            contentDescription = strings.tr("返回", "Back", "戻る"),
                                                             tint = accentPrimary,
                                                             modifier = Modifier.size(18.dp),
                                                         )
-                                                        Text(
+                                                        FitText(
                                                             text = activePlace,
                                                             style = MaterialTheme.typography.titleSmall,
                                                             fontWeight = FontWeight.Bold,
                                                             color = colors.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
                                                     Text(
-                                                        text = if (isZh) "${entries.size} 筆" else "${entries.size} visits",
+                                                        text = strings.tr("${entries.size} 筆", "${entries.size} visits", "${entries.size} 回"),
                                                         style = MaterialTheme.typography.labelSmall.tabular,
                                                         color = accentPrimary,
                                                     )
@@ -1691,14 +1719,24 @@ fun StatisticsMapScreen(
     }
 
     selectedSliceName?.let { activeCatName ->
-        val catEntries = filteredTx.filter { it.categoryMain == activeCatName }
+        val allCatEntries = filteredTx.filter { it.categoryMain == activeCatName }
+        // 子分類細項：同一個主分類底下再依子分類拆開，點一下只看那個子分類
+        var subPick by remember(activeCatName) { mutableStateOf<String?>(null) }
+        val subTotals = remember(allCatEntries) {
+            allCatEntries.groupBy { it.categorySub.ifBlank { activeCatName } }
+                .map { (k, l) -> Triple(k, l.sumOf { it.amount }, l.size) }
+                .sortedByDescending { it.second }
+        }
+        val catEntries = if (subPick == null) allCatEntries else allCatEntries.filter { it.categorySub.ifBlank { activeCatName } == subPick }
         val activeSlice = slices.firstOrNull { it.name == activeCatName }
-        GlassModalSheet(
+        SliceBelowPanel(
+            topPx = pieBottomPx,
             onDismissRequest = { selectedSliceName = null },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1725,7 +1763,7 @@ fun StatisticsMapScreen(
                             color = colors.onSurface,
                         )
                         Text(
-                            text = if (isZh) "${catEntries.size} 筆" else "${catEntries.size}",
+                            text = strings.tr("${catEntries.size} 筆", "${catEntries.size}", "${catEntries.size} 件"),
                             style = MaterialTheme.typography.labelMedium.tabular,
                             color = colors.onSurfaceVariant,
                         )
@@ -1743,12 +1781,46 @@ fun StatisticsMapScreen(
                     thickness = 0.75.dp,
                     color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
                 )
+                if (subTotals.size > 1 || (subTotals.size == 1 && subTotals[0].first != activeCatName)) {
+                    val catTotal = subTotals.sumOf { it.second }.coerceAtLeast(0.0001)
+                    val barColor = activeSlice?.color ?: accentPrimary
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(strings.tr("子分類細項", "Subcategories", "小分類の内訳"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        subTotals.forEach { (sub, total, cnt) ->
+                            val picked = subPick == sub
+                            val frac = (total / catTotal).toFloat()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (picked) barColor.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { haptics.toggle(); subPick = if (picked) null else sub }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (sub == activeCatName) strings.tr("未細分", "General", "未分類") else sub,
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = colors.onSurface, modifier = Modifier.weight(1f))
+                                    Text("${(frac * 100).toInt()}% · $cnt ${strings.tr("筆", "", "件")}  ", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                                    SpoilerMoneyText(amount = total, masked = masked, style = MaterialTheme.typography.labelLarge.tabular, color = colors.onSurface)
+                                }
+                                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = 0.07f))) {
+                                    Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)).height(5.dp).clip(CircleShape).background(barColor))
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f))
+                }
                 val catListState = rememberLazyListState()
+                // 「往下滑還有幾筆」浮在清單底部、不佔版面：捲動時清單高度不變，不會抖、捲軸也不會跳
+                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 LazyColumn(
                     state = catListState,
+                    contentPadding = PaddingValues(bottom = 22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
                         .verticalScrollbar(catListState)
                         .verticalEdgeFeather(
                             topFade = if (catListState.canScrollBackward) 10.dp else 0.dp,
@@ -1778,6 +1850,16 @@ fun StatisticsMapScreen(
                         }
                     }
                 }
+                val moreAlpha by animateFloatAsState(if (catListState.canScrollForward) 1f else 0f, label = "slice_more")
+                val lastVisible = catListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val more = (catEntries.size - 1 - lastVisible).coerceAtLeast(1)
+                Text(
+                    strings.tr("往下滑還有 $more 筆 ↓", "$more more below ↓", "下にあと $more 件 ↓"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = moreAlpha },
+                )
+                }
             }
         }
     }
@@ -1787,7 +1869,7 @@ fun StatisticsMapScreen(
         val isStart = pickingDateTarget == 1
         ThemedDatePickerDialog(
             initialDate = if (isStart) customStartDate else customEndDate,
-            title = if (isStart) (if (isZh) "選擇開始日期" else "Start Date") else (if (isZh) "選擇結束日期" else "End Date"),
+            title = if (isStart) (strings.tr("選擇開始日期", "Start Date", "開始日を選択")) else (strings.tr("選擇結束日期", "End Date", "終了日を選択")),
             isZh = isZh,
             onDismiss = { pickingDateTarget = 0 },
             onConfirm = { picked ->
@@ -1823,23 +1905,57 @@ private fun InsightMetricRow(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            Text(
+            FitText(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.tabular,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (detail.isNotBlank()) {
-                Text(
+                FitText(
                     text = detail,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+
+/** 圓餅下方的明細面板：從圓餅卡片底部往下展開，不蓋住圓餅，點別的扇形可以直接切換 */
+@Composable
+private fun SliceBelowPanel(
+    topPx: Int,
+    onDismissRequest: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val ext = com.enwei.ledgerly.ui.theme.LedgerlyTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val windowH: Int = androidx.compose.ui.platform.LocalView.current.rootView.height
+    val maxH: androidx.compose.ui.unit.Dp = with(density) { (windowH - topPx).coerceAtLeast(0).toDp() } - 6.dp
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.BottomCenter,
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.97f, 0.98f),
+            shadowElevation = 16.dp,
+            border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxH),
+        ) {
+            val swallow = remember {
+                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().nestedScroll(swallow).navigationBarsPadding().padding(top = 4.dp),
+                content = content,
+            )
         }
     }
 }

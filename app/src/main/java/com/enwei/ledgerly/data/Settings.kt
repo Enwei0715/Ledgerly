@@ -287,6 +287,10 @@ data class AppSettings(
     val stockPackages: Set<String> = emptySet(),
     /** 「偵測到的交易通知來源」裡按了「忽略」的 App，不再列出 */
     val notifIgnored: Set<String> = emptySet(),
+    /** 使用者說過「不用了」的國外商店地圖（國家代碼）：在那國不再自動詢問，設定裡仍可下載。 */
+    val storeMapDeclined: Set<String> = emptySet(),
+    /** 使用者自己關注的題材或關鍵字（例如「電動車」「NVIDIA」）：手機會另外查這些新聞 */
+    val newsTopics: Set<String> = emptySet(),
     val feeDiscount: Double = 1.0,
     val minFee: Double = 20.0,
     val usFee: Double = 0.0,
@@ -374,6 +378,10 @@ data class AppSettings(
     val toolPos: Map<String, String> = emptyMap(),
     /** 在 App 內關掉的通知種類（NoticeKind 名稱） */
     val noticeOff: Set<String> = emptySet(),
+    /** 每一筆自動記帳都通知（預設關：只有待確認、沒分類、被系統隱藏的才通知） */
+    val notifyEveryTxn: Boolean = false,
+    /** 桌面小工具外觀：0 跟著 App 的深淺色、1 淺色、2 深色 */
+    val widgetLook: Int = 0,
     /** 帳戶群組順序（AccountType 名稱） */
     val accountGroupOrder: List<String> = emptyList(),
     /** 帳戶群組自訂名稱 */
@@ -467,6 +475,8 @@ data class AppSettings(
     val stockAlertsOn: Boolean = true,
     /** 功能開關：不用的功能可以整個關掉（關掉後畫面、背景工作與通知都不出現） */
     val featureNotif: Boolean = true,
+    /** 已問過「解除通知隱藏」（Android 15+）：不論選需要或不需要，都不再自動跳出，之後從設定進入 */
+    val unhidePromptSeen: Boolean = false,
     /** 讀到付款通知時用手機位置推測店家（預設關閉） */
     val locationHints: Boolean = false,
     val featureStocks: Boolean = true,
@@ -655,6 +665,8 @@ class SettingsStore(context: Context) {
         notifPackages = prefs.getStringSet("notifPackages", emptySet())!!.toSet(),
         stockPackages = prefs.getStringSet("stockPackages", emptySet())!!.toSet(),
         notifIgnored = prefs.getStringSet("notifIgnored", emptySet())!!.toSet(),
+        storeMapDeclined = prefs.getStringSet("storeMapDeclined", emptySet())!!.toSet(),
+        newsTopics = prefs.getStringSet("newsTopics", emptySet())!!.toSet(),
         feeDiscount = prefs.getFloat("feeDiscount", 1f).toDouble(),
         minFee = prefs.getFloat("minFee", 20f).toDouble(),
         usFee = prefs.getFloat("usFee", 0f).toDouble(),
@@ -720,6 +732,8 @@ class SettingsStore(context: Context) {
         wideTools = prefs.getStringSet("wideTools", null)?.toSet() ?: AppSettings().wideTools,
         toolSizes = prefs.getStringSet("toolSizes", emptySet()).orEmpty().mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
         noticeOff = prefs.getStringSet("noticeOff", emptySet()).orEmpty().toSet(),
+        notifyEveryTxn = prefs.getBoolean("notifyEveryTxn", false),
+        widgetLook = prefs.getInt("widgetLook", 0),
         toolPos = prefs.getStringSet("toolPos", emptySet()).orEmpty().mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
         accountGroupOrder = prefs.getString("accountGroupOrder", "")!!.split(',').filter { it.isNotBlank() },
         seedCleaned = prefs.getBoolean("seedCleaned", false),
@@ -779,6 +793,7 @@ class SettingsStore(context: Context) {
         cashByDenom = prefs.getBoolean("cashByDenom", true),
         stockAlertsOn = prefs.getBoolean("stockAlertsOn", true),
         featureNotif = prefs.getBoolean("featureNotif", true),
+        unhidePromptSeen = prefs.getBoolean("unhidePromptSeen", false),
         locationHints = prefs.getBoolean("locationHints", false),
         featureStocks = prefs.getBoolean("featureStocks", true),
         featureSplit = prefs.getBoolean("featureSplit", true),
@@ -892,6 +907,8 @@ class SettingsStore(context: Context) {
             .putStringSet("notifPackages", s.notifPackages)
             .putStringSet("stockPackages", s.stockPackages)
             .putStringSet("notifIgnored", s.notifIgnored)
+            .putStringSet("storeMapDeclined", s.storeMapDeclined)
+            .putStringSet("newsTopics", s.newsTopics)
             .putFloat("feeDiscount", s.feeDiscount.toFloat())
             .putFloat("minFee", s.minFee.toFloat())
             .putFloat("usFee", s.usFee.toFloat())
@@ -944,6 +961,8 @@ class SettingsStore(context: Context) {
             .putStringSet("wideTools", s.wideTools)
             .putStringSet("toolSizes", s.toolSizes.map { "${it.key}=${it.value}" }.toSet())
             .putStringSet("noticeOff", s.noticeOff)
+            .putBoolean("notifyEveryTxn", s.notifyEveryTxn)
+            .putInt("widgetLook", s.widgetLook)
             .putStringSet("toolPos", s.toolPos.map { "${it.key}=${it.value}" }.toSet())
             .putString("accountGroupOrder", s.accountGroupOrder.joinToString(","))
             .putString("accountGroupNames", json.encodeToString(strMapSerializer, s.accountGroupNames))
@@ -1012,6 +1031,7 @@ class SettingsStore(context: Context) {
             .putBoolean("cashByDenom", s.cashByDenom)
             .putBoolean("stockAlertsOn", s.stockAlertsOn)
             .putBoolean("featureNotif", s.featureNotif)
+            .putBoolean("unhidePromptSeen", s.unhidePromptSeen)
             .putBoolean("locationHints", s.locationHints)
             .putBoolean("featureStocks", s.featureStocks)
             .putBoolean("featureSplit", s.featureSplit)

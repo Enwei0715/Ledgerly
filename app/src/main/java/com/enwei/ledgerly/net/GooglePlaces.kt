@@ -169,7 +169,7 @@ object PlaceSearch {
     fun place(s: com.enwei.ledgerly.core.places.StoreMap.Store) =
         Mapbox.Place(s.name + (s.branch?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "", s.lat, s.lon, s.meters)
 
-    /** [allowBuiltIn]：只有自動辨識（記帳當下推測店家）才用內建 Google，打字搜尋與批次找位置不用，保留每日額度 */
+    /** [allowBuiltIn]：自動辨識與新增交易時打字找店可用內建 Google（商店地圖找不到時才用）；批次找位置不用，保留每日額度 */
     suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8, allowBuiltIn: Boolean = false): List<Mapbox.Place> =
         withContext(Dispatchers.IO) { searchImpl(q, near, limit, allowBuiltIn) }
 

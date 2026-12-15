@@ -57,6 +57,9 @@ object QuickActions {
             return
         }
         if (com.enwei.ledgerly.core.HiddenNotice.isHidden(t.amount, t.note)) { notifyHidden(context, t, retry = false); return }
+        // 已確認、也有分類的交易不需要使用者處理：預設不通知（設定裡可改成每筆都通知）；
+        // 之後在通知上改分類、寫說明時（silent）仍會更新原本那則
+        if (!pending && !silent && (t.categoryId != null || t.type == TxnType.TRANSFER) && !repo.settings.value.notifyEveryTxn) return
         val cats = repo.db.categories().all().associateBy { it.id }
         val accs = repo.db.accounts().all().associateBy { it.id }
         val cat = t.categoryId?.let { id -> cats[id]?.let { c -> listOfNotNull(c.parentId?.let { cats[it]?.name }, c.name).joinToString("／") } }
@@ -70,10 +73,9 @@ object QuickActions {
         val amount = Money.withSymbol(t.amount, t.currency)
         val what = t.merchant?.takeIf { it.isNotBlank() }
         val budget = runCatching { repo.budgetUse(t.categoryId, t.date) }.getOrDefault(emptyList()).firstOrNull()
-        // 版型：標題「支出 $140・京都日式料理」，摘要「分類 · 帳戶」；展開後逐行列出，並附預算
+        // 版型：標題只放「支出 NT$140」（OPPO 等標題很短也看得到金額），
+        // 摘要「京都日式料理 · 餐飲 · 現金」；展開後再列時間、說明、預算
         val lines = listOfNotNull(
-            if (t.type != TxnType.TRANSFER) tr("分類") + "：" + (cat?.let(::tr) ?: tr("未分類")) else null,
-            tr("帳戶") + "：$account",
             tr("時間") + "：$date",
             t.note?.takeIf { it.isNotBlank() }?.let { tr("說明") + "：$it" },
             budget?.let { u ->
@@ -85,8 +87,8 @@ object QuickActions {
         )
         val b = AppNotices.builder(
             context, NoticeKind.RECORDED, notifId(t.id),
-            (if (pending) tr("待確認") + "・" else "") + "${tr(t.type.label)} $amount" + (what?.let { "・$it" } ?: ""),
-            listOfNotNull(if (t.type != TxnType.TRANSFER) (cat?.let(::tr) ?: tr("未分類")) else null, account).joinToString(" · "),
+            (if (pending) tr("待確認") + " · " else "") + "${tr(t.type.label)} $amount",
+            listOfNotNull(what, if (t.type != TxnType.TRANSFER) (cat?.let(::tr) ?: tr("未分類")) else null, account).joinToString(" · "),
             // 通知時間用發出的時間（交易時間已列在內容裡），才會排在最新的位置
             "txn/${t.id}", lines,
         ).setOnlyAlertOnce(silent)
@@ -123,7 +125,7 @@ object QuickActions {
         if (!AppNotices.allowed(context, NoticeKind.RECORDED)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val app = t.merchant ?: ""
-        val body = tr(if (retry) "請輸入金額" else "若是消費請輸入金額")
+        val body = tr(if (retry) "看不懂剛剛的金額，可以再輸入一次" else "如果是消費，可以直接在這裡輸入金額")
         val b = AppNotices.builder(context, NoticeKind.RECORDED, notifId(t.id), app + tr("的通知內容被系統隱藏"), body, "pending")
             .setOnlyAlertOnce(retry)
         val amountIntent = PendingIntent.getBroadcast(

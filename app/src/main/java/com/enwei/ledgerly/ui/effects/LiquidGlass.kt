@@ -1,5 +1,12 @@
 package com.enwei.ledgerly.ui.effects
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.draw.drawWithCache
 import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -48,7 +55,14 @@ import kotlin.math.roundToInt
 
 class GlassRecordingFlag(var active: Boolean = false)
 
-private class GlassOffsetHolder(var offset: Offset = Offset.Zero)
+/**
+ * 玻璃元件在畫面上的位置。用 State 存：位置一變（例如導覽列從下方滑入），
+ * 只會讓這塊玻璃重畫、取對位置的背景來霧化；以前用一般欄位，滑入時停在起點的取樣，
+ * 關掉待審核等彈窗後導覽列與「＋」看起來就沒有霧化。
+ */
+private class GlassOffsetHolder {
+    var offset by mutableStateOf(Offset.Zero)
+}
 
 class ModalBlurCoordinator {
     var activeCount by mutableIntStateOf(0)
@@ -84,35 +98,35 @@ fun LiquidGlassBackdrop(
     active: Boolean = true,
     content: @Composable BoxScope.(backdropSourceModifier: Modifier) -> Unit,
 ) {
-    if (!active) {
-        val disabledCtx = remember { LiquidGlassContext(null, null) }
-        CompositionLocalProvider(LocalLiquidGlassContext provides disabledCtx) {
-            Box(modifier = modifier) {
-                content(Modifier)
-            }
-        }
-        return
-    }
+    // 不論 active 與否都維持同一棵組件樹：以前 active 切換時會換成另一個分支，
+    // 整頁內容被重新掛載，關閉面板後「最近紀錄」會跳一下。
     val layer = rememberGraphicsLayer()
     val recordingFlag = remember { GlassRecordingFlag(false) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val activeState = rememberUpdatedState(active)
+    val disabledCtx = remember { LiquidGlassContext(null, null) }
+    val ctx = if (active) LiquidGlassContext(layer, rootCoords, recordingFlag) else disabledCtx
 
-    CompositionLocalProvider(
-        LocalLiquidGlassContext provides LiquidGlassContext(layer, rootCoords, recordingFlag),
-    ) {
+    CompositionLocalProvider(LocalLiquidGlassContext provides ctx) {
         Box(
             modifier = modifier.onGloballyPositioned { rootCoords = it },
         ) {
-            val sourceMod = Modifier.drawWithContent {
-                recordingFlag.active = true
-                try {
-                    layer.record {
-                        this@drawWithContent.drawContent()
+            val sourceMod = remember(layer, recordingFlag) {
+                Modifier.drawWithContent {
+                    if (!activeState.value) {
+                        drawContent()
+                        return@drawWithContent
                     }
-                } finally {
-                    recordingFlag.active = false
+                    recordingFlag.active = true
+                    try {
+                        layer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                    } finally {
+                        recordingFlag.active = false
+                    }
+                    drawLayer(layer)
                 }
-                drawLayer(layer)
             }
             content(sourceMod)
         }
@@ -127,7 +141,7 @@ fun LiquidGlassSurface(
         if (LedgerlyTheme.colors.brandLime == Color(0xFFE8ECEF)) {
             Color.White.copy(alpha = 0.11f)
         } else {
-            Color(0xFF1F2421).copy(alpha = 0.42f)
+            Color.White.copy(alpha = 0.075f) // 中性白玻璃，不帶綠色，顏色只來自背後
         }
     } else {
         if (LedgerlyTheme.colors.brandLime == Color(0xFFE8ECEF)) {
@@ -176,17 +190,11 @@ fun LiquidGlassSurface(
     val specularBrush = remember(borderHighlightAlpha, ext.isDark, colors.outline, isPureGlass) {
         if (ext.isDark) {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.18f),
-                0.18f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
-                0.82f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
-                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.28f else 0.24f),
+                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.16f else 0.13f),                0.30f to Color.White.copy(alpha = if (isPureGlass) 0.06f else 0.05f),                0.70f to Color.White.copy(alpha = if (isPureGlass) 0.10f else 0.08f),                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.34f else 0.28f),
             )
         } else {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = 0.62f),
-                0.18f to Color.White.copy(alpha = 0.34f),
-                0.82f to Color.White.copy(alpha = 0.34f),
-                1.00f to Color.White.copy(alpha = 0.78f),
+                0.00f to Color.White.copy(alpha = 0.55f),                0.30f to Color.White.copy(alpha = 0.26f),                0.70f to Color.White.copy(alpha = 0.40f),                1.00f to Color.White.copy(alpha = 0.85f),
             )
         }
     }
@@ -256,7 +264,7 @@ fun LiquidGlassSurface(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color.White.copy(alpha = if (ext.isDark) 0.032f else 0.11f)),
+                .background(Color.White.copy(alpha = if (ext.isDark) 0.022f else 0.08f)),
         )
         if (showGlossyHighlight) {
             Box(
@@ -264,16 +272,26 @@ fun LiquidGlassSurface(
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            0.00f to Color.White.copy(alpha = if (ext.isDark) 0.025f else 0.10f),
-                            0.05f to Color.Transparent,
-                            0.90f to Color.Transparent,
-                            1.00f to Color.White.copy(alpha = if (ext.isDark) 0.075f else 0.24f),
+                            // ColorOS 玻璃：上方幾乎透明，光往下方慢慢聚積，底部最亮
+                            0.00f to Color.White.copy(alpha = if (ext.isDark) 0.012f else 0.04f),
+                            0.45f to Color.White.copy(alpha = if (ext.isDark) 0.018f else 0.05f),
+                            0.80f to Color.White.copy(alpha = if (ext.isDark) 0.022f else 0.06f),
+                            1.00f to Color.White.copy(alpha = if (ext.isDark) 0.028f else 0.07f), // 下方亮度改由沿邊的內緣光負責，不再用直線漸層
                         ),
                     ),
             )
         }
 
         // Soft ColorOS rim border
+        // ColorOS 式邊緣：沒有描線，而是光從邊緣往內慢慢淡掉（下緣較亮、上緣幾乎沒有）
+        if (borderOverride == null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .softGlassEdge(shape, ext.isDark),
+            )
+        }
+
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -281,7 +299,7 @@ fun LiquidGlassSurface(
                     if (borderOverride != null) {
                         Modifier.border(borderOverride, shape)
                     } else {
-                        Modifier.border(width = 0.9.dp, brush = specularBrush, shape = shape)
+                        Modifier
                     },
                 ),
         )
@@ -302,7 +320,7 @@ fun FrostedGlassCard(
         if (LedgerlyTheme.colors.brandLime == Color(0xFFE8ECEF)) {
             Color.White.copy(alpha = 0.11f)
         } else {
-            Color(0xFF1F2421).copy(alpha = 0.42f)
+            Color.White.copy(alpha = 0.075f) // 中性白玻璃，不帶綠色，顏色只來自背後
         }
     } else {
         if (LedgerlyTheme.colors.brandLime == Color(0xFFE8ECEF)) {
@@ -344,17 +362,11 @@ fun FrostedGlassCard(
     val rimBrush = remember(ext.isDark, colors.outline, isPureGlass) {
         if (ext.isDark) {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.22f else 0.18f),
-                0.18f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
-                0.82f to Color.White.copy(alpha = if (isPureGlass) 0.11f else 0.09f),
-                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.28f else 0.24f),
+                0.00f to Color.White.copy(alpha = if (isPureGlass) 0.16f else 0.13f),                0.30f to Color.White.copy(alpha = if (isPureGlass) 0.06f else 0.05f),                0.70f to Color.White.copy(alpha = if (isPureGlass) 0.10f else 0.08f),                1.00f to Color.White.copy(alpha = if (isPureGlass) 0.34f else 0.28f),
             )
         } else {
             Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = 0.62f),
-                0.18f to Color.White.copy(alpha = 0.34f),
-                0.82f to Color.White.copy(alpha = 0.34f),
-                1.00f to Color.White.copy(alpha = 0.78f),
+                0.00f to Color.White.copy(alpha = 0.55f),                0.30f to Color.White.copy(alpha = 0.26f),                0.70f to Color.White.copy(alpha = 0.40f),                1.00f to Color.White.copy(alpha = 0.85f),
             )
         }
     }
@@ -441,20 +453,30 @@ fun FrostedGlassCard(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color.White.copy(alpha = if (ext.isDark) 0.032f else 0.11f)),
+                .background(Color.White.copy(alpha = if (ext.isDark) 0.022f else 0.08f)),
         )
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.025f else 0.10f),
-                        0.05f to Color.Transparent,
-                        0.90f to Color.Transparent,
-                        1.00f to Color.White.copy(alpha = if (ext.isDark) 0.075f else 0.24f),
+                        // ColorOS 玻璃：上方幾乎透明，光往下方慢慢聚積，底部最亮
+                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.012f else 0.04f),
+                        0.45f to Color.White.copy(alpha = if (ext.isDark) 0.018f else 0.05f),
+                        0.80f to Color.White.copy(alpha = if (ext.isDark) 0.022f else 0.06f),
+                        1.00f to Color.White.copy(alpha = if (ext.isDark) 0.028f else 0.07f), // 下方亮度改由沿邊的內緣光負責，不再用直線漸層
                     ),
                 ),
         )
+
+        // ColorOS 式邊緣：沒有描線，而是光從邊緣往內慢慢淡掉（下緣較亮、上緣幾乎沒有）
+        if (borderOverride == null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .softGlassEdge(shape, ext.isDark),
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -463,7 +485,7 @@ fun FrostedGlassCard(
                     if (borderOverride != null) {
                         Modifier.border(borderOverride, shape)
                     } else {
-                        Modifier.border(width = 0.9.dp, brush = rimBrush, shape = shape)
+                        Modifier
                     },
                 ),
         )
@@ -554,5 +576,77 @@ fun GlassInsetWell(
             .background(fill)
             .border(width = 0.5.dp, brush = hairline, shape = shape),
         content = content,
+    )
+}
+
+
+/**
+ * ColorOS 控制中心的玻璃邊緣，放大看是兩層連在一起的光：
+ * 1) 最外緣一道極細、清楚的反光（玻璃的切邊），下半圈最亮、上緣幾乎看不到；
+ * 2) 緊貼在內側、往中間平滑淡出的寬柔光（玻璃厚度造成的折射），同樣偏向下方。
+ * 兩層之間沒有暗縫，所以看起來是「邊緣」而不是「框線」。
+ */
+private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = this.drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+    val aPath = path.asAndroidPath()
+    fun grad(top: Float, mid: Float, low: Float, bottom: Float) = android.graphics.LinearGradient(
+        0f, 0f, 0f, size.height,
+        intArrayOf(
+            Color.White.copy(alpha = top).toArgb(),
+            Color.White.copy(alpha = mid).toArgb(),
+            Color.White.copy(alpha = low).toArgb(),
+            Color.White.copy(alpha = bottom).toArgb(),
+        ),
+        // 左右兩側：從上、下圓角往中段漸漸淡到完全沒有
+        floatArrayOf(0f, 0.32f, 0.62f, 1f),
+        android.graphics.Shader.TileMode.CLAMP,
+    )
+    val k = if (isDark) 1f else 1.6f
+    // 內側折射柔光（寬、平滑）
+    val glowBlur = 12.dp.toPx()
+    val glow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = glowBlur * 1.4f
+        maskFilter = android.graphics.BlurMaskFilter(glowBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        shader = grad(0.035f * k, 0.006f * k, 0.014f * k, 0.09f * k)
+    }
+    // 外緣切邊反光（極細、清楚），旁邊再帶一點點暈開，避免像描線
+    val rimW = 1.3.dp.toPx() // 裁切後可見約一半
+    val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = rimW
+        shader = grad(0.08f * k, 0f, 0f, 0.16f * k)
+    }
+    val rimHalo = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = rimW * 2.4f
+        maskFilter = android.graphics.BlurMaskFilter(1.6.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        shader = grad(0.035f * k, 0f, 0f, 0.08f * k)
+    }
+    onDrawBehind {
+        drawIntoCanvas { c ->
+            c.save()
+            c.clipPath(path)
+            c.nativeCanvas.drawPath(aPath, glow)
+            c.nativeCanvas.drawPath(aPath, rimHalo)
+            c.nativeCanvas.drawPath(aPath, rim)
+            c.restore()
+        }
+    }
+}
+
+
+/**
+ * 小元件（藥丸、晶片、分頁列）用的玻璃切邊：只有上緣和下緣有一點光，
+ * 左右兩側往中段淡到完全沒有，和大卡片的邊緣同一套語言。
+ */
+fun glassEdgeBrush(isDark: Boolean): Brush {
+    val k = if (isDark) 1f else 1.6f
+    return Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.10f * k),
+        0.32f to Color.Transparent,
+        0.62f to Color.Transparent,
+        1.00f to Color.White.copy(alpha = 0.20f * k),
     )
 }

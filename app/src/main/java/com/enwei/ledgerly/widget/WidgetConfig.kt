@@ -71,7 +71,7 @@ object WidgetConfig {
     /** 快捷按鈕：顯示文字、要打開的畫面（{cash} 換成現金帳戶 id）、文字顏色 */
     data class Btn(val label: String, val route: String, val color: Int)
     val BUTTONS = listOf(
-        Btn("－ 現金支出", "txn/0?type=EXPENSE&account={cash}", 0xFFF26D6D.toInt()),
+        Btn("－ 支出", "txn/0?type=EXPENSE", 0xFFF26D6D.toInt()),
         Btn("＋ 收入", "txn/0?type=INCOME", 0xFFE5B13A.toInt()),
         Btn("⇄ 轉帳", "txn/0?type=TRANSFER", 0xFF8C8C8C.toInt()),
         Btn("－ 記支出", "txn/0?type=EXPENSE", 0xFFF26D6D.toInt()),
@@ -182,91 +182,107 @@ private fun ConfigPage(start: WidgetCfg, onCancel: () -> Unit, onSave: (WidgetCf
         )
     }
 
+    var look by remember { mutableStateOf(com.enwei.ledgerly.LedgerlyApp.repo.settings.value.widgetLook) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .ambientGlassCanvas(ext.isDark),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = tr("自訂桌面小工具"),
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.onSurface,
-            )
-
-            FrostedGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Section("主要統計指標")
-                    FlowRow {
-                        WidgetConfig.METRIC_IDS.forEach { metricId ->
-                            val lbl = WidgetConfig.METRICS[metricId] ?: return@forEach
-                            Chip(lbl, cfg.metric == metricId) {
-                                cfg = cfg.copy(metric = metricId, period = if (metricId == 1) 0 else cfg.period)
-                            }
-                        }
-                    }
-
-                    if (cfg.metric != 1) {
-                        Section("統計期間")
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) {
+                Text(tr("自訂桌面小工具"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                Text(tr("調整後按「套用」，桌面上的這個小工具會馬上更新"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FrostedGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+                        Section("顯示的數字")
                         FlowRow {
-                            WidgetConfig.PERIODS.forEachIndexed { i, l ->
-                                Chip(l, cfg.period == i) { cfg = cfg.copy(period = i) }
+                            WidgetConfig.METRIC_IDS.forEach { metricId ->
+                                val lbl = WidgetConfig.METRICS[metricId] ?: return@forEach
+                                Chip(lbl, cfg.metric == metricId) {
+                                    cfg = cfg.copy(metric = metricId, period = if (metricId == 1) 0 else cfg.period)
+                                }
+                            }
+                        }
+                        if (cfg.metric != 1) {
+                            Section("統計期間")
+                            FlowRow {
+                                WidgetConfig.PERIODS.forEachIndexed { i, l ->
+                                    Chip(l, cfg.period == i) { cfg = cfg.copy(period = i) }
+                                }
+                            }
+                        }
+                        Section("內容")
+                        FlowRow {
+                            Chip("分類圓餅圖", cfg.showPie) { cfg = cfg.copy(showPie = !cfg.showPie) }
+                            Chip("收支明細列", cfg.showBreakdown) { cfg = cfg.copy(showBreakdown = !cfg.showBreakdown) }
+                        }
+                    }
+                }
+
+                FrostedGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+                        Section("快捷按鈕（最多 3 個，依點選順序排列）")
+                        FlowRow {
+                            // 「－ 記支出」和「－ 支出」重複，不再列出（舊設定仍可讀）
+                            WidgetConfig.BUTTONS.forEachIndexed { i, b ->
+                                if (i == 3 && 3 !in cfg.buttons) return@forEachIndexed
+                                val pos = cfg.buttons.indexOf(i)
+                                Chip(if (pos >= 0) "${pos + 1}  ${b.label}" else b.label, pos >= 0) {
+                                    cfg = cfg.copy(buttons = if (pos >= 0) cfg.buttons - i else (cfg.buttons + i).takeLast(3))
+                                }
                             }
                         }
                     }
-
-                    Section("顯示內容")
-                    FlowRow {
-                        Chip("分類圓餅圖", cfg.showPie) { cfg = cfg.copy(showPie = !cfg.showPie) }
-                        Chip("收支明細列", cfg.showBreakdown) { cfg = cfg.copy(showBreakdown = !cfg.showBreakdown) }
-                    }
                 }
-            }
 
-            FrostedGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Section("下方快捷按鈕（最多 3 個）")
-                    FlowRow {
-                        WidgetConfig.BUTTONS.forEachIndexed { i, b ->
-                            val pos = cfg.buttons.indexOf(i)
-                            Chip(if (pos >= 0) "${pos + 1}. ${b.label}" else b.label, pos >= 0) {
-                                cfg = cfg.copy(buttons = if (pos >= 0) cfg.buttons - i else (cfg.buttons + i).takeLast(3))
+                FrostedGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+                        Section("外觀（所有小工具）")
+                        FlowRow {
+                            listOf("跟著 App", "淺色", "深色").forEachIndexed { i, l ->
+                                Chip(l, look == i) {
+                                    look = i
+                                    com.enwei.ledgerly.LedgerlyApp.repo.settings.update { it.copy(widgetLook = i) }
+                                }
                             }
                         }
-                    }
-
-                    Section("毛玻璃不透明度")
-                    FlowRow {
-                        WidgetConfig.ALPHAS.forEach { a -> Chip("$a%", cfg.alpha == a) { cfg = cfg.copy(alpha = a) } }
+                        Section("背景不透明度")
+                        FlowRow {
+                            WidgetConfig.ALPHAS.forEach { a -> Chip("$a%", cfg.alpha == a) { cfg = cfg.copy(alpha = a) } }
+                        }
                     }
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
+            // 底部固定兩顆一樣高的按鈕：取消有外框，不會像一段文字
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(
                     onClick = onCancel,
-                    modifier = Modifier.weight(1f),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
+                    modifier = Modifier.weight(1f).height(48.dp),
                 ) {
-                    Text(tr("取消"), color = colors.onSurfaceVariant)
+                    Text(tr("取消"), color = colors.onSurface)
                 }
                 Button(
                     onClick = { onSave(cfg) },
                     enabled = cfg.buttons.isNotEmpty(),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(48.dp),
                 ) {
-                    Text(tr("套用至小工具"), fontWeight = FontWeight.SemiBold)
+                    Text(tr("套用"), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

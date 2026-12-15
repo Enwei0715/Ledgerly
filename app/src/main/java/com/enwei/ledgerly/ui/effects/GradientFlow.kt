@@ -131,59 +131,28 @@ fun Modifier.ambientGlassCanvas(isDark: Boolean): Modifier = composed {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@drawBehind
-
+            // ColorOS 控制中心式的「桌布光暈」：幾團很淡、很大的彩色柔光，
+            // 讓上面的玻璃卡片有顏色可以透，但不搶文字。
+            fun glow(c: Color, a: Float, cx: Float, cy: Float, r: Float) = drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent),
+                    center = Offset(w * cx, h * cy),
+                    radius = w * r,
+                ),
+            )
             if (isPureGlass) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = if (isDark) 0.13f else 0.72f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(w * 0.82f, h * 0.12f),
-                        radius = w * 1.15f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            secondaryGlow.copy(alpha = if (isDark) 0.10f else 0.42f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(w * 0.14f, h * 0.56f),
-                        radius = w * 1.05f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = if (isDark) 0.08f else 0.50f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(w * 0.78f, h * 0.88f),
-                        radius = w * 0.95f,
-                    ),
-                )
+                // 純淨透明：中性玻璃，配上低飽和的藍紫／暖珊瑚／青綠，像 ColorOS 的桌布
+                glow(Color(0xFF6C6CF0), if (isDark) 0.20f else 0.26f, 0.10f, 0.18f, 0.95f)
+                glow(Color(0xFFF07A5A), if (isDark) 0.15f else 0.22f, 0.92f, 0.46f, 0.90f)
+                glow(Color(0xFF3FBFA8), if (isDark) 0.12f else 0.18f, 0.12f, 0.82f, 0.85f)
+                glow(Color(0xFF8A5CF0), if (isDark) 0.14f else 0.20f, 0.88f, 0.96f, 0.80f)
+                glow(primaryGlow, if (isDark) 0.06f else 0.40f, 0.70f, 0.08f, 0.70f)
             } else {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = if (isDark) 0.055f else 0.10f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(w * 0.85f, h * 0.14f),
-                        radius = w * 1.45f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            secondaryGlow.copy(alpha = if (isDark) 0.045f else 0.085f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(w * 0.16f, h * 0.72f),
-                        radius = w * 1.40f,
-                    ),
-                )
+                // 其他主題：用主題色當主角，副色與一個暖色補位
+                glow(primaryGlow, if (isDark) 0.08f else 0.16f, 0.88f, 0.14f, 1.05f)
+                glow(secondaryGlow, if (isDark) 0.05f else 0.12f, 0.10f, 0.52f, 0.95f)
+                glow(Color(0xFFF08A5A), if (isDark) 0.08f else 0.12f, 0.90f, 0.78f, 0.85f)
+                glow(primaryGlow, if (isDark) 0.04f else 0.10f, 0.20f, 0.98f, 0.85f)
             }
         }
 }

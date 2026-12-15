@@ -2,12 +2,12 @@ import type { Env } from "./index";
 import type { NewsItem } from "./types";
 import { mergeCollected, type Store } from "./store";
 import { D1Store } from "./d1store";
-import { MODELS, pickTagBatch, usageDay, type AiDeps } from "./ai";
+import { MODELS, PIPELINE_SHARE, pickTagBatch, usageDay, type AiDeps } from "./ai";
 import { localTag } from "./localTag";
 import { markSingleSource } from "./dedupe";
 import { parseInbox } from "./collect";
 import { markOfficial } from "./official";
-import { blocksNeedingDigest, digestBlock, buildReport } from "./digest";
+import { blocksNeedingDigest, digestBlock, buildReport, fallbackReport } from "./digest";
 import { isTradingDay, taipeiDay } from "./holidays";
 import { publish, r2Bucket, type Bucket } from "./publish";
 
@@ -15,6 +15,10 @@ export type Step = "collect" | "tag" | "digest" | "report" | "publish" | "idle";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY_SEC = 86400;
 const RETAG_EVERY = 30 * MIN, REPORT_RETRY = 30 * MIN;
+/** 報告最早 07:30 產生；過了 08:30 還沒有報告，就排在標註與整理之前（避免一直被其他步驟擠掉） */
+const REPORT_FROM = 7 * 60 + 30, REPORT_DEADLINE = 8 * 60 + 30;
+/** 題材重點只整理今天與昨天（舊日期的重點不再重算，省下 Cron 與 AI 額度） */
+const DIGEST_DAYS = 2;
 /** 每次最多收幾段收件匣（每段約 80KB） */
 const INBOX_PER_TICK = 12, TAG_BATCHES = 2, KEEP_DAYS = 14, LOCAL_TAG_MAX = 400, PUBLISH_EVERY = 15 * MIN;
 
@@ -58,6 +62,12 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     return "collect";
   }
 
+  // 2. 報告逾時：排在其他步驟之前
+  const minutes = ((nowSec + 8 * 3600) % DAY_SEC) / 60;
+  const reportDue = minutes >= REPORT_FROM && isTradingDay(today) && !(await store.report(today))
+    && now - (await num("report.triedAt")) >= REPORT_RETRY;
+  if (reportDue && minutes >= REPORT_DEADLINE) return doReport(env, deps, store, today, nowSec, now);
+
   // 有新資料時每 15 分鐘至少發布一次：App 先拿到關鍵字標註的版本，不必等 AI 全部標完
   if ((await store.get("dirty")) === "1" && now - (await num("publish.at")) >= PUBLISH_EVERY) return doPublish(store, bucket, now);
 
@@ -88,11 +98,11 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     return "tag";
   }
 
-  // 4. 題材重點（最近 3 天；新聞有變動才檢查）
+  // 4. 題材重點（今天與昨天；新聞有變動才檢查）
   if ((await store.get("digest.dirty")) !== "0") {
-    const recent3 = await store.recent(nowSec - 3 * DAY_SEC);
+    const recentDays = await store.recent(nowSec - (DIGEST_DAYS - 1) * DAY_SEC - secOfDay(nowSec));
     const digests = await store.digests();
-    const blocks = blocksNeedingDigest(recent3, digests);
+    const blocks = blocksNeedingDigest(recentDays, digests);
     if (blocks.length) {
       for (const blk of blocks) await store.putDigest(await digestBlock(env, deps, blk.key, blk.items, digests.get(blk.key)));
       await dirty();
@@ -120,24 +130,30 @@ export async function tick(env: Env, now: number, store: Store = new D1Store(env
     }
   }
 
-  // 6. 公共市場報告（交易日台北 07:30 後；失敗每 30 分鐘重試）
-  const minutes = ((nowSec + 8 * 3600) % DAY_SEC) / 60;
-  if (minutes >= 7 * 60 + 30 && isTradingDay(today) && !(await store.report(today))
-      && now - (await num("report.triedAt")) >= REPORT_RETRY) {
-    await store.set("report.triedAt", String(now));
-    const recent2 = await store.recent(nowSec - 2 * DAY_SEC);
-    const digests = await store.digests();
-    const days = new Set([today, taipeiDay(nowSec - DAY_SEC)]);
-    const important = recent2.filter(i => i.tier === 2).sort((a, b) => b.importance - a.importance || b.epochSec - a.epochSec).slice(0, 30);
-    const r = await buildReport(env, deps, today, [...digests.values()].filter(x => days.has(x.day)), important);
-    if (r) { await store.putReport(r); await dirty(); }
-    return "report";
-  }
+  // 6. 公共市場報告（交易日台北 07:30 後；其他步驟都完成時先做，08:30 後見第 2 步）
+  if (reportDue) return doReport(env, deps, store, today, nowSec, now);
 
   // 7. 發布
   if ((await store.get("dirty")) === "1") return doPublish(store, bucket, now);
   return "idle";
 }
+
+/** 報告：AI 失敗時改用保底報告，交易日一定會有一份。 */
+async function doReport(env: Env, deps: AiDeps, store: Store, today: string, nowSec: number, now: number): Promise<Step> {
+  await store.set("report.triedAt", String(now));
+  const recent2 = await store.recent(nowSec - 2 * DAY_SEC);
+  const days = new Set([today, taipeiDay(nowSec - DAY_SEC)]);
+  const digests = [...(await store.digests()).values()].filter(x => days.has(x.day));
+  const important = recent2.filter(i => i.tier === 2).sort((a, b) => b.importance - a.importance || b.epochSec - a.epochSec).slice(0, 30);
+  const r = await buildReport(env, deps, today, digests, important);
+  if (!r) console.warn("report: AI unavailable, publishing fallback", today);
+  await store.putReport(r ?? fallbackReport(today, digests, important, now));
+  await store.set("dirty", "1");
+  return "report";
+}
+
+/** 台北時間當日已經過的秒數 */
+const secOfDay = (nowSec: number) => (nowSec + 8 * 3600) % DAY_SEC;
 
 async function doPublish(store: Store, bucket: Bucket, now: number): Promise<Step> {
   // 寫入成功才清除（失敗時下次重試）
@@ -168,7 +184,7 @@ async function aiAvailable(env: Env, deps: AiDeps): Promise<boolean> {
   for (const m of MODELS) {
     if (!(m.provider === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY)) continue;
     const u = await deps.usage.usageOf(day, m.model);
-    if (u.coolingUntil <= deps.now && u.tokens < m.dailyTokens * 0.95) return true;
+    if (u.coolingUntil <= deps.now && u.tokens < m.dailyTokens * PIPELINE_SHARE) return true;
   }
   return false;
 }

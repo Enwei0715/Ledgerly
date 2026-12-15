@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -145,6 +146,9 @@ fun AssetsScreen(
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
     onAddAccountAnchorBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    /** 新增帳戶視窗開關（導覽用：開著時導覽讓開，關掉才繼續） */
+    onAddSheetVisible: (Boolean) -> Unit = {},
+    addSheetHint: Pair<String, String>? = null,
     onAddAccountFull: (AddAccountRequest) -> Unit = { req ->
         val catKey = when (req.accountType) {
             AccountType.CASH -> "Cash"
@@ -166,6 +170,7 @@ fun AssetsScreen(
     val haptics = LocalLedgerlyHaptics.current
     val masked = state.settings.privacyMask
     var showAddSheet by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(showAddSheet) { onAddSheetVisible(showAddSheet) }
 
     val cashPositive = state.totalCashAssets.coerceAtLeast(0.0)
     val debtAbs = abs(state.totalCardDebt)
@@ -486,7 +491,7 @@ fun AssetsScreen(
                                                 color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
                                             ) {
                                                 Text(
-                                                    text = if (isZh) "${state.accounts.size} 帳戶" else "${state.accounts.size} accounts",
+                                                    text = strings.tr("${state.accounts.size} 帳戶", "${state.accounts.size} accounts", "${state.accounts.size} 口座"),
                                                     style = MaterialTheme.typography.labelSmall.tabular,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = accentPrimary,
@@ -601,11 +606,8 @@ fun AssetsScreen(
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .clip(CircleShape)
-                                                        .border(
-                                                            width = 1.dp,
-                                                            color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
-                                                            shape = CircleShape,
-                                                        ),
+                                                        // 沒有資料：淡淡的軌道底色，而不是一圈空框
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
                                                 )
                                             }
                                         }
@@ -697,7 +699,7 @@ fun AssetsScreen(
                             if (!state.isLoaded) {
                                 item {
                                     FrostedFlowLoadingCard(
-                                        caption = if (isZh) "載入帳戶與資產中…" else "Loading accounts & balances…",
+                                        caption = strings.tr("載入帳戶與資產中…", "Loading accounts & balances…", "口座と残高を読み込み中…"),
                                     )
                                 }
                             } else if (state.accounts.isEmpty()) {
@@ -735,13 +737,11 @@ fun AssetsScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
-                                                    Text(
+                                                    FitText(
                                                         text = groupTitle,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = colors.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
                                                         text = "${groupAccounts.size}",
@@ -821,6 +821,7 @@ fun AssetsScreen(
             state = state,
             initialAccount = null,
             onDismiss = { showAddSheet = false },
+            topHint = addSheetHint?.let { h -> { com.enwei.ledgerly.ui.components.WalkthroughPageHint(h.first, h.second) } },
             onAddAccount = onAddAccountFull,
             onUpdateAccount = { _, _ -> },
             onDeleteAccount = {},
@@ -960,21 +961,17 @@ private fun AccountRow(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
+                FitText(
                     text = account.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (metaText != null) {
-                    Text(
+                    FitText(
                         text = metaText,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1050,21 +1047,17 @@ private fun CreditCardRow(
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
+                    FitText(
                         text = account.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (account.subtitle.isNotBlank()) {
-                        Text(
+                        FitText(
                             text = account.subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

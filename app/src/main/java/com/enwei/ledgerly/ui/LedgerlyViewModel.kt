@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui
 
+import com.enwei.ledgerly.data.saveRecurring
+
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -91,6 +93,20 @@ data class UiTransaction(
     val dateIso: String,
     val timeText: String,
     val iconKey: String,
+)
+
+/** 新增股票交易表單的內容（買進或賣出）。fee / tax 為 null 時依手續費設定自動計算。 */
+data class TradeDraft(
+    val ticker: String,
+    val side: StockSide,
+    val shares: Double,
+    val price: Double,
+    val date: LocalDate,
+    val brokerAccountId: Long?,
+    val cashAccountId: Long?,
+    val fee: Double?,
+    val tax: Double?,
+    val note: String?,
 )
 
 data class UiAccount(
@@ -235,10 +251,10 @@ data class LedgerlyUiState(
         get() = transactions.filter { it.dateIso.startsWith(selectedPeriodPrefix) }
 
     val monthlyIncome: Double
-        get() = monthTransactions.filter { it.kind == "INCOME" }.sumOf { it.amount }
+        get() = monthTransactions.filter { it.kind == "INCOME" && it.accountId?.toString() !in settings.statsExcluded }.sumOf { it.amount }
 
     val monthlyExpense: Double
-        get() = monthTransactions.filter { it.kind == "EXPENSE" }.sumOf { it.amount }
+        get() = monthTransactions.filter { it.kind == "EXPENSE" && it.accountId?.toString() !in settings.statsExcluded }.sumOf { it.amount }
 
     val monthlyBalance: Double
         get() = monthlyIncome - monthlyExpense
@@ -635,8 +651,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 ticker = sym,
                 name = name,
                 market = market,
-                sector = if (market == Market.TW) (if (sym.startsWith("00")) "ETF" else "TWSE") else "US",
-                exchange = if (market == Market.TW) "TWSE" else "NASDAQ/NYSE",
+                sector = if (market == Market.TW) (if (sym.startsWith("00")) "ETF" else "TWSE") else stockVenue(sym),
+                exchange = if (market == Market.TW) "TWSE" else stockVenue(sym),
                 price = price,
                 previousClose = prev,
                 changePct = chgPct,
@@ -785,6 +801,49 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val srcAcc = allAccs.firstOrNull { it.name == accountName }
                 ?: allAccs.firstOrNull { it.type != AccountType.LOAN }
 
+            if (kind == "SPLIT" || kind == "SPLIT_IN") {
+                // 分帳：支出時我先付全額，好友那幾份記成他們欠我；收入（代收）時錢先進我帳戶，好友那幾份記成我欠他們。
+                // 每人金額由畫面算好（預設平分、零頭由我負擔，也可自訂）；舊格式只有名字時改用平分。
+                val income = kind == "SPLIT_IN"
+                val entries = iouContact.split('\u001F').map { it.trim() }.filter { it.isNotBlank() }
+                val named = entries.map { e ->
+                    val parts = e.split('\u001E')
+                    parts[0].trim() to parts.getOrNull(1)?.toLongOrNull()
+                }.filter { it.first.isNotBlank() }.distinctBy { it.first }
+                if (named.isNotEmpty()) {
+                    val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
+                    val wanted = named.map { (n, m) -> n to (m ?: equalEach) }
+                    if (wanted.sumOf { it.second } <= minor) {
+                        val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
+                        val type = if (income) TxnType.INCOME else TxnType.EXPENSE
+                        val catId = resolveOrCreateCategory(type, catMain, catSub)
+                        val accId = srcAcc?.id ?: repo.saveAccount(
+                            AccountEntity(name = accountName.ifBlank { "現金" }, type = AccountType.CASH, currency = repo.settings.value.baseCurrency),
+                        )
+                        val txnId = repo.saveWithSplits(
+                            TxnEntity(
+                                type = type,
+                                amount = minor,
+                                currency = repo.settings.value.baseCurrency,
+                                accountId = accId,
+                                categoryId = catId,
+                                merchant = merchant.takeIf { it.isNotBlank() && it != "No Store" },
+                                note = note.takeIf { it.isNotBlank() },
+                                date = millis,
+                                source = TxnSource.MANUAL,
+                                status = TxnStatus.CONFIRMED,
+                            ),
+                            shares = shares,
+                        )
+                        // 好友同步目前只支援「我先付」的分帳；代收先只記在自己的帳上
+                        if (!income && Cloud.user.value != null) {
+                            Friends.afterSave(txnId, total = minor, shares = shares)
+                        }
+                        return@launch
+                    }
+                }
+            }
+
             if (kind == "IOU") {
                 val contactName = iouContact.trim().ifBlank { "好友" }
                 val loanId = repo.debtPerson(contactName)
@@ -836,7 +895,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 Friends.afterSave(txnId)
             }
             val appCtx = getApplication<Application>()
-            if (repo.settings.value.locationHints && PlaceHints.hasPermission(appCtx)) {
+            if (repo.settings.value.mapModule && PlaceHints.hasPermission(appCtx)) {
                 viewModelScope.launch(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(4_000) { PlaceHints.current(appCtx) }?.let { loc ->
                         PlaceHints.record(appCtx, txnId, loc)
@@ -962,6 +1021,70 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** 批次刪除：回傳刪掉的原始資料，給「復原」用 */
+    fun deleteTransactions(ids: Collection<Long>, onDeleted: (List<TxnEntity>) -> Unit = {}) {
+        viewModelScope.launch {
+            val gone = ids.mapNotNull { repo.getTxn(it) }
+            gone.forEach { repo.deleteTxn(it.id) }
+            onDeleted(gone)
+        }
+    }
+
+    fun restoreTransactions(list: List<TxnEntity>) {
+        viewModelScope.launch { list.forEach { repo.restoreTxn(it) } }
+    }
+
+    /** 批次改分類（轉帳不改）／改帳戶 */
+    fun setCategoryFor(ids: Collection<Long>, categoryId: Long) {
+        viewModelScope.launch {
+            ids.mapNotNull { repo.getTxn(it) }.filter { it.type != TxnType.TRANSFER }
+                .forEach { repo.saveTxn(it.copy(categoryId = categoryId)) }
+        }
+    }
+
+    fun setAccountFor(ids: Collection<Long>, accountId: Long) {
+        viewModelScope.launch {
+            ids.mapNotNull { repo.getTxn(it) }.forEach { repo.saveTxn(it.copy(accountId = accountId)) }
+        }
+    }
+
+    /** 待審核批次：確認或略過選取的項目 */
+    fun confirmPendingIds(ids: Collection<Long>) {
+        viewModelScope.launch {
+            ids.mapNotNull { repo.getTxn(it) }.forEach { repo.saveTxn(it.copy(status = TxnStatus.CONFIRMED)) }
+        }
+    }
+
+    fun dismissPendingIds(ids: Collection<Long>) {
+        viewModelScope.launch { ids.forEach { repo.deleteTxn(it) } }
+    }
+
+    /** 從一筆交易建立每月固定：下個月同一天開始，不會重複記這個月。回傳下次日期。 */
+    fun makeRecurringFrom(id: Long, onDone: (java.time.LocalDate) -> Unit = {}) {
+        viewModelScope.launch {
+            val t = repo.getTxn(id) ?: return@launch
+            val d = java.time.Instant.ofEpochMilli(t.date).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val next = com.enwei.ledgerly.core.Recurrence.dayInMonth(java.time.YearMonth.from(d).plusMonths(1), d.dayOfMonth)
+            val cats = repo.db.categories().all().associateBy { it.id }
+            val name = t.merchant?.takeIf { it.isNotBlank() } ?: t.categoryId?.let { cats[it]?.name } ?: "固定支出"
+            repo.saveRecurring(com.enwei.ledgerly.data.RecurringEntity(
+                name = name, type = t.type, amount = t.amount, currency = t.currency, accountId = t.accountId,
+                categoryId = t.categoryId, note = t.note, dayOfMonth = d.dayOfMonth, anchorDate = next.toEpochDay(),
+            ))
+            onDone(next)
+        }
+    }
+
+    /** 調整餘額：輸入實際餘額，改期初餘額讓帳面對上，不產生收支紀錄 */
+    fun adjustBalance(accountId: Long, actual: Double) {
+        viewModelScope.launch {
+            val acc = repo.db.accounts().all().firstOrNull { it.id == accountId } ?: return@launch
+            val current = uiState.value.accounts.firstOrNull { it.id == accountId }?.balance ?: return@launch
+            val diff = Money.toMinor(actual) - Money.toMinor(current)
+            if (diff != 0L) repo.saveAccount(acc.copy(initialBalance = acc.initialBalance + diff))
+        }
+    }
+
     fun restoreTransaction(t: TxnEntity) {
         viewModelScope.launch {
             repo.restoreTxn(t)
@@ -977,6 +1100,15 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun dismissPendingItem(item: UiPendingLog) {
         viewModelScope.launch {
             repo.deleteTxn(item.id)
+        }
+    }
+
+    /** 使用者標記「是廣告」：刪掉這筆並記住關鍵詞，之後同 App 的同類推播自動略過 */
+    fun markPendingAsPromo(item: UiPendingLog, onDone: (List<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val words = runCatching { repo.learnPromo(item.raw) }.getOrDefault(emptyList())
+            repo.deleteTxn(item.id)
+            onDone(words)
         }
     }
 
@@ -997,7 +1129,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val descText = buildString {
                 if (req.bankNameOrCode.isNotBlank()) append(req.bankNameOrCode.trim())
                 if (req.description.isNotBlank()) {
-                    if (isNotEmpty()) append(" · ")
+                    if (isNotEmpty()) append("　")
                     append(req.description.trim())
                 }
             }.ifBlank { null }
@@ -1088,6 +1220,81 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** 匯入券商成交明細 CSV；同一筆重複匯入會略過。回傳訊息給畫面顯示 */
+    fun importBrokerCsv(uri: android.net.Uri, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val bytes = getApplication<android.app.Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("讀不到檔案")
+                // 台灣券商常用 Big5，先試 UTF-8，出現亂碼再改用 Big5
+                val utf = bytes.toString(Charsets.UTF_8)
+                val text = if ('\uFFFD' in utf) runCatching { String(bytes, charset("Big5")) }.getOrDefault(utf) else utf
+                val res = com.enwei.ledgerly.core.BrokerCsv.parse(text)
+                if (res.missing.isNotEmpty()) return@runCatching "找不到這些欄位：${res.missing.joinToString("、")}。可以先用 Excel 把表頭改成「日期、代號、買賣、股數、價格」再匯入。"
+                val broker = repo.db.accounts().all().firstOrNull { it.type == AccountType.BROKERAGE && !it.archived }?.id
+                val existing = repo.db.stocks().allTrades().mapNotNull { it.externalKey }.toSet()
+                var added = 0
+                res.rows.forEach { r ->
+                    val key = com.enwei.ledgerly.core.BrokerCsv.key(r)
+                    if (key in existing) return@forEach
+                    val id = repo.db.stocks().insertTrade(StockTradeEntity(
+                        market = r.market, symbol = r.symbol, name = r.name, side = r.side, shares = r.shares, price = r.price,
+                        fee = r.fee, tax = r.tax, currency = if (r.market == Market.TW) "TWD" else "USD",
+                        date = r.date.toEpochDay(), brokerAccountId = broker, source = TxnSource.IMPORT, externalKey = key,
+                    ))
+                    if (id > 0) added++
+                }
+                buildString {
+                    append("已匯入 $added 筆")
+                    val dup = res.rows.size - added
+                    if (dup > 0) append("，$dup 筆之前已匯入過")
+                    if (res.skipped > 0) append("，${res.skipped} 行不是成交紀錄已略過")
+                }
+            }.getOrElse { "匯入失敗：${it.message ?: "檔案格式看不懂"}" }
+            onDone(msg)
+        }
+    }
+
+    fun addTrade(d: TradeDraft) {
+        viewModelScope.launch {
+            val q = d.ticker.trim().uppercase()
+            val symbol = if (q.all { it.isDigit() || it.isLetter() || it == '-' || it == '.' }) q else {
+                TwData.search(getApplication(), q, 1).firstOrNull()?.code ?: q
+            }
+            val market = marketOf(symbol)
+            val name = TwData.nameOf(symbol) ?: stocksName(symbol) ?: symbol
+            val broker = d.brokerAccountId?.let { id -> repo.db.accounts().all().firstOrNull { it.id == id } }
+            val base = repo.settings.value.feeSettings
+            val fees = broker?.feeDiscount?.let { base.copy(discount = it) } ?: base
+            val (autoFee, autoTax) = StockCalc.estimate(market, symbol, d.side, d.shares, d.price, fees)
+            repo.saveTrade(
+                StockTradeEntity(
+                    market = market,
+                    symbol = symbol,
+                    name = name,
+                    side = d.side,
+                    shares = d.shares,
+                    price = d.price,
+                    fee = d.fee ?: autoFee,
+                    tax = d.tax ?: autoTax,
+                    currency = if (market == Market.TW) "TWD" else "USD",
+                    date = d.date.toEpochDay(),
+                    brokerAccountId = d.brokerAccountId
+                        ?: repo.db.accounts().all().firstOrNull { it.type == AccountType.BROKERAGE && !it.archived }?.id,
+                    cashAccountId = d.cashAccountId,
+                    note = d.note?.takeIf { it.isNotBlank() },
+                    source = TxnSource.MANUAL,
+                ),
+            )
+            if (d.side == StockSide.BUY && symbol !in repo.settings.value.watchlist) {
+                repo.settings.update { it.copy(watchlist = it.watchlist + symbol) }
+            }
+            runCatching { SyncWorker.refreshQuotes(repo) }
+        }
+    }
+
+    private fun stocksName(symbol: String): String? =
+        uiState.value.stocks.firstOrNull { it.ticker.equals(symbol, ignoreCase = true) }?.name?.takeIf { it.isNotBlank() }
+
     fun addHolding(tickerOrName: String, shares: Int, avgPrice: Double) {
         viewModelScope.launch {
             val q = tickerOrName.trim().uppercase()
@@ -1126,6 +1333,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val next = if (sym in st.watchlist) st.watchlist - sym else st.watchlist + sym
             st.copy(watchlist = next)
         }
+        // 剛加入自選：立刻抓一次報價與走勢，不必等使用者手動重新整理
+        if (sym in repo.settings.value.watchlist) viewModelScope.launch {
+            runCatching { com.enwei.ledgerly.work.SyncWorker.refreshQuotes(repo) }
+            refreshStockSparklines()
+        }
     }
 
     fun savePriceAlert(ticker: String, above: Double, below: Double, enabled: Boolean) {
@@ -1140,13 +1352,17 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addSplit(friendName: String, title: String, totalAmount: Double) {
+    /**
+     * 多人分帳（由我先付全額）：[friendShares] 為每位好友應付的金額（最小單位），
+     * 我的部分 = 總額 − 好友合計，由 Repository.saveWithSplits 拆成支出與代墊。
+     */
+    fun addSplit(title: String, totalMinor: Long, friendShares: List<Pair<String, Long>>) {
+        val parts = friendShares.filter { it.first.isNotBlank() && it.second > 0L }
+        if (totalMinor <= 0L || parts.isEmpty() || parts.sumOf { it.second } > totalMinor) return
         viewModelScope.launch {
-            val personId = repo.debtPerson(friendName.trim().ifBlank { "好友" })
+            val shares = parts.map { (name, minor) -> repo.debtPerson(name.trim()) to minor }
             val allAccs = repo.db.accounts().all().filter { !it.archived && it.type != AccountType.LOAN }
             val payAccId = repo.settings.value.defaultAccountId ?: allAccs.firstOrNull()?.id
-            val totalMinor = Money.toMinor(totalAmount.coerceAtLeast(1.0))
-            val friendShareMinor = totalMinor / 2L
             val txnId = repo.saveWithSplits(
                 TxnEntity(
                     type = TxnType.EXPENSE,
@@ -1158,10 +1374,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     source = TxnSource.MANUAL,
                     status = TxnStatus.CONFIRMED,
                 ),
-                shares = listOf(personId to friendShareMinor),
+                shares = shares,
             )
             if (Cloud.user.value != null) {
-                Friends.afterSave(txnId, total = totalMinor, shares = listOf(personId to friendShareMinor))
+                Friends.afterSave(txnId, total = totalMinor, shares = shares)
             }
         }
     }
@@ -1266,28 +1482,6 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val uriMatch = Regex("""friend/([A-Za-z0-9]{4,12})""", RegexOption.IGNORE_CASE).find(trimmed)
         if (uriMatch != null) return uriMatch.groupValues[1].uppercase()
         return trimmed.uppercase().filter { it.isLetterOrDigit() }
-    }
-
-    fun settleAllSplits() {
-        viewModelScope.launch {
-            val loanBalances = repo.db.accounts().all().filter { it.type == AccountType.LOAN && !it.archived }
-            val currentMap = uiState.value.friends.associateBy { it.accountId }
-            val payAcc = repo.db.accounts().all().firstOrNull { !it.archived && it.type != AccountType.LOAN }?.id ?: return@launch
-            loanBalances.forEach { acc ->
-                val net = currentMap[acc.id]?.netSigned ?: 0.0
-                if (abs(net) >= 1.0) {
-                    val minor = Money.toMinor(abs(net))
-                    repo.recordDebtMove(
-                        loanId = acc.id,
-                        otherId = payAcc,
-                        amount = minor,
-                        interest = 0L,
-                        date = LocalDate.now(),
-                        incoming = net > 0,
-                    )
-                }
-            }
-        }
     }
 
     fun refreshMarketAndNews(silent: Boolean = false) {
@@ -1692,25 +1886,17 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun recentMerchantPresets(): List<String> {
-        val fromTx = uiState.value.transactions.map { it.merchantLocation }.filter { it.isNotBlank() }.distinct().take(4)
+        // 只取真正的店家：轉帳、借貸的「代墊／代收／還款」等標記不算商家
+        val bookkeepingTags = listOf("代墊", "代收", "還款", "轉帳", "收款", "分帳", "共用帳")
+        val fromTx = uiState.value.transactions
+            .filter { it.kind == "EXPENSE" || it.kind == "INCOME" }
+            .map { it.merchantLocation.trim() }
+            .filter { m -> m.isNotBlank() && bookkeepingTags.none { m.startsWith(it) } }
+            .distinct().take(4)
         return if (fromTx.isNotEmpty()) fromTx else listOf("7-ELEVEN", "全聯福利中心", "星巴克", "台北捷運")
     }
 
-    private fun iconKeyForCategory(sub: String, kind: String): String {
-        val s = sub.lowercase(Locale.ROOT)
-        return when {
-            kind == "TRANSFER" -> "swap_horiz"
-            kind == "IOU" -> "group"
-            kind == "INCOME" -> "payments"
-            "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
-            "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
-            "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
-            "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
-            "娛" in s || "電影" in s || "leisure" in s -> "movie"
-            "居" in s || "房租" in s || "水電" in s -> "home"
-            else -> "payments"
-        }
-    }
+    private fun iconKeyForCategory(sub: String, kind: String): String = categoryIconKey(sub, kind)
 
     private fun formatTimeAgo(diffMs: Long): String {
         val mins = (diffMs / 60_000L).coerceAtLeast(1L)
@@ -1771,5 +1957,45 @@ class LedgerlyViewModelFactory(private val application: Application) : ViewModel
             return LedgerlyViewModel(application) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}
+
+/** 交易所簡稱：依代號後綴（.T 東證、.KS／.KQ 韓國），其餘英文代號為美股 */
+internal fun stockVenue(sym: String): String {
+    val u = sym.uppercase()
+    return when {
+        u.endsWith(".T") -> "TSE"
+        u.endsWith(".KS") -> "KOSPI"
+        u.endsWith(".KQ") -> "KOSDAQ"
+        u.endsWith(".HK") -> "HKEX"
+        else -> "US"
+    }
+}
+
+/** 報價的原幣符號：非台股的報價是當地貨幣，不能套台幣格式 */
+internal fun stockCurrencySymbol(sym: String): String {
+    val u = sym.uppercase()
+    return when {
+        u.endsWith(".T") -> "¥"
+        u.endsWith(".KS") || u.endsWith(".KQ") -> "₩"
+        u.endsWith(".HK") -> "HK$"
+        else -> "US$"
+    }
+}
+
+/** 分類名稱對應的圖示（交易列和選分類用同一套） */
+fun categoryIconKey(sub: String, kind: String): String {
+    val s = sub.lowercase(Locale.ROOT)
+    return when {
+        kind == "TRANSFER" -> "swap_horiz"
+        kind == "IOU" -> "group"
+        kind == "INCOME" -> "payments"
+        "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
+        "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
+        "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
+        "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
+        "娛" in s || "電影" in s || "leisure" in s -> "movie"
+        "居" in s || "房租" in s || "水電" in s -> "home"
+        else -> "payments"
     }
 }

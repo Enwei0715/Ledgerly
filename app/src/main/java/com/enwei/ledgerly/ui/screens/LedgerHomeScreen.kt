@@ -1,5 +1,19 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.material.icons.rounded.Close
+import com.enwei.ledgerly.ui.components.iconForKey
+import com.enwei.ledgerly.ui.components.themedPanel
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Category
+
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+
+import androidx.compose.foundation.layout.statusBarsPadding
+
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -87,6 +101,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -143,6 +158,8 @@ import kotlin.math.roundToInt
 @Composable
 fun LedgerHomeScreen(
     state: LedgerlyUiState,
+    /** 帳本是目前看到的頁面、上面沒有開其他畫面 */
+    isForeground: Boolean = true,
     onSelectPeriod: (Int, Int) -> Unit,
     onTogglePrivacyMask: () -> Unit,
     onQuickAdd: () -> Unit,
@@ -155,9 +172,14 @@ fun LedgerHomeScreen(
     onSaveMonthlyBudget: (Long) -> Unit = {},
     onDeleteTransaction: (UiTransaction) -> Unit,
     onEditTransaction: (UiTransaction) -> Unit = {},
+    onDeleteMany: (List<UiTransaction>) -> Unit = {},
+    onMakeRecurring: (UiTransaction) -> Unit = {},
+    onSetCategoryMany: (List<Long>, Long) -> Unit = { _, _ -> },
+    onSetAccountMany: (List<Long>, Long) -> Unit = { _, _ -> },
     onHeroAnchorBounds: (Rect) -> Unit = {},
     onSettingsAnchorBounds: (Rect) -> Unit = {},
     onSplitAnchorBounds: (Rect) -> Unit = {},
+    onReviewAnchorBounds: (Rect) -> Unit = {},
     onHeroCollapsed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -170,6 +192,12 @@ fun LedgerHomeScreen(
     var periodDrawerOpen by remember { mutableStateOf(false) }
     var pickerYear by remember(state.selectedYear) { mutableIntStateOf(state.selectedYear) }
     var inspectedTx by remember { mutableStateOf<UiTransaction?>(null) }
+    // 多選：長按一筆進入，之後點選切換；上方出現操作列
+    val selectedIds = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    val selecting = selectedIds.isNotEmpty()
+    // 換頁或打開其他畫面時結束選取，選取列不會蓋在別的畫面上
+    LaunchedEffect(isForeground) { if (!isForeground) selectedIds.clear() }
+    var batchPick by remember { mutableStateOf(0) } // 1 選分類、2 選帳戶、3 確認刪除
     var showBudgetSheet by remember { mutableStateOf(false) }
 
     val chevronRotation by animateFloatAsState(
@@ -197,13 +225,19 @@ fun LedgerHomeScreen(
     val spentPct = if (income > 0) ((expense / income) * 100.0).roundToInt().coerceIn(0, 100) else if (expense > 0) 100 else 0
     val savedPct = if (hasFlowData) (100 - spentPct).coerceIn(0, 100) else 0
 
+    // 兩段長度加起來固定 100：其中一段很小時至少給 30，文字才放得下、左右有空間
+    val barSpentShare = when {
+        spentPct in 1..29 && savedPct > 0 -> 30
+        savedPct in 1..29 && spentPct > 0 -> 70
+        else -> spentPct.coerceAtLeast(1)
+    }
     val animatedSpentWeight by animateFloatAsState(
-        targetValue = spentPct.toFloat().coerceAtLeast(1f),
+        targetValue = barSpentShare.toFloat(),
         animationSpec = tween(durationMillis = 420),
         label = "spent_bar_weight",
     )
     val animatedSavedWeight by animateFloatAsState(
-        targetValue = savedPct.toFloat().coerceAtLeast(1f),
+        targetValue = (100 - barSpentShare).toFloat().coerceAtLeast(1f),
         animationSpec = tween(durationMillis = 420),
         label = "saved_bar_weight",
     )
@@ -283,7 +317,7 @@ fun LedgerHomeScreen(
                         object : NestedScrollConnection {
                             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                                 val dy = available.y
-                                if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
+                                if (dy < 0f && heroCollapseRaw < 1f) {  // 明細少、清單無法捲動時也要能收起卡片（導覽第 1 步）
                                     isNestedDragging = true
                                     val prev = heroCollapseRaw
                                     heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
@@ -446,6 +480,19 @@ fun LedgerHomeScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = accentPrimary,
                                                 )
+                                                // 斷網時提醒一下：記帳照常，新聞、股價、同步等連線後再更新
+                                                val online by com.enwei.ledgerly.ui.components.rememberIsOnline()
+                                                if (!online) {
+                                                    Text(
+                                                        strings.tr("目前離線", "Offline", "オフライン"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = ext.warning,
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(ext.warning.copy(alpha = 0.14f))
+                                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                    )
+                                                }
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(CircleShape)
@@ -504,20 +551,20 @@ fun LedgerHomeScreen(
                                                             .background(budgetBarColor),
                                                     )
                                                     val budgetLabel = when {
-                                                        budgetCap <= 0.0 -> if (isHomeZh) "設定預算" else "Set Budget"
-                                                        masked -> if (isHomeZh) "預算 $budgetUsedPct%" else "Budget $budgetUsedPct%"
+                                                        budgetCap <= 0.0 -> strings.tr("設定預算", "Set Budget", "予算を設定")
+                                                        masked -> strings.tr("預算 $budgetUsedPct%", "Budget $budgetUsedPct%", "予算 $budgetUsedPct%")
                                                         budgetRemaining >= 0.0 -> if (isHomeZh) {
-                                                            "預算 $budgetUsedPct% · 餘 ${strings.compact(budgetRemaining, false)}"
+                                                            "預算 $budgetUsedPct%　餘 ${strings.compact(budgetRemaining, false)}"
                                                         } else {
-                                                            "Budget $budgetUsedPct% · ${strings.compact(budgetRemaining, false)}"
+                                                            "Budget $budgetUsedPct%　Left ${strings.compact(budgetRemaining, false)}"
                                                         }
                                                         else -> if (isHomeZh) {
-                                                            "預算 $budgetUsedPct% · 超 ${strings.compact(-budgetRemaining, false)}"
+                                                            "預算 $budgetUsedPct%　超 ${strings.compact(-budgetRemaining, false)}"
                                                         } else {
-                                                            "Over $budgetUsedPct% · ${strings.compact(-budgetRemaining, false)}"
+                                                            "Budget $budgetUsedPct%　Over ${strings.compact(-budgetRemaining, false)}"
                                                         }
                                                     }
-                                                    Text(
+                                                    FitText(
                                                         text = budgetLabel,
                                                         style = MaterialTheme.typography.labelSmall.tabular,
                                                         fontWeight = FontWeight.Medium,
@@ -526,8 +573,6 @@ fun LedgerHomeScreen(
                                                         } else {
                                                             colors.onSurface
                                                         },
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
@@ -543,69 +588,50 @@ fun LedgerHomeScreen(
                                             ),
                                             color = colors.onSurface,
                                         )
+                                        // 本月還能花多少：有設預算、看的是這個月才顯示，一行小字不佔版面
+                                        val today = java.time.LocalDate.now()
+                                        if (budgetCap > 0.0 && budgetRemaining > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
+                                            val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
+                                            Text(
+                                                // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
+                                                text = strings.tr(
+                                                    "每天約可花 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                    "About ${strings.compact(budgetRemaining / daysLeft, false)} a day",
+                                                    "1日あたり約 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(top = 0.dp, bottom = 2.dp),
+                                            )
+                                        }
 
-                                        // 2-column Expense | Income aligned over their ratio bar halves
+                                        // 支出 / 收入：和資產、股市卡片一樣的小玻璃格
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                horizontalAlignment = Alignment.Start,
-                                                verticalArrangement = Arrangement.spacedBy(1.dp),
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            listOf(
+                                                Triple(strings.expense, expense, colors.error),
+                                                Triple(strings.income, income, accentPrimary),
+                                            ).forEach { (label, amt, dot) ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.05f else 0.06f))
+                                                        .border(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark), RoundedCornerShape(16.dp))
+                                                        .padding(vertical = 8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .clip(CircleShape)
-                                                            .background(colors.error),
-                                                    )
-                                                    Text(
-                                                        text = strings.expense,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.onSurfaceVariant,
-                                                    )
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                                                        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                                    }
+                                                    SpoilerMoneyText(amount = amt, masked = masked, style = secondaryAmountStyle, color = colors.onSurface)
                                                 }
-                                                SpoilerMoneyText(
-                                                    amount = expense,
-                                                    masked = masked,
-                                                    style = secondaryAmountStyle,
-                                                    color = colors.onSurface,
-                                                )
-                                            }
-
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                horizontalAlignment = Alignment.End,
-                                                verticalArrangement = Arrangement.spacedBy(1.dp),
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .clip(CircleShape)
-                                                            .background(accentPrimary),
-                                                    )
-                                                    Text(
-                                                        text = strings.income,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.onSurfaceVariant,
-                                                    )
-                                                }
-                                                SpoilerMoneyText(
-                                                    amount = income,
-                                                    masked = masked,
-                                                    style = secondaryAmountStyle,
-                                                    color = colors.onSurface,
-                                                )
                                             }
                                         }
 
@@ -621,11 +647,8 @@ fun LedgerHomeScreen(
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .clip(CircleShape)
-                                                        .border(
-                                                            width = 1.dp,
-                                                            color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
-                                                            shape = CircleShape,
-                                                        ),
+                                                        // 沒有資料：淡淡的軌道底色，而不是一圈空框
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
                                                 )
                                             }
                                             if (hasFlowData && spentPct > 0) {
@@ -637,7 +660,7 @@ fun LedgerHomeScreen(
                                                         .background(colors.error),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    if (spentPct >= 18) {
+                                                    if (spentPct > 0) {
                                                         Text(
                                                             text = "${strings.spentLabel} $spentPct%",
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
@@ -645,6 +668,7 @@ fun LedgerHomeScreen(
                                                             color = if (ext.isDark) colors.onError else Color.White,
                                                             maxLines = 1,
                                                             softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                         )
                                                     }
                                                 }
@@ -659,7 +683,7 @@ fun LedgerHomeScreen(
                                                         .background(accentPrimary),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    if (savedPct >= 18) {
+                                                    if (savedPct > 0) {
                                                         Text(
                                                             text = remLabel,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
@@ -765,7 +789,12 @@ fun LedgerHomeScreen(
                                                 Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.60f),
                                             ),
                                         ) {
-                                            val miniBadgeText = if (savedPct > 0) {
+                                            val miniBudgetCap = state.monthlyBudgetCap.toDouble()
+                                            val miniBadgeText = if (miniBudgetCap > 0.0) {
+                                                // 收合時顯示預算用了幾 %
+                                                val p = (expense / miniBudgetCap * 100.0).roundToInt()
+                                                strings.tr("預算 $p%", "Budget $p%", "予算 $p%")
+                                            } else if (savedPct > 0) {
                                                 if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "餘 $savedPct%"
                                             } else {
                                                 if (strings.locale == AppLocale.EN_TWD) "Spent $spentPct%" else "已支 $spentPct%"
@@ -824,6 +853,7 @@ fun LedgerHomeScreen(
                                         haptic = HapticStyle.NONE,
                                         onClick = onOpenReview,
                                     )
+                                    .onGloballyPositioned { onReviewAnchorBounds(it.boundsInRoot()) }
                                     .testTag("review_button"),
                             ) {
                                 Row(
@@ -964,7 +994,17 @@ fun LedgerHomeScreen(
                                             TransactionRow(
                                                 tx = tx,
                                                 masked = masked,
-                                                onClick = { inspectedTx = tx },
+                                                onClick = {
+                                                    if (selecting) {
+                                                        haptics.selection()
+                                                        if (tx.id in selectedIds) selectedIds.remove(tx.id) else selectedIds.add(tx.id)
+                                                    } else onEditTransaction(tx)
+                                                },
+                                                onLongClick = {
+                                                    haptics.confirm()
+                                                    if (tx.id !in selectedIds) selectedIds.add(tx.id)
+                                                },
+                                                selected = if (selecting) tx.id in selectedIds else null,
                                                 modifier = Modifier.padding(horizontal = 12.dp),
                                             )
                                             if (idx < dayTxs.lastIndex) {
@@ -1172,6 +1212,155 @@ fun LedgerHomeScreen(
         }
     }
 
+    if (selecting) {
+        androidx.activity.compose.BackHandler { selectedIds.clear() }
+        val picked = state.monthTransactions.filter { it.id in selectedIds }
+        // 選取列放在底部（蓋住導覽列的位置），用主題色，一眼就看得到
+        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = themedPanel(1f, 1f).compositeOver(colors.background),
+                shadowElevation = 14.dp,
+                border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { selectedIds.clear() }) {
+                        Icon(Icons.Rounded.Close, contentDescription = strings.tr("取消選取", "Cancel", "キャンセル"), tint = colors.onSurfaceVariant)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            strings.tr("已選 ${selectedIds.size} 筆", "${selectedIds.size} selected", "${selectedIds.size} 件選択"),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary,
+                        )
+                        Text(
+                            strings.tr("可再點選其他筆", "Tap to add more", "続けて選択できます"),
+                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1,
+                        )
+                    }
+                    listOf(
+                        Triple(strings.tr("分類", "Category", "分類"), Icons.Rounded.Category, 1),
+                        Triple(strings.tr("帳戶", "Account", "口座"), Icons.Rounded.AccountBalanceWallet, 2),
+                        Triple(strings.tr("刪除", "Delete", "削除"), Icons.Rounded.DeleteOutline, 3),
+                    ).forEach { (label, icon, k) ->
+                        val tint = if (k == 3) colors.error else accentPrimary
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { haptics.tap(); batchPick = k }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
+                        }
+                    }
+                }
+            }
+        }
+        when (batchPick) {
+            1 -> GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
+                // 和記一筆一樣的選分類介面
+                val kind = picked.map { it.raw.type }.distinct().singleOrNull() ?: com.enwei.ledgerly.data.TxnType.EXPENSE
+                com.enwei.ledgerly.ui.components.CategoryPickerContent(
+                    title = strings.tr("改成哪個分類？", "Move to which category?", "どの分類に変更しますか？"),
+                    subtitle = strings.tr("會套用到已選的 ${selectedIds.size} 筆", "Applies to ${selectedIds.size} selected", "選択した ${selectedIds.size} 件に適用"),
+                    categories = state.categories,
+                    kind = kind,
+                    onPick = { id ->
+                        haptics.tap()
+                        onSetCategoryMany(selectedIds.toList(), id)
+                        batchPick = 0
+                        selectedIds.clear()
+                    },
+                )
+            }
+            2 -> {
+                // 和待審核一樣的彈出卡片：標題、說明、兩欄可點的選項
+                data class Opt(val id: Long, val name: String, val parent: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+                val options: List<Opt> = if (batchPick == 1) {
+                    val kinds = picked.map { it.raw.type }.toSet()
+                    state.categories.filter { !it.archived && it.kind in kinds }.map { c ->
+                        Opt(
+                            c.id,
+                            com.enwei.ledgerly.ui.tr(c.name),
+                            c.parentId?.let { p -> state.categories.firstOrNull { it.id == p }?.name?.let { com.enwei.ledgerly.ui.tr(it) } } ?: "",
+                            iconForKey(com.enwei.ledgerly.ui.categoryIconKey(c.name, if (c.kind == com.enwei.ledgerly.data.TxnType.INCOME) "INCOME" else "EXPENSE")),
+                        )
+                    }
+                } else state.accounts.filter { !it.raw.archived }.map { Opt(it.id, it.name, "", Icons.Rounded.AccountBalanceWallet) }
+                GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(
+                            if (batchPick == 1) strings.tr("改成哪個分類？", "Move to which category?", "どの分類に変更しますか？")
+                            else strings.tr("改成哪個帳戶？", "Move to which account?", "どの口座に変更しますか？"),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface,
+                        )
+                        Text(
+                            strings.tr("會套用到已選的 ${selectedIds.size} 筆", "Applies to ${selectedIds.size} selected", "選択した ${selectedIds.size} 件に適用"),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                        )
+                        Column(
+                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            options.chunked(2).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { o ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(colors.onSurface.copy(alpha = if (ext.isDark) 0.06f else 0.05f))
+                                                .border(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark), RoundedCornerShape(16.dp))
+                                                .clickable {
+                                                    haptics.tap()
+                                                    val ids = selectedIds.toList()
+                                                    if (batchPick == 1) onSetCategoryMany(ids, o.id) else onSetAccountMany(ids, o.id)
+                                                    batchPick = 0
+                                                    selectedIds.clear()
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(32.dp).clip(CircleShape).background(accentPrimary.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) { Icon(o.icon, null, tint = accentPrimary, modifier = Modifier.size(18.dp)) }
+                                            Column(Modifier.weight(1f)) {
+                                                Text(o.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                if (o.parent.isNotBlank()) Text(o.parent, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+            3 -> com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+                title = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
+                message = strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。"),
+                onConfirm = {
+                    onDeleteMany(picked)
+                    selectedIds.clear()
+                },
+                onDismiss = { batchPick = 0 },
+            )
+        }
+    }
+
     inspectedTx?.let { tx ->
         val isEn = strings.locale == AppLocale.EN_TWD
 
@@ -1183,7 +1372,7 @@ fun LedgerHomeScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1191,11 +1380,20 @@ fun LedgerHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tx.title, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+                        Text(tx.title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
+                        // 日期一行、分類與帳戶一行：金額很長時也不會把「現金」拆成兩行
                         Text(
-                            text = "${tx.dateIso} ${tx.timeText}  ${tx.categorySub}  ${tx.accountName}",
+                            text = "${tx.dateIso} ${tx.timeText}",
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = listOf(tx.categorySub, tx.accountName).filter { it.isNotBlank() }.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
                     SpoilerMoneyText(
@@ -1266,6 +1464,17 @@ fun LedgerHomeScreen(
                         Text(if (isEn) "Delete" else "刪除", fontWeight = FontWeight.SemiBold)
                     }
                 }
+                // 房租、訂閱這類：一鍵設成每月固定，之後到日子自動記
+                if (tx.kind == "EXPENSE" || tx.kind == "INCOME") {
+                    TextButton(
+                        onClick = { val target = tx; inspectedTx = null; onMakeRecurring(target) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (isEn) "Repeat monthly on day ${tx.raw.date.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).dayOfMonth }}"
+                            else "設為每月固定（每月 ${java.time.Instant.ofEpochMilli(tx.raw.date).atZone(java.time.ZoneId.systemDefault()).dayOfMonth} 號自動記）",
+                            color = colors.onSurfaceVariant)
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -1286,12 +1495,12 @@ fun LedgerHomeScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
                     text = if (isBudgetZh) "編輯本月預算 (${state.settings.baseCurrency})" else "Edit Monthly Budget (${state.settings.baseCurrency})",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
                 BudgetWheelPicker(

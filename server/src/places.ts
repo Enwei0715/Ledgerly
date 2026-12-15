@@ -6,7 +6,8 @@
 
 /** Amenities kept besides every `shop=*`. */
 export const AMENITIES = new Set([
-  "restaurant", "fast_food", "cafe", "food_court", "bar", "pub", "fuel", "pharmacy", "cinema", "parking", "charging_station",
+  // parking 不收：多半是沒有店名意義的停車格，台灣就有近萬筆雜訊
+  "restaurant", "fast_food", "cafe", "food_court", "bar", "pub", "fuel", "pharmacy", "cinema", "charging_station",
 ]);
 
 type Geometry = { type: string; coordinates: unknown };
@@ -37,7 +38,8 @@ export function toLine(f: Feature): string | null {
   const amenity = clean(p.amenity);
   const kind = shop || (AMENITIES.has(amenity) ? amenity : "");
   if (!kind) return null;
-  const name = clean(p["name:zh"]) || clean(p["name:zh-Hant"]) || clean(p.name);
+  // 繁中優先（台灣、港澳），其次當地名稱
+  const name = clean(p["name:zh-Hant"]) || clean(p["name:zh"]) || clean(p.name);
   if (!name) return null;
   const c = centre(f.geometry);
   if (!c) return null;
@@ -64,11 +66,22 @@ export function cellKey(line: string): number {
 }
 
 /** Limits that stop a broken extract from replacing a good map. */
-export const MAX_GZ_BYTES = 25 * 1024 * 1024;
+export const MAX_GZ_BYTES = 60 * 1024 * 1024;
 export const MIN_COUNT = 50_000;
 
-export function checkBuild(gzBytes: number, count: number): string | null {
+export function checkBuild(gzBytes: number, count: number, minCount = MIN_COUNT): string | null {
   if (gzBytes > MAX_GZ_BYTES) return `store map too large: ${gzBytes} bytes`;
-  if (count < MIN_COUNT) return `too few stores: ${count}`;
+  if (count < minCount) return `too few stores: ${count}`;
   return null;
+}
+
+/** Bounding box [minLat, minLon, maxLat, maxLon] (degrees) of the stores: the app uses it to pick the country it is in. */
+export function bbox(lines: string[]): [number, number, number, number] {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const l of lines) {
+    const [lat, lon] = l.split("\t", 2).map(Number);
+    a = Math.min(a, lat); b = Math.min(b, lon); c = Math.max(c, lat); d = Math.max(d, lon);
+  }
+  const r = (v: number) => Math.round(v / 1e4) / 100;
+  return [r(a), r(b), r(c), r(d)];
 }

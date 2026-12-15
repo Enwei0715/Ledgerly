@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateColorAsState
@@ -69,6 +70,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.enwei.ledgerly.ui.components.GlassAlertDialog
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +103,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -153,15 +161,19 @@ fun StocksScreen(
     onTogglePrivacyMask: () -> Unit,
     onOpenStockDetail: (String) -> Unit,
     onOpenAiReport: () -> Unit,
-    onAddHolding: (tickerOrName: String, shares: Int, avgPrice: Double) -> Unit,
+    onAddHolding: (com.enwei.ledgerly.ui.TradeDraft) -> Unit,
     onToggleWatchlist: (ticker: String) -> Unit,
     onSyncNews: () -> Unit,
     onAutoRefreshQuotes: () -> Unit = onSyncNews,
     onSaveFeeSettings: (feeDiscount: Double, minFee: Double, oddLotMinFee: Double) -> Unit = { _, _, _ -> },
+    onImportCsv: (android.net.Uri, (String) -> Unit) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
+    /** 更新「我關注的題材」：手機會另外查這些新聞 */
+    onSetNewsTopics: (Set<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    var showTopicDialog by remember { mutableStateOf(false) }
     val ext = LedgerlyTheme.colors
     val strings = LedgerlyStringsCurrent
     val haptics = LocalLedgerlyHaptics.current
@@ -184,9 +196,15 @@ fun StocksScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    // 點搜尋框和推薦清單以外的地方：收起游標並關掉推薦
+    val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val searchCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(3) } // 0 根、1 搜尋框、2 推薦清單
+    var searchFocused by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var showFeeSheet by remember { mutableStateOf(false) }
     var newsFilter by remember { mutableIntStateOf(0) }
+    // 新聞一次先看 20 則，按「再看」才多載入
+    var newsShown by remember(newsFilter) { mutableIntStateOf(20) }
     var inspectedNews by remember { mutableStateOf<NewsItem?>(null) }
     var remoteSearchResults by remember { mutableStateOf<List<com.enwei.ledgerly.net.TwData.StockInfo>>(emptyList()) }
     var isSearchingRemote by remember { mutableStateOf(false) }
@@ -250,6 +268,19 @@ fun StocksScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { searchCoords[0] = it }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val root = searchCoords[0]
+                            if (searchFocused && root != null && root.isAttached) {
+                                val inside = listOf(searchCoords[1], searchCoords[2]).any { c ->
+                                    c != null && c.isAttached && root.localBoundingBoxOf(c).contains(down.position)
+                                }
+                                if (!inside) searchFocusManager.clearFocus()
+                            }
+                        }
+                    }
                     .background(colors.background)
                     .then(backdropMod)
                     .ambientGlassCanvas(ext.isDark),
@@ -419,7 +450,7 @@ fun StocksScreen(
                 // Scroll-Collapsible Portfolio Summary Card (morphs smoothly into compact pill on scroll)
                 val gain = state.portfolioGain
                 val gainColor = if (gain >= 0.0) ext.stockGain else ext.stockLoss
-                val pctStr = String.format("%+.2f%%", state.portfolioGainPct)
+                val pctStr = if (masked) "••%" else String.format("%+.2f%%", state.portfolioGainPct)
                 val gainStr = strings.money(gain, signed = true, masked = masked)
                 val fallbackHeroPx = with(density) { 184.dp.toPx() }
                 val effectiveHeroPx = if (expandedHeroHeightPx > 0) expandedHeroHeightPx.toFloat() else fallbackHeroPx
@@ -633,7 +664,7 @@ fun StocksScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Text(
-                                        text = if (isZh) "未實現損益" else "Unrealized",
+                                        text = strings.tr("未實現損益", "Unrealized", "含み損益"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant,
                                         maxLines = 1,
@@ -666,11 +697,11 @@ fun StocksScreen(
                                     val pct = ((stock.marketValue.coerceAtLeast(0.0) / totalHoldVal) * 100.0).roundToInt()
                                     if (pct > 0) {
                                         val pair = pillPalette[idx]
-                                        add(Triple("${stock.ticker} $pct%", pct.toFloat().coerceAtLeast(26f), pair))
+                                        add(Triple(if (masked) stock.ticker else "${stock.ticker} $pct%", pct.toFloat().coerceAtLeast(26f), pair))
                                     }
                                 }
                                 if (state.holdings.size > 2 && otherPct > 0) {
-                                    val label = if (isZh) "其他 $otherPct%" else "Other $otherPct%"
+                                    val label = strings.tr("其他 $otherPct%", "Other $otherPct%", "その他 $otherPct%")
                                     add(Triple(label, otherPct.toFloat().coerceAtLeast(32f), pillPalette[2]))
                                 }
                             }
@@ -723,16 +754,13 @@ fun StocksScreen(
                                 }
                             } else {
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(24.dp)
-                                        .clip(CircleShape)
-                                        .border(
-                                            width = 1.dp,
-                                            color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
-                                            shape = CircleShape,
-                                        ),
-                                )
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .clip(CircleShape)
+                                    // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
+                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
+                            )
                             }
                         } else {
                             Box(
@@ -740,11 +768,8 @@ fun StocksScreen(
                                     .fillMaxWidth()
                                     .height(24.dp)
                                     .clip(CircleShape)
-                                    .border(
-                                        width = 1.dp,
-                                        color = ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.24f else 0.30f),
-                                        shape = CircleShape,
-                                    ),
+                                    // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
+                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
                             )
                         }
                     }
@@ -820,6 +845,7 @@ fun StocksScreen(
                     borderHighlightAlpha = glassBorderAlpha,
                     shadowElevation = 2.dp,
                     modifier = Modifier
+                        .onGloballyPositioned { searchCoords[1] = it }
                         .fillMaxWidth()
                         .padding(horizontal = hPad)
                         .height(42.dp),
@@ -842,12 +868,10 @@ fun StocksScreen(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = if (isZh) "搜尋台美日韓股代號" else "Search TW/US/JP/KR stocks",
+                                FitText(
+                                    text = strings.tr("搜尋台美日韓股代號", "Search TW/US/JP/KR stocks", "台湾／米国／日本／韓国の銘柄を検索"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             BasicTextField(
@@ -856,7 +880,12 @@ fun StocksScreen(
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                                 cursorBrush = SolidColor(accentPrimary),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { f ->
+                                    val was = searchFocused
+                                    searchFocused = f.isFocused
+                                    // 離開搜尋框就關掉推薦（新聞分頁的關鍵字篩選保留）
+                                    if (was && !f.isFocused && selectedTab != 2) searchQuery = ""
+                                },
                             )
                         }
                         if (searchQuery.isNotBlank()) {
@@ -882,15 +911,12 @@ fun StocksScreen(
                     Spacer(Modifier.height(8.dp))
                     LiquidGlassSurface(
                         shape = RoundedCornerShape(20.dp),
-                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.56f) else Color(0xFFF3F6F3).copy(alpha = 0.68f),
+                        // 跟其他卡片同一種中性玻璃（以前是寫死的深綠色）
+                        tint = if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.72f),
                         blurRadius = 26.dp,
-                        borderOverride = BorderStroke(
-                            0.75.dp,
-                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
-                        ),
                         shadowElevation = 6.dp,
                         showGlossyHighlight = false,
-                        modifier = Modifier
+                        modifier = Modifier.onGloballyPositioned { searchCoords[2] = it }
                             .fillMaxWidth()
                             .padding(horizontal = hPad),
                     ) {
@@ -902,7 +928,7 @@ fun StocksScreen(
                         ) {
                             if (isSearchingRemote && mergedSearchResults.isEmpty()) {
                                 AppIconFlowLoader(
-                                    caption = if (isZh) "搜尋台 / 美 / 日 / 韓股市場中…" else "Searching TW / US / JP / KR…",
+                                    caption = strings.tr("搜尋台 / 美 / 日 / 韓股市場中…", "Searching TW / US / JP / KR…", "台湾／米国／日本／韓国を検索中…"),
                                     compact = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -941,13 +967,11 @@ fun StocksScreen(
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
-                                        Text(
+                                        FitText(
                                             text = "$code $name",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     Row(
@@ -956,7 +980,7 @@ fun StocksScreen(
                                     ) {
                                         if (existing != null && existing.price > 0.0) {
                                             Text(
-                                                text = strings.price(existing.price),
+                                                text = stockPriceText(existing, strings),
                                                 style = MaterialTheme.typography.labelLarge.tabular,
                                                 color = colors.onSurface,
                                             )
@@ -989,7 +1013,8 @@ fun StocksScreen(
                     listOf(
                         strings.tabHoldings to state.holdings.size,
                         strings.tabWatchlist to state.watchlistStocks.size,
-                        strings.tabNews to state.newsData.items.size,
+                        // 新聞數量動輒上千，標在分頁上沒有意義
+                        strings.tabNews to 0,
                     ).map { (label, count) ->
                         if (count > 0) "$label ($count)" else label
                     }
@@ -1043,13 +1068,11 @@ fun StocksScreen(
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
+                                    FitText(
                                         text = label,
                                         style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = fg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -1082,7 +1105,7 @@ fun StocksScreen(
                                 if (!state.isLoaded || (state.isSyncing && state.holdings.isEmpty())) {
                                     item {
                                         FrostedFlowLoadingCard(
-                                            caption = if (isZh) "同步持股報價與走勢中…" else "Syncing holdings & market prices…",
+                                            caption = strings.tr("同步持股報價與走勢中…", "Syncing holdings & market prices…", "保有株の株価を同期中…"),
                                         )
                                     }
                                 } else if (state.holdings.isEmpty()) {
@@ -1141,7 +1164,7 @@ fun StocksScreen(
                                                     color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
                                                 ) {
                                                     Text(
-                                                        text = if (isZh) "持續累計股利" else "Dividend Stream",
+                                                        text = strings.tr("持續累計股利", "Dividend Stream", "配当の累計"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = accentPrimary,
@@ -1165,7 +1188,7 @@ fun StocksScreen(
                                                 shimmerHint = strings.emptyStocksShimmer,
                                             )
                                             if (state.stocks.isNotEmpty()) {
-                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     items(state.stocks.take(8), key = { "quick_${it.ticker}" }) { stock ->
                                                         GlassFilterPill(
                                                             label = "${stock.ticker} ${stock.name}",
@@ -1191,84 +1214,18 @@ fun StocksScreen(
                             }
 
                             else -> {
-                                state.newsData.report?.let { report ->
-                                    item {
-                                        LiquidGlassSurface(
-                                            shape = RoundedCornerShape(22.dp),
-                                            tint = glassCardTint,
-                                            blurRadius = 18.dp,
-                                            borderHighlightAlpha = glassBorderAlpha,
-                                            shadowElevation = 4.dp,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Row(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.AutoAwesome,
-                                                            contentDescription = null,
-                                                            tint = accentPrimary,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                        Text(
-                                                            text = if (isZh) "每日 AI 盤後焦點" else "Daily AI Market Focus",
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = colors.onSurface,
-                                                        )
-                                                    }
-                                                    if (report.outlook.isNotBlank()) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                                        ) {
-                                                            Text(
-                                                                text = report.outlook,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = accentPrimary,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                if (report.summary.isNotBlank()) {
-                                                    Text(
-                                                        text = report.summary,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = colors.onSurfaceVariant,
-                                                        maxLines = 3,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                                SlimActionPill(
-                                                    onClick = onOpenAiReport,
-                                                    containerColor = accentPrimary,
-                                                    horizontalPadding = 12.dp,
-                                                    verticalPadding = 6.dp,
-                                                ) {
-                                                    Text(
-                                                        text = if (isZh) "開啟完整 AI 報告與問答" else "Open Full AI Report & Q&A",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = accentOnPrimary,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                // 只看最近 3 天（伺服器一次給上千則，全部列出只會讓人眼花）；最近沒有新聞時才退回全部
+                                val recentNews = run {
+                                    val cutoff = System.currentTimeMillis() / 1000 - 3 * 86_400L
+                                    val sorted = state.newsData.items.sortedByDescending { it.epochSec }
+                                    sorted.filter { it.epochSec == 0L || it.epochSec >= cutoff }.ifEmpty { sorted }
+                                }.let { list ->
+                                    // 跟持股、自選、關注題材有關的排前面，其餘照時間
+                                    val mine = (state.holdings.map { it.ticker.uppercase() } + state.watchlistStocks.map { it.ticker.uppercase() }).toSet()
+                                    val topics = state.settings.newsTopics
+                                    val (rel, rest) = list.partition { n -> n.symbols.any { it.uppercase() in mine } || topics.any { t -> n.title.contains(t, true) } }
+                                    rel + rest
                                 }
-
                                 val heldTickers = state.holdings.map { it.ticker.uppercase() }.toSet()
                                 val watchTickers = state.watchlistStocks.map { it.ticker.uppercase() }.toSet()
                                 val matchPredicate: (NewsItem, Int) -> Boolean = { item, fIdx ->
@@ -1283,35 +1240,43 @@ fun StocksScreen(
                                         3 -> isTw
                                         4 -> !isTw && !isJpKr
                                         5 -> isJpKr
+                                        6 -> state.settings.newsTopics.any { t -> item.title.contains(t, true) || item.content.contains(t, true) || item.theme.contains(t, true) || item.symbols.any { it.equals(t, true) } }
                                         else -> true
                                     }
                                 }
                                 item {
                                     val filterLabels = if (isZh) {
-                                        listOf("全部", "持股相關", "自選相關", "台股", "美股", "日韓")
+                                        listOf("全部", "持股相關", "自選相關", "台股", "美股", "日韓", "我的關注")
                                     } else {
-                                        listOf("All", "Holdings", "Watchlist", "TW", "US", "JP/KR")
+                                        listOf("All", "Holdings", "Watchlist", "TW", "US", "JP/KR", "Following")
                                     }
-                                    LazyRow(
+                                    com.enwei.ledgerly.ui.components.ScrollHintRow(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalEdgeFeather(rightFade = 20.dp),
+                                            .fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         items(filterLabels.size) { idx ->
-                                            val cnt = if (idx == 0) state.newsData.items.size else state.newsData.items.count { matchPredicate(it, idx) }
+                                            if (idx == 6 && state.settings.newsTopics.isEmpty()) return@items
+                                            val cnt = if (idx == 0) recentNews.size else recentNews.count { matchPredicate(it, idx) }
                                             GlassFilterPill(
                                                 label = "${filterLabels[idx]} ($cnt)",
                                                 selected = newsFilter == idx,
                                                 onClick = { newsFilter = idx },
                                             )
                                         }
+                                        item {
+                                            GlassFilterPill(
+                                                label = strings.tr("＋ 關注題材", "+ Follow topic", "＋ テーマ"),
+                                                selected = false,
+                                                onClick = { showTopicDialog = true },
+                                            )
+                                        }
                                     }
                                 }
 
                                 val newsQ = searchQuery.trim()
-                                val filteredNews = state.newsData.items.filter { item ->
+                                val filteredNews = recentNews.filter { item ->
                                     val okFilter = matchPredicate(item, newsFilter)
                                     val okQ = newsQ.isBlank() ||
                                         item.title.contains(newsQ, ignoreCase = true) ||
@@ -1324,7 +1289,7 @@ fun StocksScreen(
                                 if (!state.isLoaded || (state.isSyncing && state.newsData.items.isEmpty())) {
                                     item {
                                         FrostedFlowLoadingCard(
-                                            caption = if (isZh) "彙整台／美／日／韓市場新聞中…" else "Syncing market & holding news…",
+                                            caption = strings.tr("彙整台／美／日／韓市場新聞中…", "Syncing market & holding news…", "各市場のニュースを集計中…"),
                                         )
                                     }
                                 } else if (filteredNews.isEmpty()) {
@@ -1339,7 +1304,15 @@ fun StocksScreen(
                                         )
                                     }
                                 } else {
-                                    items(filteredNews.take(40), key = { it.id }) { item ->
+                                    item {
+                                        Text(
+                                            text = strings.tr("最近 3 天 · 共 ${filteredNews.size} 則，和你有關的排在前面", "Last 3 days · ${filteredNews.size}, yours first", "直近 3 日 · ${filteredNews.size} 件"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 4.dp),
+                                        )
+                                    }
+                                    items(filteredNews.take(newsShown), key = { it.id }) { item ->
                                         val publishedStr = remember(item.epochSec) {
                                             if (item.epochSec > 0L) {
                                                 java.time.Instant.ofEpochSecond(item.epochSec)
@@ -1374,12 +1347,10 @@ fun StocksScreen(
                                                 modifier = Modifier.padding(16.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                Text(
+                                                FitText(
                                                     text = metaLine,
                                                     style = MaterialTheme.typography.labelSmall.tabular,
                                                     color = accentPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     text = item.title,
@@ -1422,6 +1393,18 @@ fun StocksScreen(
                                             }
                                         }
                                     }
+                                    if (filteredNews.size > newsShown) {
+                                        item(key = "news_more") {
+                                            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                                GlassFilterPill(
+                                                    label = strings.tr("再看 ${minOf(20, filteredNews.size - newsShown)} 則（還有 ${filteredNews.size - newsShown} 則）",
+                                                        "Show ${minOf(20, filteredNews.size - newsShown)} more", "さらに ${minOf(20, filteredNews.size - newsShown)} 件"),
+                                                    selected = false,
+                                                    onClick = { newsShown += 20 },
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1455,7 +1438,7 @@ fun StocksScreen(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1513,7 +1496,7 @@ fun StocksScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = if (isZh) "AI 重點摘要" else "AI Takeaway",
+                                text = strings.tr("AI 重點摘要", "AI Takeaway", "AI 要点"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (ext.isDark) ext.brandLime else colors.secondary,
                             )
@@ -1573,7 +1556,7 @@ fun StocksScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isZh) "開啟原文報導" else "Open Full Article")
+                        Text(strings.tr("開啟原文報導", "Open Full Article", "元の記事を開く"))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1582,74 +1565,60 @@ fun StocksScreen(
     }
 
     if (showAddSheet) {
-        var tickerInput by remember { mutableStateOf("") }
-        var sharesInput by remember { mutableStateOf("1000") }
-        var costInput by remember { mutableStateOf("") }
+        StockAddSheet(
+            state = state,
+            strings = strings,
+            onDismiss = { showAddSheet = false },
+            onAddHolding = { d -> haptics.confirm(); onAddHolding(d); showAddSheet = false },
+            onSaveFeeSettings = onSaveFeeSettings,
+            onImportCsv = onImportCsv,
+        )
+    }
 
-        GlassModalSheet(
-            onDismissRequest = { showAddSheet = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = if (isZh) "新增持股紀錄" else "Add Holding",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                )
-                OutlinedTextField(
-                    value = tickerInput,
-                    onValueChange = { tickerInput = it },
-                    label = { Text(if (isZh) "股票代號或名稱 (如 2330 / AAPL)" else "Ticker or Name (e.g. 2330 / AAPL)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = sharesInput,
-                        onValueChange = { sharesInput = it },
-                        label = { Text(if (isZh) "股數" else "Shares") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
+    // 我的關注題材：加入後手機會另外查這些新聞，「我的關注」篩選只看這些
+    if (showTopicDialog) {
+        var topics by remember { mutableStateOf(state.settings.newsTopics) }
+        var input by remember { mutableStateOf("") }
+        val suggestions = listOf("半導體", "AI 伺服器", "高股息", "電動車", "美債", "匯率", "聯準會", "航運", "生技", "NVIDIA").filter { it !in topics }
+        fun addInput() { input.trim().takeIf { it.length >= 2 }?.let { topics = topics + it }; input = "" }
+        GlassAlertDialog(
+            onDismissRequest = { showTopicDialog = false },
+            title = { Text(strings.tr("關注題材", "Topics you follow", "フォロー中のテーマ")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        strings.tr("加入想追的題材或公司，手機會另外查這些新聞（只在你的手機上查，伺服器不會知道）。", "Add topics or companies; your phone looks up their news on its own.", "テーマや企業を追加すると、端末でニュースを探します。"),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = costInput,
-                        onValueChange = { costInput = it },
-                        label = { Text(if (isZh) "均價 (留空用現價)" else "Avg Price (blank = quote)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.weight(1.3f),
+                        value = input, onValueChange = { input = it.take(20) }, singleLine = true,
+                        placeholder = { Text(strings.tr("例如：電動車、台積電", "e.g. EV, TSMC", "例：EV")) },
+                        trailingIcon = { TextButton(onClick = { addInput() }, enabled = input.trim().length >= 2) { Text(strings.tr("加入", "Add", "追加")) } },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addInput() }),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                Button(
-                    onClick = {
-                        val ticker = tickerInput.trim()
-                        val shares = sharesInput.toIntOrNull() ?: 0
-                        val avg = costInput.toDoubleOrNull() ?: 0.0
-                        if (ticker.isNotBlank() && shares > 0) {
-                            haptics.confirm()
-                            onAddHolding(ticker, shares, avg)
-                            showAddSheet = false
+                    if (topics.isNotEmpty()) com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(topics.sorted()) { t -> GlassFilterPill(label = "$t  ✕", selected = true, onClick = { topics = topics - t }) }
+                    }
+                    if (suggestions.isNotEmpty()) {
+                        Text(strings.tr("常見題材", "Suggestions", "よくあるテーマ"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(suggestions) { t -> GlassFilterPill(label = "＋ $t", selected = false, onClick = { topics = topics + t }) }
                         }
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (ext.isDark) ext.brandLime else ext.brandForest,
-                        contentColor = if (ext.isDark) ext.brandForest else ext.heroCardOnBg,
-                    ),
-                ) {
-                    Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    addInput()
+                    val changed = topics != state.settings.newsTopics
+                    onSetNewsTopics(topics); showTopicDialog = false
+                    if (changed) { if (topics.isNotEmpty()) newsFilter = 6; onSyncNews() }
+                }) { Text(strings.tr("完成", "Done", "完了")) }
+            },
+            dismissButton = { TextButton(onClick = { showTopicDialog = false }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } },
+        )
     }
 
     if (showFeeSheet) {
@@ -1668,7 +1637,7 @@ fun StocksScreen(
         val taxPct = if (isEtf) 0.10 else 0.30
         val breakevenPct = effectiveFeePct * 2.0 + taxPct
         val discountLabel = if (discountRatio >= 0.995f) {
-            if (isZh) "原價" else "100%"
+            strings.tr("原價", "100%", "割引なし")
         } else {
             val zhe = discountRatio * 10f
             if (isZh) "${String.format("%.1f", zhe).removeSuffix(".0")} 折" else "${(discountRatio * 100f).roundToInt()}%"
@@ -1681,8 +1650,8 @@ fun StocksScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1691,12 +1660,12 @@ fun StocksScreen(
                 ) {
                     Column {
                         Text(
-                            text = if (isZh) "券商手續費設定" else "Broker Fee Settings",
-                            style = MaterialTheme.typography.headlineSmall,
+                            text = strings.tr("券商手續費設定", "Broker Fee Settings", "証券手数料の設定"),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             color = colors.onSurface,
                         )
                         Text(
-                            text = if (isZh) "自動套用至持股成本與預估賣出試算" else "Applied to portfolio cost basis & estimates",
+                            text = strings.tr("自動套用至持股成本與預估賣出試算", "Applied to portfolio cost basis & estimates", "取得単価と売却試算に自動で反映"),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -1730,7 +1699,7 @@ fun StocksScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isZh) "手續費折數 (基準 0.1425%)" else "Commission Discount",
+                                text = strings.tr("手續費折數 (基準 0.1425%)", "Commission Discount", "手数料割引率（基準 0.1425%）"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
@@ -1781,10 +1750,10 @@ fun StocksScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                0.28f to (if (isZh) "2.8折" else "28%"),
-                                0.30f to (if (isZh) "3折" else "30%"),
-                                0.60f to (if (isZh) "6折" else "60%"),
-                                1.00f to (if (isZh) "原價" else "100%"),
+                                0.28f to (strings.tr("2.8折", "28%", "72%引")),
+                                0.30f to (strings.tr("3折", "30%", "70%引")),
+                                0.60f to (strings.tr("6折", "60%", "40%引")),
+                                1.00f to (strings.tr("原價", "100%", "割引なし")),
                             ).forEach { (ratio, lbl) ->
                                 val picked = kotlin.math.abs(discountRatio - ratio) < 0.015f
                                 Surface(
@@ -1826,8 +1795,8 @@ fun StocksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             listOf(
-                                Triple(if (isZh) "整股低消" else "Lot Min", minFeeInt, { next: Int -> minFeeInt = next.coerceIn(1, 50) }),
-                                Triple(if (isZh) "零股低消" else "Odd Min", oddMinFeeInt, { next: Int -> oddMinFeeInt = next.coerceIn(1, 20) }),
+                                Triple(strings.tr("整股低消", "Lot Min", "単元最低"), minFeeInt, { next: Int -> minFeeInt = next.coerceIn(1, 50) }),
+                                Triple(strings.tr("零股低消", "Odd Min", "端株最低"), oddMinFeeInt, { next: Int -> oddMinFeeInt = next.coerceIn(1, 20) }),
                             ).forEach { (title, curVal, onUpdateVal) ->
                                 Surface(
                                     modifier = Modifier.weight(1f),
@@ -1905,7 +1874,7 @@ fun StocksScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassFilterPill(
-                                label = if (isZh) "一般個股 0.3%" else "Stock 0.3%",
+                                label = strings.tr("一般個股 0.3%", "Stock 0.3%", "一般株 0.3%"),
                                 selected = !isEtf,
                                 onClick = { isEtf = false },
                             )
@@ -1915,11 +1884,11 @@ fun StocksScreen(
                                 onClick = { isEtf = true },
                             )
                         }
-                        FeeRow(if (isZh) "單邊實質費率" else "Effective Rate", String.format("%.4f%%", effectiveFeePct))
-                        FeeRow(if (isZh) "賣出證交稅率" else "Sell Tax Rate", String.format("%.1f%%", taxPct))
+                        FeeRow(strings.tr("單邊實質費率", "Effective Rate", "片道の実質手数料率"), String.format("%.4f%%", effectiveFeePct))
+                        FeeRow(strings.tr("賣出證交稅率", "Sell Tax Rate", "売却時の証券取引税率"), String.format("%.1f%%", taxPct))
                         HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
                         FeeRow(
-                            label = if (isZh) "損益兩平漲幅" else "Breakeven Move",
+                            label = strings.tr("損益兩平漲幅", "Breakeven Move", "損益分岐の上昇率"),
                             value = String.format("+%.3f%%", breakevenPct),
                             highlight = true,
                         )
@@ -1945,7 +1914,7 @@ fun StocksScreen(
                         contentColor = accentOnPrimary,
                     ),
                 ) {
-                    Text(if (isZh) "套用券商設定" else "Apply Broker Fees", fontWeight = FontWeight.SemiBold)
+                    Text(strings.tr("套用券商設定", "Apply Broker Fees", "手数料設定を適用"), fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -2037,12 +2006,10 @@ private fun StockHoldingCard(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    Text(
+                    FitText(
                         text = stock.name,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -2072,7 +2039,7 @@ private fun StockHoldingCard(
                         color = colors.onSurface,
                     )
                     Text(
-                        text = String.format("%+.1f%%", stock.unrealizedPct),
+                        text = if (masked) "••%" else String.format("%+.1f%%", stock.unrealizedPct),
                         style = MaterialTheme.typography.labelSmall.tabular,
                         color = gainColor,
                         fontWeight = FontWeight.SemiBold,
@@ -2098,7 +2065,7 @@ private fun StockHoldingCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${stock.shares.toInt()} ${if (isZh) "股" else "sh"}",
+                        text = "${stock.shares.toInt()} ${strings.tr("股", "sh", "株")}",
                         style = MaterialTheme.typography.labelSmall.tabular,
                         color = colors.onSurfaceVariant,
                     )
@@ -2107,7 +2074,7 @@ private fun StockHoldingCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isZh) "均價" else "Avg",
+                            text = strings.tr("均價", "Avg", "平均"),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                         )
@@ -2159,26 +2126,35 @@ private fun StockWatchCard(
                 onClick = onClick,
             ),
     ) {
+        // 左：代號（粗）＋交易所小字，下一行名稱（太長就省略）；中：走勢；右：價格與漲跌；最右：小書籤
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stock.ticker.substringBefore('.'),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stock.exchange,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
                 Text(
-                    text = "${stock.ticker}  ${stock.name}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${stock.exchange}  ${stock.sector}",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stock.name,
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
 
@@ -2186,39 +2162,42 @@ private fun StockWatchCard(
                 points = stock.sparkline,
                 lineColor = pctColor,
                 modifier = Modifier
-                    .width(52.dp)
-                    .height(26.dp)
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 10.dp)
+                    .width(48.dp)
+                    .height(24.dp),
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (stock.price > 0.0) strings.price(stock.price) else "—",
-                        style = MaterialTheme.typography.titleSmall.tabular,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = String.format("%+.2f%%", stock.changePct),
-                        style = MaterialTheme.typography.labelSmall.tabular,
-                        color = pctColor,
-                    )
-                }
-                SlimIconCircle(
-                    icon = if (stock.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 78.dp)) {
+                Text(
+                    text = if (stock.price > 0.0) stockPriceText(stock, strings) else "—",
+                    style = MaterialTheme.typography.titleSmall.tabular,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = String.format("%+.2f%%", stock.changePct),
+                    style = MaterialTheme.typography.labelSmall.tabular,
+                    color = pctColor,
+                )
+            }
+            IconButton(onClick = onToggleWatch, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = if (stock.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = "Watchlist",
-                    onClick = onToggleWatch,
-                    visualSize = 34.dp,
-                    iconSize = 17.dp,
+                    tint = if (stock.isWatchlist) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
     }
 }
+
+/** 台股用台幣格式；其他市場的報價是當地貨幣，用原幣符號 */
+internal fun stockPriceText(stock: UiStock, strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings): String =
+    if (stock.market == Market.TW) strings.price(stock.price)
+    else com.enwei.ledgerly.ui.stockCurrencySymbol(stock.ticker) + " " +
+        if (stock.price >= 1000) String.format("%,.0f", stock.price) else String.format("%,.2f", stock.price)
 
 @Composable
 internal fun MiniSparkline(
@@ -2262,6 +2241,332 @@ internal fun MiniSparkline(
             path = path,
             color = lineColor,
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+
+@Composable
+private fun StockAddSheet(
+    state: com.enwei.ledgerly.ui.LedgerlyUiState,
+    strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings,
+    onDismiss: () -> Unit,
+    onAddHolding: (com.enwei.ledgerly.ui.TradeDraft) -> Unit,
+    onSaveFeeSettings: (Double, Double, Double) -> Unit,
+    onImportCsv: (android.net.Uri, (String) -> Unit) -> Unit = { _, _ -> },
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val haptics = LocalLedgerlyHaptics.current
+    var side by remember { mutableStateOf(com.enwei.ledgerly.core.StockSide.BUY) }
+    var importMsg by remember { mutableStateOf<String?>(null) }
+    var showImportHelp by remember { mutableStateOf(false) }
+    val csvPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) { importMsg = strings.tr("匯入中…", "Importing…", "取り込み中…"); onImportCsv(uri) { importMsg = it } } }
+    var tickerInput by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<UiStock?>(null) }
+    var sharesInput by remember { mutableStateOf("1000") }
+    var costInput by remember { mutableStateOf("") }
+    var feeInput by remember { mutableStateOf("") }
+    var taxInput by remember { mutableStateOf("") }
+    var noteInput by remember { mutableStateOf("") }
+    var tradeDate by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val brokers = remember(state.accounts) { state.accounts.filter { it.raw.type == com.enwei.ledgerly.data.AccountType.BROKERAGE && !it.raw.archived } }
+    val banks = remember(state.accounts) { state.accounts.filter { it.raw.type == com.enwei.ledgerly.data.AccountType.BANK && !it.raw.archived } }
+    var brokerId by remember { mutableStateOf(brokers.firstOrNull()?.id) }
+    var cashId by remember { mutableStateOf(brokers.firstOrNull()?.raw?.linkedAccountId) }
+    val broker = brokers.firstOrNull { it.id == brokerId }
+    var discount by remember(brokerId) { mutableStateOf(broker?.raw?.feeDiscount ?: state.settings.feeDiscount) }
+    var minFee by remember { mutableStateOf(state.settings.minFee) }
+    var oddMin by remember { mutableStateOf(state.settings.oddLotMinFee) }
+    val fieldShape = RoundedCornerShape(14.dp)
+    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.onSurface.copy(alpha = 0.14f),
+        focusedContainerColor = colors.onSurface.copy(alpha = 0.04f),
+        unfocusedContainerColor = colors.onSurface.copy(alpha = 0.04f),
+        cursorColor = colors.primary,
+        focusedLabelColor = colors.primary,
+    )
+    val isSell = side == com.enwei.ledgerly.core.StockSide.SELL
+    val q = tickerInput.trim()
+    // 賣出時只列手上的持股
+    val pool = if (isSell) state.stocks.filter { s -> state.holdings.any { it.ticker.equals(s.ticker, true) } } else state.stocks
+    val suggestions = remember(q, pool, picked) {
+        if (picked?.ticker == q) emptyList()
+        else if (q.isBlank()) (if (isSell) pool.take(6) else emptyList())
+        else pool.filter { it.ticker.startsWith(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) }.take(4)
+    }
+    val match = picked ?: state.stocks.firstOrNull { it.ticker.equals(q, ignoreCase = true) }
+    val held = state.holdings.firstOrNull { it.ticker.equals(match?.ticker ?: q, true) }
+    val shares = sharesInput.toIntOrNull() ?: 0
+    val price = costInput.toDoubleOrNull() ?: match?.price?.takeIf { it > 0 } ?: 0.0
+    val isTw = match?.market == Market.TW || (match == null && q.firstOrNull()?.isDigit() == true)
+    val gross = shares * price
+    val autoFee = if (isTw && gross > 0) maxOf(kotlin.math.floor(gross * 0.001425 * discount), if (shares < 1000) oddMin else minFee) else 0.0
+    // 證交稅：ETF（00 開頭）0.1%，一般股票 0.3%，只有賣出要繳
+    val autoTax = if (isTw && isSell && gross > 0) kotlin.math.floor(gross * (if (q.startsWith("00")) 0.001 else 0.003)) else 0.0
+    val fee = feeInput.toDoubleOrNull() ?: autoFee
+    val tax = taxInput.toDoubleOrNull() ?: autoTax
+    val formScroll = rememberScrollState()
+
+    @Composable
+    fun sectionLabel(t: String) = Text(t, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+
+    GlassModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(strings.tr("新增交易", "Add trade", "取引を追加"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface, modifier = Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = { showImportHelp = true }) {
+                    Text(strings.tr("匯入", "Import", "取込"), color = colors.onSurfaceVariant)
+                }
+                // 買進 / 賣出
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassFilterPill(label = strings.tr("買進", "Buy", "買い"), selected = !isSell, onClick = { side = com.enwei.ledgerly.core.StockSide.BUY; taxInput = "" })
+                    GlassFilterPill(label = strings.tr("賣出", "Sell", "売り"), selected = isSell, onClick = { side = com.enwei.ledgerly.core.StockSide.SELL; picked = null; tickerInput = "" })
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScrollbar(formScroll, endInset = 0.dp)
+                    .verticalScroll(formScroll)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                com.enwei.ledgerly.ui.components.AccountFormField(
+                    label = if (isSell) strings.tr("要賣出的股票", "Stock to sell", "売却する銘柄") else strings.tr("股票代號或名稱", "Ticker or name", "銘柄コードまたは名前"),
+                    value = tickerInput,
+                    onValueChange = { tickerInput = it; picked = null },
+                    placeholder = "2330 / AAPL",
+                    isDark = ext.isDark,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (suggestions.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = 0.05f), fieldShape)) {
+                        suggestions.forEach { st ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    haptics.tap(); picked = st; tickerInput = st.ticker
+                                    // 帶入目前股價；賣出時帶入持有股數
+                                    if (st.price > 0) costInput = String.format(java.util.Locale.US, "%.2f", st.price)
+                                    if (isSell) state.holdings.firstOrNull { it.ticker.equals(st.ticker, true) }?.let { sharesInput = it.shares.toInt().toString() }
+                                }.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(st.ticker.substringBefore('.'), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                Spacer(Modifier.width(8.dp))
+                                Text(st.name, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (st.price > 0) Text(stockPriceText(st, strings), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (isSell && held != null) {
+                    Text(strings.tr("目前持有 ${held.shares.toInt()} 股", "You hold ${held.shares.toInt()} shares", "保有 ${held.shares.toInt()} 株"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+                // 股數：台股常用整張與零股
+                com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val presets = buildList {
+                        if (isSell && held != null) add(held.shares.toInt() to strings.tr("全部賣出", "All", "全株"))
+                        add(1000 to strings.tr("1 張", "1 lot", "1 単元")); add(2000 to strings.tr("2 張", "2 lots", "2 単元"))
+                        add(5000 to strings.tr("5 張", "5 lots", "5 単元")); add(100 to strings.tr("零股 100", "100 sh", "100 株")); add(10 to strings.tr("零股 10", "10 sh", "10 株"))
+                    }
+                    items(presets.size) { i ->
+                        val (n, label) = presets[i]
+                        GlassFilterPill(label = label, selected = shares == n, onClick = { sharesInput = n.toString() })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.enwei.ledgerly.ui.components.AccountFormField(
+                        label = strings.tr("股數", "Shares", "株数"),
+                        value = sharesInput,
+                        onValueChange = { v -> sharesInput = v.filter { it.isDigit() } },
+                        placeholder = "",
+                        isDark = ext.isDark,
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f,
+                    ),
+                    )
+                    com.enwei.ledgerly.ui.components.AccountFormField(
+                        label = strings.tr("成交價", "Price", "約定単価"),
+                        value = costInput,
+                        onValueChange = { v -> costInput = v.filter { it.isDigit() || it == '.' } },
+                        placeholder = match?.takeIf { it.price > 0 }?.let { String.format("%.2f", it.price) } ?: "",
+                        isDark = ext.isDark,
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1.2f,
+                    ),
+                    )
+                }
+
+                // 交易日期
+                sectionLabel(strings.tr("交易日期", "Trade date", "取引日"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val today = java.time.LocalDate.now()
+                    GlassFilterPill(label = strings.tr("今天", "Today", "今日"), selected = tradeDate == today, onClick = { tradeDate = today })
+                    GlassFilterPill(label = strings.tr("昨天", "Yesterday", "昨日"), selected = tradeDate == today.minusDays(1), onClick = { tradeDate = today.minusDays(1) })
+                    GlassFilterPill(
+                        label = if (tradeDate != today && tradeDate != today.minusDays(1)) "${tradeDate.year}/${tradeDate.monthValue}/${tradeDate.dayOfMonth}" else strings.tr("選擇日期", "Pick date", "日付を選択"),
+                        selected = tradeDate != today && tradeDate != today.minusDays(1),
+                        onClick = { showDatePicker = true },
+                    )
+                }
+
+                // 證券帳戶：選了會自動帶入該帳戶的手續費折數與交割銀行
+                sectionLabel(strings.tr("證券帳戶", "Brokerage account", "証券口座"))
+                if (brokers.isEmpty()) {
+                    Text(strings.tr("還沒有證券帳戶，可以在「資產 › 新增帳戶」選證券交割建立，之後手續費會自動帶入。", "No brokerage account yet. You can add one in Assets.", "証券口座がありません。資産から追加できます。"),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                } else {
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(brokers.size) { i ->
+                            val b = brokers[i]
+                            GlassFilterPill(
+                                label = b.name + (b.raw.feeDiscount?.let { " · ${com.enwei.ledgerly.ui.components.discountLabel(it)}" } ?: ""),
+                                selected = brokerId == b.id,
+                                onClick = { brokerId = b.id; b.raw.linkedAccountId?.let { cashId = it }; feeInput = "" },
+                            )
+                        }
+                    }
+                }
+                if (banks.isNotEmpty()) {
+                    sectionLabel(strings.tr("交割銀行（金額會反映在這個帳戶）", "Settlement account", "決済口座"))
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item { GlassFilterPill(label = strings.tr("不指定", "None", "指定なし"), selected = cashId == null, onClick = { cashId = null }) }
+                        items(banks.size) { i ->
+                            val b = banks[i]
+                            GlassFilterPill(label = b.name, selected = cashId == b.id, onClick = { cashId = b.id })
+                        }
+                    }
+                }
+                if (isTw) {
+                    sectionLabel(strings.tr("券商手續費折扣（參考值，可自行修改）", "Broker fee discount", "手数料割引"))
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(com.enwei.ledgerly.ui.components.BROKER_PRESETS.size) { i ->
+                            val b = com.enwei.ledgerly.ui.components.BROKER_PRESETS[i]
+                            GlassFilterPill(
+                                label = com.enwei.ledgerly.ui.components.brokerLabel(b),
+                                selected = kotlin.math.abs(discount - b.discount) < 0.001 && minFee == b.minFee,
+                                onClick = {
+                                    discount = b.discount; minFee = b.minFee; oddMin = b.oddMinFee; feeInput = ""
+                                    if (broker == null) onSaveFeeSettings(b.discount, b.minFee, b.oddMinFee)
+                                },
+                            )
+                        }
+                    }
+                }
+                // 手續費 / 證交稅：自動算好，可以改成對帳單上的實際數字
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.enwei.ledgerly.ui.components.AccountFormField(
+                        label = strings.tr("手續費", "Fee", "手数料"),
+                        value = feeInput,
+                        onValueChange = { v -> feeInput = v.filter { it.isDigit() || it == '.' } },
+                        placeholder = String.format("%,.0f", autoFee),
+                        isDark = ext.isDark,
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f,
+                    ),
+                    )
+                    if (isSell) com.enwei.ledgerly.ui.components.AccountFormField(
+                        label = strings.tr("證交稅", "Tax", "取引税"),
+                        value = taxInput,
+                        onValueChange = { v -> taxInput = v.filter { it.isDigit() || it == '.' } },
+                        placeholder = String.format("%,.0f", autoTax),
+                        isDark = ext.isDark,
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f,
+                    ),
+                    )
+                }
+                com.enwei.ledgerly.ui.components.AccountFormField(
+                    label = strings.tr("備註（選填）", "Note (optional)", "メモ（任意）"),
+                    value = noteInput,
+                    onValueChange = { noteInput = it },
+                    placeholder = "",
+                    isDark = ext.isDark,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (gross > 0) {
+                    Column(
+                        Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = 0.05f), fieldShape).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        @Composable fun line(k: String, v: String, strong: Boolean = false) = Row(Modifier.fillMaxWidth()) {
+                            Text(k, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(v, style = if (strong) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                                fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal, color = colors.onSurface)
+                        }
+                        line(strings.tr("成交金額", "Amount", "約定金額"), String.format("%,.0f", gross))
+                        line(strings.tr("手續費", "Fee", "手数料"), String.format("%,.0f", fee))
+                        if (isSell) line(strings.tr("證交稅", "Tax", "取引税"), String.format("%,.0f", tax))
+                        if (isSell) line(strings.tr("實收金額", "Net proceeds", "受取額"), String.format("%,.0f", gross - fee - tax), strong = true)
+                        else line(strings.tr("總成本", "Total cost", "総コスト"), String.format("%,.0f", gross + fee), strong = true)
+                    }
+                }
+            }
+            val canSave = q.isNotBlank() && shares > 0 && price > 0
+            Button(
+                onClick = {
+                    val ticker = (picked?.ticker ?: q)
+                    if (canSave) onAddHolding(
+                        com.enwei.ledgerly.ui.TradeDraft(
+                            ticker = ticker, side = side, shares = shares.toDouble(), price = price, date = tradeDate,
+                            brokerAccountId = brokerId, cashAccountId = cashId,
+                            fee = feeInput.toDoubleOrNull() ?: autoFee.takeIf { isTw },
+                            tax = taxInput.toDoubleOrNull() ?: autoTax.takeIf { isTw && isSell },
+                            note = noteInput,
+                        ),
+                    )
+                },
+                enabled = canSave,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+            ) { Text(if (isSell) strings.tr("記錄賣出", "Save sale", "売却を記録") else strings.tr("記錄買進", "Save purchase", "購入を記録"), fontWeight = FontWeight.SemiBold) }
+            if (q.isNotBlank() && shares > 0 && price <= 0) {
+                Text(strings.tr("請填成交價，才能算出成本", "Please enter the price", "約定単価を入力してください"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    if (showImportHelp || importMsg != null) {
+        com.enwei.ledgerly.ui.components.GlassAlertDialog(
+            onDismissRequest = { showImportHelp = false; importMsg = null },
+            title = { Text(strings.tr("匯入券商成交明細", "Import broker statement", "証券会社の明細を取込")) },
+            text = {
+                Text(
+                    importMsg ?: strings.tr(
+                        "每家券商的位置不太一樣，通常在：\n• 券商 App 或網頁下單系統 →「帳務查詢」→「成交明細／對帳單」→ 匯出 CSV 或 Excel\n• Excel 檔請另存成 CSV 再匯入\n\n只要有日期、代號、買賣、股數、價格這幾欄就能讀，手續費、交易稅有的話也會一起帶入；同一筆重複匯入會自動略過。",
+                        "Export trade history as CSV from your broker (account / trade history). Needs date, symbol, side, quantity and price columns.",
+                        "証券会社の取引履歴を CSV で書き出してください。日付・銘柄・売買・数量・価格の列が必要です。",
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                if (importMsg == null) androidx.compose.material3.TextButton(onClick = {
+                    showImportHelp = false
+                    csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel", "*/*"))
+                }) { Text(strings.tr("選擇檔案", "Choose file", "ファイルを選択")) }
+                else androidx.compose.material3.TextButton(onClick = { importMsg = null; showImportHelp = false }) { Text(strings.tr("好", "OK", "OK")) }
+            },
+            dismissButton = if (importMsg == null) ({ androidx.compose.material3.TextButton(onClick = { showImportHelp = false }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } }) else null,
+        )
+    }
+    if (showDatePicker) {
+        com.enwei.ledgerly.ui.components.ThemedDatePickerDialog(
+            initialDate = tradeDate,
+            title = strings.tr("交易日期", "Trade date", "取引日"),
+            isZh = state.settings.language != 2,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { tradeDate = it; showDatePicker = false },
         )
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 大尺寸記一筆的卡片：淡灰半透明圓角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#1F8C8C8C" />
+    <corners android:radius="18dp" />
+</shape>
