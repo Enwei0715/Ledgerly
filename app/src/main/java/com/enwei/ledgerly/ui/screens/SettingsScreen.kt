@@ -773,14 +773,17 @@ fun SettingsScreen(
                                             color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
                                         )
 
-                                        Row(
+                                        // 放不下時按鈕換到下一行，不會和「已同步 時間」重疊（登入後有三顆按鈕）
+                                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                        androidx.compose.foundation.layout.FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             Row(
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .align(Alignment.CenterVertically)
+                                                    .padding(end = 8.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.97f,
                                                         shape = CircleShape,
@@ -810,6 +813,7 @@ fun SettingsScreen(
                                             }
 
                                             Row(
+                                                modifier = Modifier.align(Alignment.CenterVertically),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {

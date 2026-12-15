@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.heightIn
 
@@ -342,10 +344,16 @@ fun LedgerHomeScreen(
                         }
                     }
 
-                    LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
-                        if (!listState.isScrollInProgress && !isNestedDragging && heroCollapseRaw in 0.03f..0.97f) {
-                            heroCollapseRaw = if (heroCollapseRaw >= 0.42f) 1f else 0f
-                        }
+                    // 卡片只能停在「全開」或「全收」：不管是什麼原因停在中間（例如切頁、程式捲動），
+                    // 手指放開、清單也沒在捲動 200ms 後就彈到最近的一端。原本只在「捲動／拖曳」狀態改變時檢查，
+                    // 從其他途徑停在中間（例如 0.1）就不會彈回，卡片外框變矮，「最近紀錄」那列蓋住卡片底部
+                    LaunchedEffect(Unit) {
+                        snapshotFlow { Triple(heroCollapseRaw, isNestedDragging, listState.isScrollInProgress) }
+                            .collectLatest { (raw, dragging, scrolling) ->
+                                if (dragging || scrolling || raw <= 0f || raw >= 1f) return@collectLatest
+                                kotlinx.coroutines.delay(200)
+                                heroCollapseRaw = if (raw >= 0.42f) 1f else 0f
+                            }
                     }
 
                     val heroNestedScroll = remember(listState, maxCollapsePx) {
