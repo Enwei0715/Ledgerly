@@ -1049,16 +1049,8 @@ fun GlassModalSheet(
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = navBottom + 4.dp)
                     // 已經在這裡留過導覽列的空間：裡面各頁再寫 navigationBarsPadding() 不會再加一次
-                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars)
-                    // 內容捲到頂後繼續往下滑，不要把整個介面拉下來關掉（要關請拉標題區或點外面）
-                    .nestedScroll(remember {
-                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset =
-                                if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
-                            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity =
-                                if (available.y > 0f) androidx.compose.ui.unit.Velocity(0f, available.y) else androidx.compose.ui.unit.Velocity.Zero
-                        }
-                    }),
+                    // 內容已經在最頂部時再往下滑：交給介面本身，整個往下收起（和其他彈出畫面一樣）
+                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars),
             ) {
                 // 和待審核一樣：平常不顯示字，往下拉的時候才浮出「向下滑動關閉／放開即可關閉」
                 val density = LocalDensity.current
