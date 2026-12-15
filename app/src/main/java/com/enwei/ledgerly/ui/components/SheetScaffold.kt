@@ -963,8 +963,11 @@ fun GlassModalSheet(
         val isDismissing = sheetState.targetValue == SheetValue.Hidden
         val modalCoordinator = LocalModalBlurCoordinator.current
         val acquireBlur = modalCoordinator != null && !isDismissing
+        // 這張是第幾層（0 = 最底下那張）；上面又開了一張時，用來把自己也模糊
+        var myLevel by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
         DisposableEffect(modalCoordinator, acquireBlur) {
             if (acquireBlur && modalCoordinator != null) {
+                myLevel = modalCoordinator.activeCount
                 modalCoordinator.acquire()
                 onDispose { modalCoordinator.release() }
             } else {
@@ -1004,10 +1007,24 @@ fun GlassModalSheet(
         val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         val screenH = LocalConfiguration.current.screenHeightDp.dp
         val fitHeight = minOf(maxSheetHeight, (screenH - statusTop - imeBottom - 12.dp).coerceAtLeast(160.dp))
+        // 手機不支援跨視窗模糊（例如部分 Galaxy、省電模式）時，系統不會模糊下面那張介面：
+        // 上面又開了一張（例如帳戶管理裡開編輯帳戶），就由這張自己模糊，和主頁的做法一樣
+        val sheetCtx = androidx.compose.ui.platform.LocalContext.current
+        val systemBlurs = remember(sheetCtx) {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (sheetCtx.getSystemService(android.content.Context.WINDOW_SERVICE) as WindowManager).isCrossWindowBlurEnabled
+        }
+        val coveredByAnother = modalCoordinator != null && myLevel >= 0 && modalCoordinator.activeCount > myLevel + 1
+        val coverBlur by androidx.compose.animation.core.animateFloatAsState(
+            if (coveredByAnother && !systemBlurs) 1f else 0f,
+            androidx.compose.animation.core.tween(220),
+            label = "sheet_cover_blur",
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = fitHeight)
+                .gestureFocusBlur(blurFraction = coverBlur, maxBlur = 14.dp, minScale = 1f)
                 .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f), sheetShape)
                 // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
                 .then(

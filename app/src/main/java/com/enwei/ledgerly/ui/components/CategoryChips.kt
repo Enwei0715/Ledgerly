@@ -108,11 +108,22 @@ internal fun ReorderableChips(
 ) {
     val haptics = LocalLedgerlyHaptics.current
     val errorColor = MaterialTheme.colorScheme.error
-    var order by remember(items) { mutableStateOf(items) }
-    val rects = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    // 以內容（key＋名稱）判斷要不要重設順序：上層每次重畫都會產生新的 List，
+    // 若用 List 本身當 key，拖曳中的換位會立刻被重設回去，造成一直換、一直震動
+    // 同一個 State 物件一直沿用（手勢裡抓的是它），內容變了才把新順序寫進去；
+    // 若每次換新的 State，第一次拖完後手勢還在改舊的那份，之後怎麼拖都沒反應
+    val itemsSig = items.map { it.key to it.label }
+    var order by remember { mutableStateOf(items) }
     var dragKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(itemsSig) { if (dragKey == null) order = items }
+    val rects = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var startOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    val rowScroll = rememberScrollState()
+    val gridScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // 可見範圍：拖曳中的那顆不會被拖出去而被截掉；碰到邊緣時清單自己捲動
+    var container by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val latestTap by rememberUpdatedState(onTap)
     val latestLong by rememberUpdatedState(onLongPress)
     val latestReorder by rememberUpdatedState(onReorder)
@@ -177,8 +188,25 @@ internal fun ReorderableChips(
                                     val d = ch.positionChange()
                                     ch.consume()
                                     if (d == Offset.Zero) continue
-                                    dragOffset += d
                                     val r = rects[c.key] ?: continue
+                                    val want = dragOffset + Offset(d.x, if (grid) d.y else 0f)
+                                    if (container != androidx.compose.ui.geometry.Rect.Zero) {
+                                        val minX = container.left - r.left
+                                        val maxX = container.right - r.right
+                                        val minY = if (grid) container.top - r.top else 0f
+                                        val maxY = if (grid) container.bottom - r.bottom else 0f
+                                        dragOffset = Offset(want.x.coerceIn(minOf(minX, maxX), maxOf(minX, maxX)), want.y.coerceIn(minOf(minY, maxY), maxOf(minY, maxY)))
+                                        // 拖到邊緣：把清單往那邊捲（換位時位移會自動補回，手指下的那顆不跳）
+                                        val sc = if (grid) gridScroll else rowScroll
+                                        val push = if (grid) {
+                                            when { want.y > maxY && d.y > 0 -> 14f; want.y < minY && d.y < 0 -> -14f; else -> 0f }
+                                        } else {
+                                            when { want.x >= maxX - 1f && d.x > 0 -> 16f; want.x <= minX + 1f && d.x < 0 -> -16f; else -> 0f }
+                                        }
+                                        if (push != 0f) scope.launch { sc.scrollTo((sc.value + push.toInt()).coerceIn(0, sc.maxValue)) }
+                                    } else {
+                                        dragOffset = want
+                                    }
                                     val center = r.center + dragOffset
                                     // 只有手指離目標的中心比離自己現在的位置更近時才換位：
                                     // 寬窄不同的兩顆（例如「便利商店」和「交通」）不會來回一直換、一直震動
@@ -242,14 +270,7 @@ internal fun ReorderableChips(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             ) {
-                if (editMode && c.id != null) {
-                    Icon(
-                        imageVector = if (sel) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = null,
-                        tint = if (sel) errorColor else fg.copy(alpha = 0.45f),
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+                // 選取只用顏色表示（紅色底與框），不加圖示：長按進入編輯時膠囊寬度不變，手指下的那顆不會跑掉
                 val labelColor = if (active && !editMode) onAccent else fg
                 if (grid) {
                     FitText(
@@ -273,10 +294,8 @@ internal fun ReorderableChips(
     }
 
     if (!grid) {
-        val rowScroll = rememberScrollState()
-        val scope = rememberCoroutineScope()
         // 和原本一樣：左右邊緣淡出，還能滑的那一側有箭頭（點了也會往那邊捲）
-        Box(modifier.fillMaxWidth()) {
+        Box(modifier.fillMaxWidth().onGloballyPositioned { container = it.boundsInRoot() }) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -315,7 +334,6 @@ internal fun ReorderableChips(
     val rowPx = with(density) { (cellH + gap).toPx() }
     val rows = ((order.size + 2) / 3).coerceAtLeast(1)
     val maxH = cellH * maxGridRows + gap * (maxGridRows - 1)
-    val gridScroll = rememberScrollState()
     val hidden by remember(order) {
         androidx.compose.runtime.derivedStateOf {
             if (!gridScroll.canScrollForward) 0
@@ -325,7 +343,7 @@ internal fun ReorderableChips(
             }
         }
     }
-    Box(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth().onGloballyPositioned { container = it.boundsInRoot() }) {
         androidx.compose.ui.layout.Layout(
             content = { order.forEachIndexed { i, c -> key(c.key) { Chip(c, i, Modifier) } } },
             modifier = Modifier
