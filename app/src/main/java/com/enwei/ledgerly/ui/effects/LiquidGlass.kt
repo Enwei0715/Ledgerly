@@ -624,6 +624,21 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
         maskFilter = android.graphics.BlurMaskFilter(1.6.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
         shader = grad(0.035f * k, 0f, 0f, 0.08f * k)
     }
+    // 淺色：白色反光在淺色背景上看不見，邊框就像消失了；加一圈淡淡的深色細線（和卡片內小卡片的邊一致）
+    val lightLine = if (isDark) null else android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 1.5.dp.toPx() // 裁切後可見約 0.75dp
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, size.height,
+            intArrayOf(
+                Color.Black.copy(alpha = 0.07f).toArgb(),
+                Color.Black.copy(alpha = 0.06f).toArgb(),
+                Color.Black.copy(alpha = 0.10f).toArgb(),
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
     onDrawBehind {
         drawIntoCanvas { c ->
             c.save()
@@ -631,6 +646,7 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
             c.nativeCanvas.drawPath(aPath, glow)
             c.nativeCanvas.drawPath(aPath, rimHalo)
             c.nativeCanvas.drawPath(aPath, rim)
+            lightLine?.let { c.nativeCanvas.drawPath(aPath, it) }
             c.restore()
         }
     }
