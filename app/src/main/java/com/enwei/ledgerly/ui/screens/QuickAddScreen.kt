@@ -511,7 +511,7 @@ fun QuickAddScreen(
         }
     }
 
-    val numericInput = amountStr.toDoubleOrNull() ?: 0.0
+    val numericInput = evalAmount(amountStr)
     val jpyPerTwd = state.fxRates["JPY"] ?: 4.65
     val usdPerTwd = state.fxRates["USD"] ?: 0.031
     val twdAmount = when (currencyIdx) {
@@ -876,7 +876,7 @@ fun QuickAddScreen(
                                             else -> if ((mode == "Expense" || mode == "Income") && splitOn && splitFriends.isNotEmpty()) {
                                                 val n = splitFriends.size
                                                 val head = if (mode == "Income") strings.tr("代收", "Collected", "立替受取") else strings.tr("分帳", "Split", "割り勘")
-                                                val totalMinor = com.enwei.ledgerly.core.Money.toMinor(amountStr.toDoubleOrNull() ?: 0.0)
+                                                val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
                                                 if (totalMinor > 0L) {
                                                     // 直接顯示每個人的金額；零頭由我負擔
                                                     val (shares, mine) = splitPlan(totalMinor)
@@ -941,7 +941,8 @@ fun QuickAddScreen(
                                             val amountFontSize = when {
                                                 amountStr.length <= 6 -> 34.sp
                                                 amountStr.length <= 9 -> 26.sp
-                                                else -> 21.sp
+                                                amountStr.length <= 13 -> 21.sp
+                                                else -> 17.sp
                                             }
                                             Text(
                                                 text = amountStr,
@@ -962,6 +963,19 @@ fun QuickAddScreen(
                                                     .clip(CircleShape)
                                                     .graphicsLayer { alpha = cursorAlpha }
                                                     .background(accentPrimary),
+                                            )
+                                        }
+                                        if (isCalcExpr(amountStr)) {
+                                            // 點「= 結果」就把算式收成結果
+                                            Text(
+                                                text = "= ${formatCalc(numericInput)}",
+                                                style = MaterialTheme.typography.titleSmall.tabular,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentPrimary,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { amountStr = formatCalc(numericInput) }
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp),
                                             )
                                         }
                                         if (currencyIdx != 0) {
@@ -1832,7 +1846,7 @@ fun QuickAddScreen(
                                                         haptic = HapticStyle.NONE,
                                                         onClick = {
                                                             if (hasSaved) return@pressableScale
-                                                            val freshNum = amountStr.toDoubleOrNull() ?: 0.0
+                                                            val freshNum = evalAmount(amountStr)
                                                             val freshTwd = when (currencyIdx) {
                                                                 1 -> (freshNum / jpyPerTwd).roundToInt().toDouble()
                                                                 2 -> (freshNum / usdPerTwd).roundToInt().toDouble()
@@ -1870,8 +1884,8 @@ fun QuickAddScreen(
                                                             }.let { k -> if (k == "INCOME" && isSplit) "SPLIT_IN" else k
                                                             }
                                                             val fxNote = when (currencyIdx) {
-                                                                1 -> "¥$amountStr FX"
-                                                                2 -> "US$$amountStr FX"
+                                                                1 -> "¥${formatCalc(freshNum)} FX"
+                                                                2 -> "US$${formatCalc(freshNum)} FX"
                                                                 else -> ""
                                                             }
                                                             onSave(
@@ -1942,11 +1956,13 @@ fun QuickAddScreen(
                                             listOf("1", "2", "3"),
                                             listOf("00", "0", "."),
                                         )
+                                        val ops = listOf("÷", "×", "−", "+")
                                         Column(
-                                            modifier = Modifier.weight(3f),
+                                            modifier = Modifier.weight(4f),
                                             verticalArrangement = Arrangement.spacedBy(7.dp),
                                         ) {
-                                            keys.forEach { row ->
+                                            keys.forEachIndexed { rowIdx, row0 ->
+                                                val row = row0 + ops[rowIdx]
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -1954,7 +1970,8 @@ fun QuickAddScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                                                 ) {
                                                     row.forEach { key ->
-                                                        val isSecondary = key == "00" || key == "."
+                                                        val isOp = key in ops
+                                                        val isSecondary = key == "00" || key == "." || isOp
                                                         Surface(
                                                             modifier = Modifier
                                                                 .weight(1f)
@@ -1974,7 +1991,7 @@ fun QuickAddScreen(
                                                                 Text(
                                                                     text = key,
                                                                     style = MaterialTheme.typography.headlineSmall.tabular,
-                                                                    color = colors.onSurface,
+                                                                    color = if (isOp) accentPrimary else colors.onSurface,
                                                                 )
                                                             }
                                                         }
@@ -2763,7 +2780,7 @@ fun QuickAddScreen(
                     }
                     if (multi && splitFriends.isNotEmpty()) {
                         // 每個人的金額：預設平分（零頭由我負擔）；點金額可以自訂，輸入時自動夾在總額內，其餘的人與我即時重算
-                        val totalMinor = com.enwei.ledgerly.core.Money.toMinor(amountStr.toDoubleOrNull() ?: 0.0)
+                        val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
                         val (shares, mine) = splitPlan(totalMinor)
                         Row(
                             modifier = Modifier
@@ -3849,13 +3866,71 @@ private fun haversineMeters(a: Pair<Double, Double>, b: Pair<Double, Double>): D
     return r * c
 }
 
+private val CALC_OPS = setOf('+', '−', '×', '÷')
+
+/** 計算機輸入：數字、小數點、運算子。連按兩個運算子時換成後按的那個。 */
 private fun appendKey(current: String, key: String): String {
-    return when (key) {
-        "." -> if (current.contains(".")) current else "$current."
-        "00" -> if (current == "0") "0" else if (current.length < 10) "${current}00" else current
-        else -> if (current == "0") key else if (current.length < 11) "$current$key" else current
+    val last = current.lastOrNull()
+    val lastNumber = current.takeLastWhile { it !in CALC_OPS }
+    if (current.length >= 24 && key.first() !in CALC_OPS) return current
+    return when {
+        key.length == 1 && key.first() in CALC_OPS ->
+            if (last != null && last in CALC_OPS) current.dropLast(1) + key
+            else if (current == "0") current
+            else if (last == '.') current.dropLast(1) + key
+            else current + key
+        key == "." -> when {
+            lastNumber.contains(".") -> current
+            last != null && last in CALC_OPS -> current + "0."
+            else -> "$current."
+        }
+        key == "00" -> if (lastNumber == "0" || lastNumber.isEmpty() || lastNumber.length >= 10) current else current + "00"
+        else -> when {
+            current == "0" -> key
+            lastNumber == "0" -> current.dropLast(1) + key
+            lastNumber.length >= 11 -> current
+            else -> current + key
+        }
     }
 }
+
+/** 算式裡有沒有運算子（開頭的負號不算） */
+internal fun isCalcExpr(s: String): Boolean = s.drop(1).any { it in CALC_OPS }
+
+/** 算出算式的結果：先乘除後加減；最後多按的運算子或小數點會被忽略。算不出來時當 0。 */
+internal fun evalAmount(expr: String): Double {
+    var e = expr.trimEnd { it in CALC_OPS || it == '.' }
+    if (e.isEmpty()) return 0.0
+    val nums = mutableListOf<Double>()
+    val ops = mutableListOf<Char>()
+    val buf = StringBuilder()
+    for (c in e) {
+        if (c in CALC_OPS && buf.isNotEmpty()) {
+            nums += buf.toString().toDoubleOrNull() ?: return 0.0
+            ops += c; buf.clear()
+        } else buf.append(c)
+    }
+    nums += buf.toString().toDoubleOrNull() ?: return 0.0
+    // 先乘除
+    val n2 = mutableListOf(nums[0]); val o2 = mutableListOf<Char>()
+    ops.forEachIndexed { i, op ->
+        val v = nums[i + 1]
+        when (op) {
+            '×' -> n2[n2.lastIndex] = n2.last() * v
+            '÷' -> n2[n2.lastIndex] = if (v == 0.0) 0.0 else n2.last() / v
+            else -> { o2 += op; n2 += v }
+        }
+    }
+    var r = n2[0]
+    o2.forEachIndexed { i, op -> r = if (op == '+') r + n2[i + 1] else r - n2[i + 1] }
+    // 金額取到小數第二位
+    return Math.round(r * 100.0) / 100.0
+}
+
+/** 結果顯示：整數不帶小數點，其他最多兩位 */
+internal fun formatCalc(v: Double): String =
+    if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
+    else java.math.BigDecimal(v).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 /** 轉帳的轉出／轉入膠囊：目前要被下方快選填入的一側會亮起主色框；名稱完整顯示，放不下時縮字。 */
 @Composable

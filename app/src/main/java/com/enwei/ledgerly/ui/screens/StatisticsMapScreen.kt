@@ -517,7 +517,7 @@ fun StatisticsMapScreen(
             var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
             val canCollapseStatsHero = selectedTab == 0 && slices.isNotEmpty()
             val canCollapseMap = false
-            val canCollapseActiveHero = canCollapseStatsHero
+            val canCollapseActiveHero = canCollapseStatsHero && selectedSliceName == null
 
             val snapStatsHero: (Float) -> Unit = remember(listState, canCollapseMap) {
                 { vy ->
@@ -1814,11 +1814,13 @@ fun StatisticsMapScreen(
                     HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f))
                 }
                 val catListState = rememberLazyListState()
+                // 「往下滑還有幾筆」浮在清單底部、不佔版面：捲動時清單高度不變，不會抖、捲軸也不會跳
+                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 LazyColumn(
                     state = catListState,
+                    contentPadding = PaddingValues(bottom = 22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
                         .verticalScrollbar(catListState)
                         .verticalEdgeFeather(
                             topFade = if (catListState.canScrollBackward) 10.dp else 0.dp,
@@ -1848,15 +1850,15 @@ fun StatisticsMapScreen(
                         }
                     }
                 }
-                if (catListState.canScrollForward) {
-                    val lastVisible = catListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    val more = (catEntries.size - 1 - lastVisible).coerceAtLeast(1)
-                    Text(
-                        strings.tr("往下滑還有 $more 筆 ↓", "$more more below ↓", "下にあと $more 件 ↓"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
+                val moreAlpha by animateFloatAsState(if (catListState.canScrollForward) 1f else 0f, label = "slice_more")
+                val lastVisible = catListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val more = (catEntries.size - 1 - lastVisible).coerceAtLeast(1)
+                Text(
+                    strings.tr("往下滑還有 $more 筆 ↓", "$more more below ↓", "下にあと $more 件 ↓"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = moreAlpha },
+                )
                 }
             }
         }
@@ -1930,10 +1932,8 @@ private fun SliceBelowPanel(
 ) {
     val ext = com.enwei.ledgerly.ui.theme.LedgerlyTheme.colors
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val topDp = with(density) { topPx.toDp() } - statusTop
-    val maxH = (screenH - topDp - 8.dp).coerceAtLeast(240.dp)
+    val windowH: Int = androidx.compose.ui.platform.LocalView.current.rootView.height
+    val maxH: androidx.compose.ui.unit.Dp = with(density) { (windowH - topPx).coerceAtLeast(0).toDp() } - 6.dp
     androidx.compose.ui.window.Popup(
         alignment = Alignment.BottomCenter,
         onDismissRequest = onDismissRequest,
@@ -1946,7 +1946,16 @@ private fun SliceBelowPanel(
             border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
             modifier = Modifier.fillMaxWidth().heightIn(max = maxH),
         ) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp), content = content)
+            val swallow = remember {
+                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().nestedScroll(swallow).navigationBarsPadding().padding(top = 4.dp),
+                content = content,
+            )
         }
     }
 }

@@ -30,12 +30,13 @@ import kotlin.reflect.KClass
 /** 所有桌面小工具共用：深淺色、透明度、開啟 App 指定頁面、資料變動時全部更新。 */
 object Widgets {
     private val all: List<KClass<out AppWidgetProvider>> = listOf(
-        QuickWidget::class, RecentWidget::class,
+        QuickWidget::class, RecentWidget::class, TodayWidget::class,
     )
 
     private suspend fun build(cls: KClass<out AppWidgetProvider>, c: Context): RemoteViews? = when (cls) {
         QuickWidget::class -> QuickWidget.build(c)
         RecentWidget::class -> RecentWidget.build(c)
+        TodayWidget::class -> TodayWidget.build(c)
         else -> null
     }
 
@@ -307,13 +308,55 @@ class RecentWidget : BaseWidget() {
 }
 
 
+/** 今日支出：今天花了多少、幾筆，有設預算時再顯示今天約還能花多少。 */
+class TodayWidget : BaseWidget() {
+    override suspend fun render(context: Context) = build(context)
+    companion object {
+        suspend fun build(context: Context): RemoteViews {
+            val repo = LedgerlyApp.repo
+            val fx = repo.fx.first()
+            val s = repo.settings.value
+            val today = LocalDate.now()
+            val (month, _, end) = Widgets.monthTxns()
+            val todayExp = month.filter { it.type == TxnType.EXPENSE && it.date.toLocalDate() == today }
+            val spent = todayExp.sumOf { fx.convert(it.amount, it.currency) }
+            val monthExp = month.filter { it.type == TxnType.EXPENSE }.sumOf { fx.convert(it.amount, it.currency) }
+            val budget = s.budgets[0L] ?: 0L
+            return RemoteViews(context.packageName, R.layout.widget_today).apply {
+                Widgets.style(context, this, listOf(R.id.w_total), listOf(R.id.w_sub, R.id.w_extra))
+                setTextViewText(R.id.w_title, tr("今日支出"))
+                setTextColor(R.id.w_title, Widgets.chartPalette(context, intArrayOf(Widgets.primary(context)))[0])
+                setTextViewText(R.id.w_total, Widgets.money(spent, s.baseCurrency))
+                setTextViewText(R.id.w_sub, if (todayExp.isEmpty()) tr("今天還沒有支出") else "${today.monthValue}/${today.dayOfMonth} · ${todayExp.size} ${tr("筆")}")
+                if (budget > 0) {
+                    // 本月剩下的預算平均分到剩下的天數（含今天）
+                    val daysLeft = (java.time.temporal.ChronoUnit.DAYS.between(today, end) + 1).coerceAtLeast(1)
+                    val perDay = (budget - monthExp + spent).coerceAtLeast(0) / daysLeft
+                    val left = perDay - spent
+                    setTextViewText(R.id.w_extra, if (left >= 0) "${tr("今天約還能花")} ${Widgets.money(left, s.baseCurrency)}" else "${tr("今天已超出")} ${Widgets.money(-left, s.baseCurrency)}")
+                    setTextColor(R.id.w_extra, if (left >= 0) Widgets.secondary(context) else Widgets.expense(context))
+                    val pct = if (perDay > 0) (spent * 100 / perDay).toInt() else 100
+                    setProgressBar(R.id.w_progress, 100, pct.coerceIn(0, 100), false)
+                    Widgets.tintProgress(context, this, R.id.w_progress)
+                    setViewVisibility(R.id.w_extra, android.view.View.VISIBLE)
+                    setViewVisibility(R.id.w_progress, android.view.View.VISIBLE)
+                } else {
+                    setViewVisibility(R.id.w_extra, android.view.View.GONE)
+                    setViewVisibility(R.id.w_progress, android.view.View.GONE)
+                }
+                setOnClickPendingIntent(R.id.w_root, Widgets.open(context, 107, WidgetPrefs.tapRoute))
+            }
+        }
+    }
+}
+
 /** 桌面小工具的共用設定（在 App 的「設定 › 桌面小工具」修改，所有小工具一起套用） */
 object WidgetPrefs {
     private val p get() = LedgerlyApp.instance.getSharedPreferences("widget_prefs", Context.MODE_PRIVATE)
     /** 隱藏金額：桌面上只顯示 ••••（旁人看不到餘額與支出） */
     var hide: Boolean get() = p.getBoolean("hide", false); set(v) = p.edit().putBoolean("hide", v).apply()
     /** 背景不透明度 % */
-    var alpha: Int get() = p.getInt("alpha", 72); set(v) = p.edit().putInt("alpha", v).apply()
+    var alpha: Int get() = p.getInt("alpha", 92); set(v) = p.edit().putInt("alpha", v).apply()
     /** 點今日支出、最近交易：0＝打開帳本，1＝直接記一筆 */
     var tap: Int get() = p.getInt("tap", 0); set(v) = p.edit().putInt("tap", v).apply()
     /** 記一筆小工具：0 支出、1 收入、2 轉帳 */

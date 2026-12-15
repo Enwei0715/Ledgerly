@@ -342,7 +342,7 @@ fun AccountDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             var showAdjust by remember { mutableStateOf(false) }
                             Row(
@@ -350,23 +350,35 @@ fun AccountDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = if (isZh) selectedAcc.raw.type.label else selectedAcc.category,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accentPrimary,
                                     )
                                 // 兩個小膠囊放在類型那一行的右邊，餘額獨佔一整行不會被擠
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        SlimActionPill(
-                                            onClick = { showAdjust = true },
-                                            containerColor = colors.onSurface.copy(alpha = 0.08f),
-                                            horizontalPadding = 10.dp,
-                                            verticalPadding = 4.dp,
+                                        // 和主頁的預算膠囊同一個樣式、同一個大小
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.56f),
+                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.60f)),
+                                            modifier = Modifier.pressableScale(
+                                                pressedScale = 0.96f,
+                                                shape = CircleShape,
+                                                haptic = HapticStyle.LIGHT_IMPACT,
+                                                onClick = { showAdjust = true },
+                                            ),
                                         ) {
-                                            Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                            Text(
+                                                strings.tr("調整餘額", "Adjust", "残高調整"),
+                                                style = MaterialTheme.typography.labelSmall.tabular,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
                                         }
                                     }
                                     }
