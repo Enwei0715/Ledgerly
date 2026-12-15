@@ -759,7 +759,9 @@ fun StocksScreen(
                                     .height(24.dp)
                                     .clip(CircleShape)
                                     // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
-                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
+                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
+                                                        // 空的軌道也有一圈細框，淺色背景上才看得出來
+                                                        .border(0.75.dp, ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.10f else 0.12f), CircleShape),
                             )
                             }
                         } else {
@@ -769,7 +771,8 @@ fun StocksScreen(
                                     .height(24.dp)
                                     .clip(CircleShape)
                                     // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
-                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
+                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
+                                    .border(0.75.dp, ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.10f else 0.12f), CircleShape),
                             )
                         }
                     }
