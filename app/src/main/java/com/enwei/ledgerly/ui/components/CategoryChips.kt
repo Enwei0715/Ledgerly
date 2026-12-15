@@ -304,8 +304,8 @@ internal fun ReorderableChips(
                         rightFade = if (rowScroll.canScrollForward) 34.dp else 0.dp,
                     )
                     .horizontalScroll(rowScroll, enabled = dragKey == null)
-                    // 上下左右留空間，拖起來放大、加陰影時不會被邊界截到
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    // 左右留空間讓拖起來的膠囊不被截到；上下只留一點（放大 1.05 倍只多約 1dp），不撐開和上下的間距
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 order.forEachIndexed { i, c -> key(c.key) { Chip(c, i, Modifier.height(38.dp)) } }
