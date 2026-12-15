@@ -928,6 +928,8 @@ fun GlassModalSheet(
     val touchState = remember { LongArray(2) } // [0] 按著的手指數，[1] 最後放開的時間
     // 和待審核一樣：手指拉過門檻再放開才關閉，沒過門檻就彈回去（不看甩動速度）
     val pastCloseRef = remember { BooleanArray(1) }
+    // 手指還按在介面上：拉過一半時不要提早當成「正在關閉」（模糊與提示會突然消失）
+    var fingerOnSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
@@ -963,7 +965,7 @@ fun GlassModalSheet(
         contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) {
         val modalView = LocalView.current
-        val isDismissing = sheetState.targetValue == SheetValue.Hidden
+        val isDismissing = sheetState.targetValue == SheetValue.Hidden && !fingerOnSheet
         val modalCoordinator = LocalModalBlurCoordinator.current
         val acquireBlur = modalCoordinator != null && !isDismissing
         // 這張是第幾層（0 = 最底下那張）；上面又開了一張時，用來把自己也模糊
@@ -1037,6 +1039,7 @@ fun GlassModalSheet(
                             val down = ev.changes.count { it.pressed }.toLong()
                             if (touchState[0] > 0 && down == 0L) touchState[1] = android.os.SystemClock.uptimeMillis()
                             touchState[0] = down
+                            fingerOnSheet = down > 0L
                         }
                     }
                 }
@@ -1067,14 +1070,25 @@ fun GlassModalSheet(
                 SideEffect { pastCloseRef[0] = pastClose }
                 val sheetHaptics = com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics.current
                 LaunchedEffect(pastClose) { if (pastClose) sheetHaptics.threshold() }
-                // 提示浮在上面、不佔高度（佔高度會讓拉動距離跟著變，在門檻來回抖動）；樣式和待審核相同
-                Box(Modifier.fillMaxWidth().height(6.dp).zIndex(2f), contentAlignment = Alignment.TopCenter) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        showPull,
-                        enter = fadeIn(tween(110)) + androidx.compose.animation.scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
-                        exit = fadeOut(tween(110)) + androidx.compose.animation.scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
-                        modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true).padding(top = 4.dp),
-                    ) {
+                // 和待審核一樣：提示顯示在整個畫面的最上方（狀態列下面），不在介面裡、也不佔介面高度
+                Spacer(Modifier.fillMaxWidth().height(6.dp))
+                val hintTopPx = with(density) { (statusTop + 6.dp).roundToPx() }
+                androidx.compose.ui.window.Popup(
+                    popupPositionProvider = remember(hintTopPx) {
+                        object : androidx.compose.ui.window.PopupPositionProvider {
+                            override fun calculatePosition(
+                                anchorBounds: androidx.compose.ui.unit.IntRect,
+                                windowSize: androidx.compose.ui.unit.IntSize,
+                                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                                popupContentSize: androidx.compose.ui.unit.IntSize,
+                            ) = androidx.compose.ui.unit.IntOffset((windowSize.width - popupContentSize.width) / 2, hintTopPx)
+                        }
+                    },
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
+                ) {
+                    // 固定大小、只改透明度與縮放：彈出視窗的大小不會變成 0 而看不到
+                    val hintAlpha by androidx.compose.animation.core.animateFloatAsState(if (showPull) 1f else 0f, tween(110), label = "pull_hint_a")
+                    Box(Modifier.graphicsLayer { alpha = hintAlpha; val sc = 0.9f + 0.1f * hintAlpha; scaleX = sc; scaleY = sc }) {
                         val accent = if (ext.isDark) ext.brandLime else ext.brandForest
                         val onAccent = if (ext.isDark) ext.brandForest else Color.White
                         Surface(
