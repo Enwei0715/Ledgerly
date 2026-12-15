@@ -122,6 +122,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1258,37 +1259,37 @@ fun SettingsScreen(
                     item {
                         val cap = state.monthlyBudgetCap
                         var showBudgetInput by remember { mutableStateOf(false) }
-                        var budgetInput by remember { mutableStateOf("") }
                         if (showBudgetInput) {
+                            // 和帳本首頁同一個預算轉輪：左右滑選常用金額，點中間可直接輸入
+                            var wheelValue by remember { mutableStateOf(cap.toLong().coerceAtLeast(1L)) }
                             GlassModalSheet(onDismissRequest = { showBudgetInput = false }, dragToClose = false) {
                                 Column(
-                                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                                    Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     com.enwei.ledgerly.ui.components.SheetTitle(
                                         title = strings.monthlyCap,
-                                        subtitle = strings.tr("輸入每月想花的上限", "Your monthly spending limit", "毎月の上限を入力"),
+                                        subtitle = strings.tr("左右滑動選擇，點中間可直接輸入", "Swipe to pick, or tap the middle to type", "スワイプで選択、中央をタップで入力"),
                                     )
-                                    OutlinedTextField(
-                                        value = budgetInput,
-                                        onValueChange = { v -> budgetInput = v.filter { it.isDigit() }.take(7) },
-                                        singleLine = true,
-                                        prefix = { Text("NT$ ") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth(),
+                                    BudgetWheelPicker(
+                                        currentBudget = wheelValue,
+                                        isDark = ext.isDark,
+                                        isZh = strings.locale == AppLocale.ZH_TW_TWD,
+                                        activeBg = accentPrimary,
+                                        activeFg = if (ext.isDark) ext.brandForest else Color.White,
+                                        onSelectBudget = { wheelValue = it },
                                     )
                                     androidx.compose.material3.Button(
                                         onClick = {
-                                            val v = budgetInput.toLongOrNull()
-                                            if (v != null && v > 0) {
-                                                onUpdateSettings { st -> st.copy(budgets = st.budgets + (0L to v * 100L)) }
-                                            }
+                                            onUpdateSettings { st -> st.copy(budgets = st.budgets + (0L to wheelValue * 100L)) }
                                             showBudgetInput = false
                                         },
-                                        enabled = (budgetInput.toLongOrNull() ?: 0L) > 0L,
                                         shape = CircleShape,
-                                        modifier = Modifier.fillMaxWidth().height(50.dp).padding(bottom = 0.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                            containerColor = accentPrimary,
+                                            contentColor = if (ext.isDark) ext.brandForest else Color.White,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
                                     ) { Text(strings.tr("儲存", "Save", "保存"), fontWeight = FontWeight.SemiBold) }
                                     Spacer(Modifier.height(4.dp))
                                 }
@@ -1355,7 +1356,7 @@ fun SettingsScreen(
                                             color = colors.onSurface,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .clickable { budgetInput = cap.toLong().toString(); showBudgetInput = true }
+                                                .clickable { showBudgetInput = true }
                                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                         Surface(

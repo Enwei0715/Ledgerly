@@ -1977,6 +1977,8 @@ fun BudgetWheelPicker(
                             editField = nv.copy(text = digits)
                             val parsed = digits.toLongOrNull()
                             if (parsed != null) {
+                                // 打字當下就更新，鍵盤還開著直接按「儲存」也會存到打的數字
+                                onSelectBudget(parsed.coerceIn(1L, 999_999_999L))
                                 val visualTarget = parsed.coerceIn(presets.first(), presets.last())
                                 val nearestIdx = presets.indices.minByOrNull { abs(presets[it] - visualTarget) } ?: centerIndex
                                 if (nearestIdx != centerIndex) {

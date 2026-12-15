@@ -1824,33 +1824,37 @@ fun StatisticsMapScreen(
                     thickness = 0.75.dp,
                     color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
                 )
-                if (subTotals.size > 1) {
+                if (subTotals.size > 1 || (subTotals.size == 1 && subTotals[0].first != activeCatName)) {
                     val catTotal = subTotals.sumOf { it.second }.coerceAtLeast(0.0001)
-                    val chipColor = activeSlice?.color ?: accentPrimary
-                    com.enwei.ledgerly.ui.components.ScrollHintRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val chips = listOf<Triple<String?, String, Int>>(Triple(null, strings.tr("全部", "All", "すべて"), 100)) +
-                            subTotals.map { (sub, total, _) -> Triple(sub, if (sub == activeCatName) strings.tr("未細分", "General", "未分類") else sub, ((total / catTotal) * 100).toInt()) }
-                        lazyRowItems(chips, key = { "subchip_${it.first}" }) { (key, label, pct) ->
-                            val on = subPick == key
-                            Surface(
-                                onClick = { haptics.toggle(); subPick = key },
-                                shape = CircleShape,
-                                color = if (on) chipColor.copy(alpha = 0.22f) else colors.onSurface.copy(alpha = 0.06f),
-                                border = BorderStroke(0.75.dp, if (on) chipColor.copy(alpha = 0.7f) else colors.onSurface.copy(alpha = 0.10f)),
+                    val barColor = activeSlice?.color ?: accentPrimary
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(strings.tr("子分類細項", "Subcategories", "小分類の内訳"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        subTotals.forEach { (sub, total, cnt) ->
+                            val picked = subPick == sub
+                            val frac = (total / catTotal).toFloat()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (picked) barColor.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { haptics.toggle(); subPick = if (picked) null else sub }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text(
-                                    if (key == null) label else "$label $pct%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = colors.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (sub == activeCatName) strings.tr("未細分", "General", "未分類") else sub,
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = colors.onSurface, modifier = Modifier.weight(1f))
+                                    Text("${(frac * 100).toInt()}% · $cnt ${strings.tr("筆", "", "件")}  ", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                                    SpoilerMoneyText(amount = total, masked = masked, style = MaterialTheme.typography.labelLarge.tabular, color = colors.onSurface)
+                                }
+                                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = 0.07f))) {
+                                    Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)).height(5.dp).clip(CircleShape).background(barColor))
+                                }
                             }
                         }
                     }
+                    HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f))
                 }
                 val catListState = rememberLazyListState()
                 // 「往下滑還有幾筆」浮在清單底部、不佔版面：捲動時清單高度不變，不會抖、捲軸也不會跳

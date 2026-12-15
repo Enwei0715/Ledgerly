@@ -82,6 +82,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.ArrowCircleUp
 import androidx.compose.material.icons.rounded.Check
@@ -2062,6 +2063,8 @@ fun QuickAddScreen(
 
     var catEditMode by remember { mutableStateOf(false) }
     var selectedDeleteCatIds by remember { mutableStateOf(emptySet<Long>()) }
+    /** 正在刪的主分類名稱（刪子分類時為 null），用來調整確認文字 */
+    var deletingMainName by remember { mutableStateOf<String?>(null) }
     var showConfirmCatDelete by remember { mutableStateOf(false) }
     var showAddMainCatDialog by remember { mutableStateOf(false) }
     var newMainCatInput by remember { mutableStateOf("") }
@@ -2328,8 +2331,39 @@ fun QuickAddScreen(
                 }
             }
 
+            // 編輯時可以把整個主分類刪掉（連同底下的子分類；已記的交易會保留）
+            if (catEditMode && activeMainEntity != null) {
+                val mainToDelete = activeMainEntity
+                Surface(
+                    onClick = {
+                        haptics.tap()
+                        selectedDeleteCatIds = setOf(mainToDelete.id)
+                        deletingMainName = mainToDelete.name
+                        showConfirmCatDelete = true
+                    },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = strings.tr("刪除「${mainToDelete.name}」主分類", "Delete “${mainToDelete.name}”", "「${mainToDelete.name}」を削除"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             if (catEditMode) {
                 val editScroll = rememberScrollState()
+                Box(Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2490,6 +2524,12 @@ fun QuickAddScreen(
                         }
                     }
                 }
+                MoreBelowHint(
+                    visible = editScroll.canScrollForward,
+                    text = strings.tr("往下還有更多", "More below", "下にまだあります"),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2565,11 +2605,29 @@ fun QuickAddScreen(
                 if (subs.isNotEmpty()) {
                 val gridRows = ((subs.size + 2) / 3).coerceIn(1, 3)
                 val dynamicGridHeight = (gridRows * 46 + (gridRows - 1) * 8).dp
+                val subGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                // 超過三排時提示下面還有幾個，免得以為只有這些
+                val hiddenBelow by remember(subs) {
+                    androidx.compose.runtime.derivedStateOf {
+                        val last = subGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: subs.lastIndex
+                        if (subGridState.canScrollForward) (subs.size - 1 - last).coerceAtLeast(0) else 0
+                    }
+                }
+                Box(Modifier.fillMaxWidth()) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
+                    state = subGridState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(dynamicGridHeight),
+                    contentPadding = PaddingValues(bottom = if (subs.size > 9) 30.dp else 0.dp),
+                    modifier = Modifier
+                        .height(dynamicGridHeight)
+                        .verticalEdgeFeather(
+                            topFade = 10.dp,
+                            bottomFade = 26.dp,
+                            fadeTop = subGridState.canScrollBackward,
+                            fadeBottom = subGridState.canScrollForward,
+                        ),
                 ) {
                     items(subs) { sub ->
                         val active = catMain == activeMain && catSub == sub
@@ -2600,6 +2658,12 @@ fun QuickAddScreen(
                         }
                     }
                 }
+                MoreBelowHint(
+                    visible = hiddenBelow > 0 || subGridState.canScrollForward,
+                    text = if (hiddenBelow > 0) strings.tr("往下還有 $hiddenBelow 個", "$hiddenBelow more below", "下にあと $hiddenBelow 件") else strings.tr("往下還有更多", "More below", "下にまだあります"),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+                }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -2608,14 +2672,20 @@ fun QuickAddScreen(
 
     if (showConfirmCatDelete) {
         com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
-            title = strings.tr("刪除 ${selectedDeleteCatIds.size} 個分類？", "Delete ${selectedDeleteCatIds.size} categories?", "${selectedDeleteCatIds.size} 個の分類を削除しますか？"),
-            message = strings.tr("已記下的交易會保留。", "Existing entries are kept.", "記録済みの取引は残ります。"),
+            title = deletingMainName?.let { strings.tr("刪除「$it」主分類？", "Delete “$it”?", "「$it」を削除しますか？") }
+                ?: strings.tr("刪除 ${selectedDeleteCatIds.size} 個分類？", "Delete ${selectedDeleteCatIds.size} categories?", "${selectedDeleteCatIds.size} 個の分類を削除しますか？"),
+            message = if (deletingMainName != null) {
+                strings.tr("底下的子分類會一起刪除，已記下的交易會保留。", "Its subcategories go too. Existing entries are kept.", "小分類も一緒に削除されます。記録済みの取引は残ります。")
+            } else {
+                strings.tr("已記下的交易會保留。", "Existing entries are kept.", "記録済みの取引は残ります。")
+            },
             onConfirm = {
                 haptics.rigidImpact()
                 onDeleteCategories(selectedDeleteCatIds)
                 selectedDeleteCatIds = emptySet()
+                deletingMainName = null
             },
-            onDismiss = { showConfirmCatDelete = false },
+            onDismiss = { showConfirmCatDelete = false; if (deletingMainName != null) { selectedDeleteCatIds = emptySet(); deletingMainName = null } },
         )
     }
 
@@ -4111,6 +4181,31 @@ private fun QuickPickRow(
                     )
                 }
             }
+        }
+    }
+}
+
+
+/** 清單下面還有內容時，浮在底部的小提示（不佔版面，捲到底自動消失） */
+@Composable
+private fun MoreBelowHint(visible: Boolean, text: String, modifier: Modifier = Modifier) {
+    val a by animateFloatAsState(if (visible) 1f else 0f, tween(180), label = "more_below")
+    if (a <= 0.01f) return
+    val ext = com.enwei.ledgerly.ui.theme.LocalLedgerlyColors.current
+    Surface(
+        shape = CircleShape,
+        color = (if (ext.isDark) Color(0xFF1E2A22) else Color.White).copy(alpha = 0.92f),
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        shadowElevation = 2.dp,
+        modifier = modifier.padding(bottom = 2.dp).graphicsLayer { alpha = a },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+            Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }
