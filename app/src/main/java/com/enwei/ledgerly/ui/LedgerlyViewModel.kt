@@ -812,8 +812,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 }.filter { it.first.isNotBlank() }.distinctBy { it.first }
                 if (named.isNotEmpty()) {
                     val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
-                    val wanted = named.map { (n, m) -> n to (m ?: equalEach) }
-                    if (wanted.sumOf { it.second } <= minor) {
+                    // 換算外幣時每人四捨五入，加總可能比總額多幾塊：依序夾回總額內，不要因此整筆變成沒分帳
+                    var room = minor
+                    val wanted = named.map { (n, m) -> val v = (m ?: equalEach).coerceIn(0L, room); room -= v; n to v }
+                    if (wanted.any { it.second > 0 }) {
                         val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
                         val type = if (income) TxnType.INCOME else TxnType.EXPENSE
                         val catId = resolveOrCreateCategory(type, catMain, catSub)
@@ -979,6 +981,64 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * 編輯既有的一筆並按「更新」：所有欄位都要存到。
+     * 支出／收入：原地更新（同一個 id），類型、主／子分類、帳戶、金額、日期時間、備註一起更新。
+     * 轉帳、借貸（往來）或在這幾種之間切換：對象、方向、轉入帳戶牽涉其他紀錄，改成刪掉舊的再照新內容建一筆。
+     */
+    fun updateTransactionFull(
+        id: Long,
+        kind: String,
+        amountTwd: Double,
+        merchant: String,
+        catMain: String,
+        catSub: String,
+        accountName: String,
+        toAccountName: String,
+        iouLent: Boolean,
+        iouContact: String,
+        dateIso: String,
+        timeText: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val existing = repo.getTxn(id) ?: return@launch
+            val simple = setOf("EXPENSE", "INCOME")
+            val oldKind = existing.type.name
+            if (kind in simple && oldKind in simple) {
+                val type = if (kind == "INCOME") TxnType.INCOME else TxnType.EXPENSE
+                val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+                val accId = repo.db.accounts().all().filter { !it.archived }.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+                val catId = if (catSub.isNotBlank() || catMain.isNotBlank()) {
+                    resolveOrCreateCategory(type, catMain.ifBlank { catSub }, catSub.ifBlank { catMain }) ?: existing.categoryId
+                } else existing.categoryId
+                val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
+                val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
+                val newDate = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date
+                val savedId = repo.saveTxn(
+                    existing.copy(
+                        type = type,
+                        status = TxnStatus.CONFIRMED,
+                        amount = minor,
+                        accountId = accId,
+                        categoryId = catId,
+                        merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                        note = note.trim().takeIf { it.isNotEmpty() },
+                        date = newDate,
+                    ),
+                )
+                if (Cloud.user.value != null) Friends.afterSave(savedId)
+            } else {
+                repo.deleteTxn(id)
+                saveQuickTransaction(
+                    kind = kind, amountTwd = amountTwd, merchant = merchant, catMain = catMain, catSub = catSub,
+                    accountName = accountName, toAccountName = toAccountName, iouLent = iouLent, iouContact = iouContact,
+                    dateIso = dateIso, timeText = timeText, note = note,
+                )
+            }
+        }
+    }
+
     fun updateTransaction(
         id: Long,
         merchant: String,
@@ -1009,6 +1069,60 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             )
             if (Cloud.user.value != null) {
                 Friends.afterSave(savedId)
+            }
+        }
+    }
+
+    /**
+     * 編輯既有的一筆並改成分帳：保留原本那筆（同一個 id），金額、帳戶、分類、日期一起更新，
+     * 再依好友名單建立或更新代墊／代收。原本編輯只更新名稱、金額、分類與備註，分帳和日期都沒存到。
+     */
+    fun updateTransactionAsSplit(
+        id: Long,
+        kind: String,
+        amountTwd: Double,
+        merchant: String,
+        catMain: String,
+        catSub: String,
+        accountName: String,
+        contacts: String,
+        dateIso: String,
+        timeText: String,
+        note: String,
+    ) {
+        viewModelScope.launch {
+            val existing = repo.getTxn(id) ?: return@launch
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
+            val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
+            val named = contacts.split('\u001F').map { it.trim() }.filter { it.isNotBlank() }.map { e ->
+                val parts = e.split('\u001E')
+                parts[0].trim() to parts.getOrNull(1)?.toLongOrNull()
+            }.filter { it.first.isNotBlank() }.distinctBy { it.first }
+            if (named.isEmpty()) return@launch
+            val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
+            var room = minor
+            val wanted = named.map { (n, m) -> val v = (m ?: equalEach).coerceIn(0L, room); room -= v; n to v }
+            val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
+            val type = if (kind == "SPLIT_IN") TxnType.INCOME else TxnType.EXPENSE
+            val allAccs = repo.db.accounts().all().filter { !it.archived }
+            val accId = allAccs.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+            val catId = resolveOrCreateCategory(type, catMain, catSub) ?: existing.categoryId
+            val txnId = repo.saveWithSplits(
+                existing.copy(
+                    type = type,
+                    amount = minor,
+                    accountId = accId,
+                    categoryId = catId,
+                    merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                    note = note.trim().takeIf { it.isNotEmpty() },
+                    date = date.toMillis(time),
+                    status = TxnStatus.CONFIRMED,
+                ),
+                shares = shares,
+            )
+            if (type == TxnType.EXPENSE && Cloud.user.value != null) {
+                Friends.afterSave(txnId, total = minor, shares = shares)
             }
         }
     }
@@ -1380,6 +1494,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 Friends.afterSave(txnId, total = totalMinor, shares = shares)
             }
         }
+    }
+
+    /** App 開著時定時檢查好友的共用帳（不顯示訊息）：對方記的分帳幾秒內就會出現 */
+    suspend fun pollFriendsQuietly() {
+        if (Cloud.user.value == null || !Cloud.configured || friendSyncBusyState.value) return
+        withContext(Dispatchers.IO) { runCatching { Friends.sync() } }
     }
 
     fun refreshFriends() {
@@ -1990,12 +2110,22 @@ fun categoryIconKey(sub: String, kind: String): String {
         kind == "TRANSFER" -> "swap_horiz"
         kind == "IOU" -> "group"
         kind == "INCOME" -> "payments"
-        "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
-        "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
-        "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
-        "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
-        "娛" in s || "電影" in s || "leisure" in s -> "movie"
-        "居" in s || "房租" in s || "水電" in s -> "home"
+        // 中、日、英的預設分類名稱都對得到圖示
+        "咖啡" in s || "coffee" in s || "飲" in s || "カフェ" in s -> "local_cafe"
+        "旅" in s || "travel" in s || "機票" in s || "flight" in s || "住宿" in s || "lodging" in s || "宿泊" in s -> "flight"
+        "加油" in s || "停車" in s || "過路" in s || "保養" in s || "fuel" in s || "parking" in s || "toll" in s || "ガソリン" in s || "駐車" in s -> "car"
+        "交通" in s || "捷運" in s || "commute" in s || "公車" in s || "運輸" in s || "transit" in s || "transport" in s || "taxi" in s || "計程車" in s || "タクシー" in s -> "directions_subway"
+        "寵物" in s || "pet" in s || "ペット" in s || "飼料" in s || "vet" == s -> "pets"
+        "醫" in s || "藥" in s || "牙" in s || "健康" in s || "門診" in s || "health" in s || "medic" in s || "doctor" in s || "dental" in s || "医" in s || "薬" in s || "歯" in s -> "medical"
+        "保險" in s || "insurance" in s || "保険" in s -> "insurance"
+        "教育" in s || "學" in s || "課程" in s || "考試" in s || "education" in s || "tuition" in s || "course" in s || "exam" in s || "学" in s || "講座" in s -> "school"
+        "人情" in s || "禮" in s || "紅白" in s || "請客" in s || "捐" in s || "gift" in s || "donation" in s || "交際" in s || "プレゼント" in s || "寄付" in s -> "gift"
+        "稅" in s || "費用" in s || "手續費" in s || "罰" in s || "tax" in s || "fee" in s || "fine" in s || "税" in s || "手数料" in s -> "receipt"
+        "日用" in s || "購物" in s || "grocer" in s || "便利" in s || "超市" in s || "household" in s || "shopping" in s || "買い物" in s || "スーパー" in s -> "shopping_bag"
+        "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "宵夜" in s || "外送" in s || "food" in s || "dining" in s || "lunch" in s || "dinner" in s || "breakfast" in s || "delivery" in s -> "restaurant"
+        "娛" in s || "電影" in s || "遊戲" in s || "訂閱" in s || "leisure" in s || "entertain" in s || "movie" in s || "game" in s || "subscri" in s || "娯楽" in s || "サブスク" in s -> "movie"
+        "居" in s || "房租" in s || "水電" in s || "電信" in s || "管理費" in s || "家具" in s || "修繕" in s || "housing" in s || "rent" in s || "utilit" in s || "住まい" in s || "家賃" in s -> "home"
+        "其他" in s || s == "other" || "その他" in s -> "category"
         else -> "payments"
     }
 }

@@ -160,7 +160,7 @@ fun AccountEditorModal(
         )
     }
 
-    GlassModalSheet(onDismissRequest = onDismiss, dragToClose = false) {
+    GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

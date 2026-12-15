@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -657,6 +658,13 @@ private fun MainRoot(
         }
     }
     val modalBlurCoordinator = remember { ModalBlurCoordinator() }
+    // 彈出視窗本身已由系統模糊背後（blur-behind）時，不再對整頁做逐格變化的 RenderEffect 模糊：
+    // 兩層模糊疊在一起，開關彈出介面的動畫每一格都要重畫整頁，部分手機（如 Galaxy S24+）會明顯卡頓
+    val ctxForBlur = androidx.compose.ui.platform.LocalContext.current
+    val systemBlursPopups = remember(ctxForBlur) {
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            (ctxForBlur.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager).isCrossWindowBlurEnabled
+    }
     val globalModalBlurFraction by animateFloatAsState(
         targetValue = if (modalBlurCoordinator.activeCount > 0) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -693,12 +701,22 @@ private fun MainRoot(
                                         lent = tx.isOwedToYou,
                                     )
     }
+    // App 在前景時每 15 秒同步一次好友共用帳，對方記的分帳不用等背景排程（最快 15 分鐘）
+    val friendPollOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(friendPollOwner) {
+        friendPollOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.pollFriendsQuietly()
+                kotlinx.coroutines.delay(15_000)
+            }
+        }
+    }
     CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator, com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .gestureFocusBlur(blurFraction = globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
+            .gestureFocusBlur(blurFraction = if (systemBlursPopups) 0f else globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
     ) {
         androidx.compose.animation.AnimatedContent(
             targetState = isShowingOnboarding,
@@ -794,6 +812,7 @@ private fun MainRoot(
                             PrimaryTab.LEDGER -> LedgerHomeScreen(
                                 state = state,
                                 isForeground = popupStack.isEmpty() && pagerState.currentPage == pageIndex,
+                                isPageActive = pagerState.currentPage == pageIndex,
                                 onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
                                 onTogglePrivacyMask = {
                                     viewModel.togglePrivacyMask()
@@ -1365,14 +1384,9 @@ private fun MainRoot(
 
             AnimatedVisibility(
                 visible = quickAddVisible,
-                enter = androidx.compose.animation.slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetY = { it / 3 },
-                ) + fadeIn(tween(180)),
-                exit = androidx.compose.animation.slideOutVertically(
-                    animationSpec = tween(190, easing = FastOutSlowInEasing),
-                    targetOffsetY = { it / 3 },
-                ) + fadeOut(tween(140)),
+                // 記一筆用淡入淡出，不再從下方彈上來
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)),
             ) {
                 val q = topPopup as? SheetPopup.QuickAdd
                 if (q != null) {
@@ -1408,14 +1422,19 @@ private fun MainRoot(
                         onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
                         onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
                             val editId = q.editTxId
-                            if (editId != null) {
-                                viewModel.updateTransaction(
-                                    id = editId,
-                                    merchant = merch,
-                                    amountTwd = amt,
-                                    categorySub = cSub,
-                                    accountName = acc,
-                                    note = note,
+                            if (editId != null && kind.startsWith("SPLIT")) {
+                                // 編輯時開了分帳：照分帳存（原本會被忽略）
+                                viewModel.updateTransactionAsSplit(
+                                    id = editId, kind = kind, amountTwd = amt, merchant = merch,
+                                    catMain = cMain, catSub = cSub, accountName = acc, contacts = contact,
+                                    dateIso = dateIso, timeText = time, note = note,
+                                )
+                            } else if (editId != null) {
+                                // 編輯：類型、分類、日期時間、對象等全部都存（原本只存名稱、金額、子分類、帳戶、備註）
+                                viewModel.updateTransactionFull(
+                                    id = editId, kind = kind, amountTwd = amt, merchant = merch,
+                                    catMain = cMain, catSub = cSub, accountName = acc, toAccountName = toAcc,
+                                    iouLent = lent, iouContact = contact, dateIso = dateIso, timeText = time, note = note,
                                 )
                             } else {
                                 viewModel.saveQuickTransaction(

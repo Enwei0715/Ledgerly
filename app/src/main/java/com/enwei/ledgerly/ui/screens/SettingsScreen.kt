@@ -122,6 +122,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -850,26 +851,6 @@ fun SettingsScreen(
                                                         )
                                                     }
                                                 }
-                                                if (state.settings.featureSplit) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = glassPillTint,
-                                                        border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
-                                                        modifier = Modifier.pressableScale(
-                                                            pressedScale = 0.94f,
-                                                            shape = CircleShape,
-                                                            haptic = HapticStyle.NONE,
-                                                            onClick = onOpenSplit,
-                                                        ),
-                                                    ) {
-                                                        Text(
-                                                            text = strings.friends,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = accentPrimary,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                        )
-                                                    }
-                                                }
                                                 Surface(
                                                     shape = CircleShape,
                                                     color = accentPrimary,
@@ -1107,8 +1088,9 @@ fun SettingsScreen(
                         val currentCurrencyLabel = SupportedCurrencies.firstOrNull { it.code == state.settings.baseCurrency.uppercase() }?.label ?: "TWD (NT$)"
                         val currentFontLabel = when (state.settings.fontStyle) {
                             "noto_sans_tc" -> strings.tr("思源黑體", "Noto Sans", "Noto Sans")
-                            "inter", "clean", "mono" -> strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")
-                            "serif" -> strings.tr("襯線體", "Serif", "明朝体")
+                            "inter", "clean", "mono" -> strings.tr("系統預設", "System Default", "システム既定")
+                            "serif" -> strings.tr("思源宋體", "Noto Serif", "Noto Serif")
+                            "wenkai" -> strings.tr("霞鶩文楷", "LXGW WenKai", "霞鶩文楷")
                             else -> strings.tr("系統預設", "System Default", "システム既定")
                         }
                         FrostedGlassCard(
@@ -1276,6 +1258,43 @@ fun SettingsScreen(
                 1 -> {
                     item {
                         val cap = state.monthlyBudgetCap
+                        var showBudgetInput by remember { mutableStateOf(false) }
+                        if (showBudgetInput) {
+                            // 和帳本首頁同一個預算轉輪：左右滑選常用金額，點中間可直接輸入
+                            var wheelValue by remember { mutableStateOf(cap.toLong().coerceAtLeast(1L)) }
+                            GlassModalSheet(onDismissRequest = { showBudgetInput = false }, dragToClose = false) {
+                                Column(
+                                    Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    com.enwei.ledgerly.ui.components.SheetTitle(
+                                        title = strings.monthlyCap,
+                                        subtitle = strings.tr("左右滑動選擇，點中間可直接輸入", "Swipe to pick, or tap the middle to type", "スワイプで選択、中央をタップで入力"),
+                                    )
+                                    BudgetWheelPicker(
+                                        currentBudget = wheelValue,
+                                        isDark = ext.isDark,
+                                        isZh = strings.locale == AppLocale.ZH_TW_TWD,
+                                        activeBg = accentPrimary,
+                                        activeFg = if (ext.isDark) ext.brandForest else Color.White,
+                                        onSelectBudget = { wheelValue = it },
+                                    )
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            onUpdateSettings { st -> st.copy(budgets = st.budgets + (0L to wheelValue * 100L)) }
+                                            showBudgetInput = false
+                                        },
+                                        shape = CircleShape,
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                            containerColor = accentPrimary,
+                                            contentColor = if (ext.isDark) ext.brandForest else Color.White,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                    ) { Text(strings.tr("儲存", "Save", "保存"), fontWeight = FontWeight.SemiBold) }
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                            }
+                        }
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -1319,7 +1338,7 @@ fun SettingsScreen(
                                                     shape = CircleShape,
                                                     haptic = HapticStyle.KEY_TICK,
                                                     onClick = {
-                                                        val nextCap = (cap - 5000).coerceAtLeast(5000)
+                                                        val nextCap = (cap - 1000).coerceAtLeast(1000)
                                                         onUpdateSettings { st ->
                                                             st.copy(budgets = st.budgets + (0L to nextCap * 100L))
                                                         }
@@ -1330,10 +1349,15 @@ fun SettingsScreen(
                                                 Text("-", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                                             }
                                         }
+                                        // 點金額直接輸入任意數字
                                         Text(
                                             text = strings.money(cap.toDouble()),
                                             style = MaterialTheme.typography.titleSmall.tabular,
                                             color = colors.onSurface,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showBudgetInput = true }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                         Surface(
                                             shape = CircleShape,
@@ -1346,7 +1370,7 @@ fun SettingsScreen(
                                                     shape = CircleShape,
                                                     haptic = HapticStyle.KEY_TICK,
                                                     onClick = {
-                                                        val nextCap = (cap + 5000).coerceAtMost(500_000)
+                                                        val nextCap = (cap + 1000).coerceAtMost(9_999_000)
                                                         onUpdateSettings { st ->
                                                             st.copy(budgets = st.budgets + (0L to nextCap * 100L))
                                                         }
@@ -2229,8 +2253,8 @@ fun SettingsScreen(
         val fontChoices = listOf(
             "system" to (strings.tr("系統預設", "System Default", "システム既定")),
             "noto_sans_tc" to (strings.tr("思源黑體", "Noto Sans", "Noto Sans")),
-            "clean" to (strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")),
-            "serif" to (strings.tr("襯線體", "Serif", "明朝体")),
+            "serif" to (strings.tr("思源宋體", "Noto Serif", "Noto Serif")),
+            "wenkai" to (strings.tr("霞鶩文楷", "LXGW WenKai", "霞鶩文楷")),
         )
         GlassModalSheet(
             onDismissRequest = { showFontDialog = false },
@@ -2249,7 +2273,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     fontChoices.forEach { (key, label) ->
                         val normalizedCurrent = when (state.settings.fontStyle) {
-                            "inter", "mono" -> "clean"
+                            "inter", "mono", "clean" -> "system"
                             else -> state.settings.fontStyle
                         }
                         val active = normalizedCurrent == key

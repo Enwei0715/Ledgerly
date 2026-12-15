@@ -19,7 +19,24 @@ val BodyFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Bold),
 )
 
-val NotoSansTCFontFamily = FontFamily.SansSerif
+// 字體選項要真的不一樣：中文字型從 Google Fonts 下載（第一次切換時下載，之前先用系統字體顯示）
+private val gfProvider = androidx.compose.ui.text.googlefonts.GoogleFont.Provider(
+    providerAuthority = "com.google.android.gms.fonts",
+    providerPackage = "com.google.android.gms",
+    certificates = R.array.com_google_android_gms_fonts_certs,
+)
+private fun googleFamily(name: String): FontFamily {
+    val f = androidx.compose.ui.text.googlefonts.GoogleFont(name)
+    return FontFamily(
+        listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+            androidx.compose.ui.text.googlefonts.Font(googleFont = f, fontProvider = gfProvider, weight = it)
+        },
+    )
+}
+
+val NotoSansTCFontFamily = googleFamily("Noto Sans TC")
+val NotoSerifTCFontFamily = googleFamily("Noto Serif TC")
+val WenKaiFontFamily = googleFamily("LXGW WenKai TC")
 
 val NotoSansJPFontFamily = FontFamily.SansSerif
 
@@ -38,8 +55,9 @@ fun ledgerlyTypography(locale: AppLocale, fontStyle: String = "system"): Typogra
     val isCjk = locale != AppLocale.EN_TWD
     val resolvedFamily = when (fontStyle) {
         "noto_sans_tc" -> NotoSansTCFontFamily
-        "inter", "clean", "mono" -> BodyFontFamily
-        "serif" -> FontFamily.Serif
+        "wenkai" -> WenKaiFontFamily
+        "inter", "clean", "mono" -> FontFamily.SansSerif
+        "serif" -> NotoSerifTCFontFamily
         else -> FontFamily.SansSerif
     }
     val extraTrackingDelta = if (fontStyle == "clean") (-0.15f).sp else 0.sp

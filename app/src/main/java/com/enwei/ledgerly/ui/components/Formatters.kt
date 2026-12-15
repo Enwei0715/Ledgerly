@@ -40,6 +40,16 @@ import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalHospital
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -349,6 +359,16 @@ fun iconForKey(key: String): ImageVector = when (key) {
     "shopping_cart" -> Icons.Rounded.ShoppingCart
     "savings" -> Icons.Rounded.Savings
     "brokerage", "stock" -> Icons.AutoMirrored.Rounded.ShowChart
+    "home", "housing" -> Icons.Rounded.Home
+    "medical", "health" -> Icons.Rounded.LocalHospital
+    "insurance" -> Icons.Rounded.Shield
+    "school", "education" -> Icons.Rounded.School
+    "gift" -> Icons.Rounded.CardGiftcard
+    "flight", "travel" -> Icons.Rounded.Flight
+    "pets" -> Icons.Rounded.Pets
+    "receipt", "tax" -> Icons.Rounded.Receipt
+    "car" -> Icons.Rounded.DirectionsCar
+    "category", "other" -> Icons.Rounded.Category
     else -> Icons.Rounded.Payments
 }
 
@@ -390,6 +410,8 @@ fun AnimatedMoneyText(
     modifier: Modifier = Modifier,
     signed: Boolean = false,
     compact: Boolean = false,
+    /** true：停下來後也只顯示整數（主頁用） */
+    wholeNumbers: Boolean = false,
 ) {
     val strings = LedgerlyStringsCurrent
     val animatedValue by animateFloatAsState(
@@ -400,10 +422,12 @@ fun AnimatedMoneyText(
         ),
         label = "hero_money_roll",
     )
+    // 數字跑動時只顯示整數，不會閃過一串小數；停下來後才顯示實際金額（有小數才帶小數）
+    val shown = if (!wholeNumbers && kotlin.math.abs(animatedValue - amount.toFloat()) < 0.005f) amount else kotlin.math.round(if (kotlin.math.abs(animatedValue - amount.toFloat()) < 0.005f) amount.toFloat() else animatedValue).toDouble()
     val formatted = if (compact) {
-        strings.compact(animatedValue.toDouble(), masked = false)
+        strings.compact(shown, masked = false)
     } else {
-        strings.money(animatedValue.toDouble(), signed = signed, masked = false)
+        strings.money(shown, signed = signed, masked = false)
     }
     FramelessParticleMoney(
         text = formatted,

@@ -177,8 +177,9 @@ object PlaceSearch {
         if (GooglePlaces.enabled) return GooglePlaces.search(q, near, limit)
         if (Mapbox.enabled) return Mapbox.search(q, near, limit)
         val map = StoreMapClient.map
+        // 打字找店：先問 Google（名稱、分店最準），額度用完或找不到再用商店地圖
+        if (allowBuiltIn && q.trim().length >= 2) GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
         if (map != null && near != null) map.search(q, near.first, near.second, 5000, limit).map(::place).ifEmpty { null }?.let { return it }
-        if (allowBuiltIn) GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
         // 還沒有商店地圖：用 OpenStreetMap（Overpass）在附近 3 公里內依名稱找，免費但資料較少、回應較慢
         return if (map == null && near != null && q.trim().length >= 2)
             com.enwei.ledgerly.data.PlaceHints.overpassSearch(q.trim(), near.first, near.second, 3000).take(limit) else emptyList()

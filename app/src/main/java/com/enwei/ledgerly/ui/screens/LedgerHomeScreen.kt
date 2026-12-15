@@ -160,6 +160,8 @@ fun LedgerHomeScreen(
     state: LedgerlyUiState,
     /** 帳本是目前看到的頁面、上面沒有開其他畫面 */
     isForeground: Boolean = true,
+    /** 帳本是目前那一頁（不管上面有沒有開其他畫面） */
+    isPageActive: Boolean = true,
     onSelectPeriod: (Int, Int) -> Unit,
     onTogglePrivacyMask: () -> Unit,
     onQuickAdd: () -> Unit,
@@ -279,6 +281,7 @@ fun LedgerHomeScreen(
                     val listState = rememberLazyListState()
                     val maxCollapsePx = with(density) { 164.dp.toPx() }
                     var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
+                    var freshTxIds by remember { mutableStateOf(emptySet<Long>()) }
                     var isNestedDragging by remember { mutableStateOf(false) }
                     var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
 
@@ -304,6 +307,37 @@ fun LedgerHomeScreen(
                                 }
                                 heroCollapseRaw = next
                             }
+                        }
+                    }
+
+                    // 從資產、股市切回帳本：卡片完全展開、回到最上面（不會停在收到一半的狀態而重疊）
+                    LaunchedEffect(isPageActive) {
+                        isNestedDragging = false
+                        heroCollapseRaw = 0f
+                        if (isPageActive) listState.scrollToItem(0)
+                    }
+                    // 新增一筆後：捲到那一天，讓新的那筆出現在畫面上，並短暫亮一下
+                    // 只在「剛從記一筆回來」的幾秒內才這樣做：切換月份、背景自動記帳進來時不會把清單拉走
+                    val newestId = remember(state.monthTransactions) { state.monthTransactions.maxOfOrNull { it.id } }
+                    var lastNewest by remember(state.selectedPeriodLabel) { mutableStateOf<Long?>(null) }
+                    var backFromPopupAt by remember { mutableStateOf(0L) }
+                    LaunchedEffect(isForeground) { if (isForeground) backFromPopupAt = android.os.SystemClock.uptimeMillis() }
+                    LaunchedEffect(newestId, state.selectedPeriodLabel) {
+                        val prev = lastNewest
+                        lastNewest = newestId
+                        val justAdded = !isForeground || android.os.SystemClock.uptimeMillis() - backFromPopupAt < 4000
+                        if (justAdded && prev != null && newestId != null && newestId > prev) {
+                            val tx = state.monthTransactions.firstOrNull { it.id == newestId } ?: return@LaunchedEffect
+                            val g = groupedByDate.indexOfFirst { it.key == tx.dateIso }
+                            if (g >= 0) {
+                                if (g == 0) heroCollapseRaw = 0f
+                                kotlinx.coroutines.delay(250)
+                                listState.animateScrollToItem(2 * g)
+                            }
+                            // 分帳一次會記好幾筆（主支出＋每位好友的代墊）：這次新增的全部一起亮
+                            freshTxIds = state.monthTransactions.filter { it.id > prev }.map { it.id }.toSet()
+                            kotlinx.coroutines.delay(1800)
+                            freshTxIds = emptySet()
                         }
                     }
 
@@ -579,6 +613,7 @@ fun LedgerHomeScreen(
                                         }
 
                                         AnimatedMoneyText(
+    wholeNumbers = true,
                                             amount = balance,
                                             masked = masked,
                                             style = MaterialTheme.typography.displaySmall.tabular.copy(
@@ -592,12 +627,14 @@ fun LedgerHomeScreen(
                                         val today = java.time.LocalDate.now()
                                         if (budgetCap > 0.0 && budgetRemaining > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
                                             val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
+                                            // 每天可花只顯示整數（無條件捨去，不會多算）
+                                            val perDay = kotlin.math.floor(budgetRemaining / daysLeft)
                                             Text(
                                                 // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
                                                 text = strings.tr(
-                                                    "每天約可花 ${strings.compact(budgetRemaining / daysLeft, false)}",
-                                                    "About ${strings.compact(budgetRemaining / daysLeft, false)} a day",
-                                                    "1日あたり約 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                    "每天約可花 ${strings.compact(perDay, false)}",
+                                                    "About ${strings.compact(perDay, false)} a day",
+                                                    "1日あたり約 ${strings.compact(perDay, false)}",
                                                 ),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
@@ -648,7 +685,9 @@ fun LedgerHomeScreen(
                                                         .fillMaxSize()
                                                         .clip(CircleShape)
                                                         // 沒有資料：淡淡的軌道底色，而不是一圈空框
-                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f)),
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
+                                                        // 空的軌道也有一圈細框，淺色背景上才看得出來
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                                                 )
                                             }
                                             if (hasFlowData && spentPct > 0) {
@@ -751,6 +790,7 @@ fun LedgerHomeScreen(
                                             softWrap = false,
                                         )
                                         AnimatedMoneyText(
+    wholeNumbers = true,
                                             amount = balance,
                                             masked = masked,
                                             compact = kotlin.math.abs(balance) >= 100_000.0,
@@ -991,6 +1031,25 @@ fun LedgerHomeScreen(
                                             .padding(vertical = 4.dp),
                                     ) {
                                         dayTxs.forEachIndexed { idx, tx ->
+                                            // 剛新增的那筆：由小放大淡入，底色亮一下再退掉
+                                            val isFresh = tx.id in freshTxIds
+                                            val appear = remember(tx.id) { androidx.compose.animation.core.Animatable(if (isFresh) 0f else 1f) }
+                                            LaunchedEffect(isFresh) {
+                                                if (isFresh) { appear.snapTo(0f); appear.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)) }
+                                            }
+                                            val glow by animateFloatAsState(if (isFresh) 1f else 0f, tween(if (isFresh) 200 else 900), label = "fresh_glow")
+                                            Box(
+                                                Modifier
+                                                    .graphicsLayer {
+                                                        val v = appear.value
+                                                        alpha = v.coerceIn(0f, 1f)
+                                                        scaleX = 0.92f + 0.08f * v
+                                                        scaleY = 0.92f + 0.08f * v
+                                                    }
+                                                    .padding(horizontal = 6.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(accentPrimary.copy(alpha = 0.16f * glow)),
+                                            ) {
                                             TransactionRow(
                                                 tx = tx,
                                                 masked = masked,
@@ -1005,8 +1064,9 @@ fun LedgerHomeScreen(
                                                     if (tx.id !in selectedIds) selectedIds.add(tx.id)
                                                 },
                                                 selected = if (selecting) tx.id in selectedIds else null,
-                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                                modifier = Modifier.padding(horizontal = 6.dp),
                                             )
+                                            }
                                             if (idx < dayTxs.lastIndex) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(start = 64.dp, end = 14.dp),

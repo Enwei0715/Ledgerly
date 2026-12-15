@@ -802,18 +802,48 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     }
 
     suspend fun ensureSeedData() {
-        if (db.categories().count() > 0) return
-        val expense = listOf("餐飲", "便利商店", "日用品", "交通", "購物", "娛樂", "居家", "電信網路", "醫療", "保險", "教育", "社交", "美容", "寵物", "旅遊", "稅費", "其他")
-        val income = listOf("薪資", "獎金", "投資收益", "利息", "退款", "副業", "其他收入")
-        db.categories().insertAll(
-            expense.mapIndexed { i, n -> CategoryEntity(name = n, kind = TxnType.EXPENSE, icon = "", sortOrder = i) } +
-                income.mapIndexed { i, n -> CategoryEntity(name = n, kind = TxnType.INCOME, icon = "", sortOrder = i) },
-        )
+        if (db.categories().count() > 0) {
+            addDefaultSubsToFlatSeed()
+            return
+        }
+        // 基礎分類（主分類＋子分類），依手機語言建立；詳見 DefaultCategories
+        db.withTransaction {
+            for ((kind, mains) in listOf(TxnType.EXPENSE to DefaultCategories.expense(), TxnType.INCOME to DefaultCategories.income())) {
+                mains.forEachIndexed { i, m ->
+                    val pid = db.categories().upsert(CategoryEntity(name = m.name, kind = kind, icon = "", sortOrder = i))
+                    m.subs.forEachIndexed { j, sub ->
+                        db.categories().upsert(CategoryEntity(name = sub, kind = kind, icon = "", sortOrder = j, parentId = pid))
+                    }
+                }
+            }
+        }
         // 不再自動建立預設帳戶（避免重新安裝後匯入資料時多出「現金」「銀行帳戶」）
         if (!settings.value.seedCleaned) {
             removeUnusedSeedAccounts()
             settings.update { it.copy(seedCleaned = true) }
         }
+    }
+
+    /**
+     * 舊版第一次安裝只建了一排主分類、沒有子分類。若整個帳本還沒有任何子分類，
+     * 就把預設子分類補到同名的主分類底下（只做一次；使用者自己建過子分類的不動）。
+     */
+    private suspend fun addDefaultSubsToFlatSeed() {
+        if (settings.value.defaultSubsSeeded) return
+        val all = db.categories().all()
+        if (all.none { it.parentId != null }) {
+            db.withTransaction {
+                for ((kind, mains) in listOf(TxnType.EXPENSE to DefaultCategories.expense(), TxnType.INCOME to DefaultCategories.income())) {
+                    mains.forEach { m ->
+                        val parent = all.firstOrNull { it.parentId == null && it.kind == kind && it.name == m.name } ?: return@forEach
+                        m.subs.forEachIndexed { j, sub ->
+                            db.categories().upsert(CategoryEntity(name = sub, kind = kind, icon = "", sortOrder = j, parentId = parent.id))
+                        }
+                    }
+                }
+            }
+        }
+        settings.update { it.copy(defaultSubsSeeded = true) }
     }
 
     /**

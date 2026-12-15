@@ -624,6 +624,21 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
         maskFilter = android.graphics.BlurMaskFilter(1.6.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
         shader = grad(0.035f * k, 0f, 0f, 0.08f * k)
     }
+    // 淺色：白色反光在淺色背景上看不見，邊框就像消失了；加一圈淡淡的深色細線（和卡片內小卡片的邊一致）
+    val lightLine = if (isDark) null else android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 1.5.dp.toPx() // 裁切後可見約 0.75dp
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, size.height,
+            intArrayOf(
+                Color.Black.copy(alpha = 0.10f).toArgb(),
+                Color.Black.copy(alpha = 0.08f).toArgb(),
+                Color.Black.copy(alpha = 0.13f).toArgb(),
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
     onDrawBehind {
         drawIntoCanvas { c ->
             c.save()
@@ -631,6 +646,7 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
             c.nativeCanvas.drawPath(aPath, glow)
             c.nativeCanvas.drawPath(aPath, rimHalo)
             c.nativeCanvas.drawPath(aPath, rim)
+            lightLine?.let { c.nativeCanvas.drawPath(aPath, it) }
             c.restore()
         }
     }
@@ -642,7 +658,13 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
  * 左右兩側往中段淡到完全沒有，和大卡片的邊緣同一套語言。
  */
 fun glassEdgeBrush(isDark: Boolean): Brush {
-    val k = if (isDark) 1f else 1.6f
+    // 淺色：白邊在淺色卡片上看不見，改用一圈淡淡的深色細線，卡片裡的小卡片才分得出邊界
+    if (!isDark) return Brush.verticalGradient(
+        0.00f to Color.Black.copy(alpha = 0.07f),
+        0.50f to Color.Black.copy(alpha = 0.06f),
+        1.00f to Color.Black.copy(alpha = 0.10f),
+    )
+    val k = 1f
     return Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.10f * k),
         0.32f to Color.Transparent,
