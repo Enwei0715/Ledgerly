@@ -5,6 +5,29 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NotificationParserTest {
+    @Test fun conditionalPromosAreNotSpend() {
+        val promos = listOf(
+            "即日起至12/31，刷卡消費滿NT$3,000送NT$300，名額有限",
+            "雙12限定！12/10～12/12 單筆滿 1,000 元贈送 100 元折價券，點此了解更多",
+            "輸入優惠碼 LEDGER100 現折 100 元，活動期間 12/1-12/31",
+        )
+        promos.forEach { assertEquals(it, true, NotificationParser.isPromo(it)); assertNull(it, NotificationParser.parse("銀行", it)) }
+    }
+
+    @Test fun realSpendWithRebateNoteStillRecorded() {
+        val t = "您的卡片末四碼1234於12/14 19:02刷卡消費NT$500，本次消費可享回饋，詳情請見APP"
+        assertEquals(false, NotificationParser.isPromo(t))
+        assertEquals(50_000L, NotificationParser.parse("國泰世華", t)?.amountMinor)
+    }
+
+    @Test fun hiddenNoticeOnlyKeptWhenTitleLooksLikeTxn() {
+        assertEquals(true, HiddenNotice.worthRecording("刷卡消費通知"))
+        assertEquals(true, HiddenNotice.worthRecording("LINE Pay 付款完成"))
+        assertEquals(false, HiddenNotice.worthRecording("🎁 限時優惠，最高享 10% 回饋"))
+        assertEquals(false, HiddenNotice.worthRecording("國泰世華"))
+        assertEquals(false, HiddenNotice.worthRecording(null))
+    }
+
     @Test fun promotionIsNotATransaction() {
         val t = "【金門23%回饋，最後一個月】11月最後機會！在金門使用悠遊付不限金額消費，筆筆最高享23%回饋(最高可賺1,000元)最後一波，記得打開悠遊付，把回饋拿好拿滿→"
         assertEquals(true, NotificationParser.isPromo(t))

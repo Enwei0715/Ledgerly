@@ -40,6 +40,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -67,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +86,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +107,10 @@ import com.enwei.ledgerly.ui.components.iconForKey
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalScrollbar
 import com.enwei.ledgerly.ui.effects.FrostedGlassCard
+import com.enwei.ledgerly.ui.components.FitText
+import com.enwei.ledgerly.core.Money
+import com.enwei.ledgerly.core.SplitCalc
+import com.enwei.ledgerly.core.SplitMode
 import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
@@ -124,8 +132,8 @@ import kotlin.math.abs
 @Composable
 fun SplitLedgerScreen(
     state: LedgerlyUiState,
-    onAddSplit: (friendName: String, title: String, totalAmount: Double) -> Unit,
-    onSettleAll: () -> Unit,
+    /** 多人分帳：項目、總額（最小單位）、每位好友應付（名稱 → 最小單位） */
+    onAddSplit: (title: String, totalMinor: Long, friendShares: List<Pair<String, Long>>) -> Unit,
     onClose: () -> Unit,
     onRefreshFriends: () -> Unit = {},
     onAddFriendByCode: (String) -> Unit = {},
@@ -190,15 +198,15 @@ fun SplitLedgerScreen(
     val yearPrefix = remember { "${LocalDate.now().year}-" }
     val periodBadgeLabel = remember(splitRange, isZh, customStartDate, customEndDate) {
         when (splitRange) {
-            "3M" -> if (isZh) "近 3 個月" else "3 Months"
-            "YEAR" -> if (isZh) "今年" else "This Year"
-            "ALL" -> if (isZh) "全部期間" else "All Time"
+            "3M" -> strings.tr("近 3 個月", "3 Months", "直近 3 か月")
+            "YEAR" -> strings.tr("今年", "This Year", "今年")
+            "ALL" -> strings.tr("全部期間", "All Time", "全期間")
             "CUSTOM" -> {
                 val lo = minOf(customStartDate, customEndDate)
                 val hi = maxOf(customStartDate, customEndDate)
                 "${lo.monthValue}/${lo.dayOfMonth}–${hi.monthValue}/${hi.dayOfMonth}"
             }
-            else -> if (isZh) "近 1 個月" else "1 Month"
+            else -> strings.tr("近 1 個月", "1 Month", "直近 1 か月")
         }
     }
 
@@ -299,11 +307,11 @@ fun SplitLedgerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val opts = listOf(
-                                "1M" to (if (isZh) "近1月" else "1M"),
-                                "3M" to (if (isZh) "近3月" else "3M"),
-                                "YEAR" to (if (isZh) "今年" else "Year"),
-                                "ALL" to (if (isZh) "全部" else "All"),
-                                "CUSTOM" to (if (isZh) "自訂" else "Custom"),
+                                "1M" to (strings.tr("近1月", "1M", "1か月")),
+                                "3M" to (strings.tr("近3月", "3M", "3か月")),
+                                "YEAR" to (strings.tr("今年", "Year", "今年")),
+                                "ALL" to (strings.tr("全部", "All", "すべて")),
+                                "CUSTOM" to (strings.tr("自訂", "Custom", "カスタム")),
                             )
                             opts.forEach { (key, lbl) ->
                                 GlassFilterPill(
@@ -466,7 +474,7 @@ fun SplitLedgerScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = if (isZh) "加好友 / QR" else "Add / QR",
+                                        text = strings.tr("加好友 / QR", "Add / QR", "友だち追加 / QR"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = colors.onSurface,
@@ -511,7 +519,7 @@ fun SplitLedgerScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (isZh) "同步好友" else "Sync",
+                                        text = strings.tr("同步好友", "Sync", "友だちを同期"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = colors.onSurface,
@@ -528,7 +536,7 @@ fun SplitLedgerScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isZh) "好友邀請 (${pendingRequests.size})" else "Friend Requests (${pendingRequests.size})",
+                            text = strings.tr("好友邀請 (${pendingRequests.size})", "Friend Requests (${pendingRequests.size})", "友だち申請 (${pendingRequests.size})"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
@@ -567,15 +575,13 @@ fun SplitLedgerScreen(
                                             }
                                         }
                                         Column {
-                                            Text(
+                                            FitText(
                                                 text = req.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = if (isZh) "想與你連結往來帳本" else "Wants to connect split ledger",
+                                                text = strings.tr("想與你連結往來帳本", "Wants to connect split ledger", "割り勘帳の共有を希望しています"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -614,7 +620,7 @@ fun SplitLedgerScreen(
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Text(
-                                                text = if (isZh) "接受" else "Accept",
+                                                text = strings.tr("接受", "Accept", "承認"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = accentOnPrimary,
@@ -638,15 +644,9 @@ fun SplitLedgerScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
                         )
-                        LazyRow(
-                            state = friendRowState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalEdgeFeather(rightFade = 28.dp),
-                            contentPadding = PaddingValues(end = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(state.friends, key = { it.accountId }) { friend ->
+                        // 好友卡片：3 位以內平均撐滿整排（不留一大塊空白），更多才改成左右滑
+                        @Composable
+                        fun FriendCard(friend: com.enwei.ledgerly.ui.UiFriendSummary, cardMod: Modifier) {
                                 val selected = selectedFriendId == friend.accountId
                                 FrostedGlassCard(
                                     shape = RoundedCornerShape(18.dp),
@@ -654,14 +654,14 @@ fun SplitLedgerScreen(
                                         colors.secondaryContainer.copy(alpha = if (ext.isDark) 0.72f else 0.86f)
                                     } else if (ext.isDark) {
                                         if (ext.brandLime == Color(0xFFE8ECEF)) Color.White.copy(alpha = 0.11f)
-                                        else Color(0xFF1F2421).copy(alpha = 0.42f)
+                                        else Color.White.copy(alpha = 0.075f)
                                     } else {
                                         if (ext.brandLime == Color(0xFFE8ECEF)) Color.White.copy(alpha = 0.58f)
                                         else Color(0xFFF6F8F6).copy(alpha = 0.54f)
                                     },
                                     borderOverride = if (selected) BorderStroke(1.dp, accentPrimary) else null,
                                     modifier = Modifier
-                                        .width(126.dp)
+                                        .then(cardMod)
                                         .pressableScale(
                                             pressedScale = 0.96f,
                                             shape = RoundedCornerShape(18.dp),
@@ -694,12 +694,10 @@ fun SplitLedgerScreen(
                                                     )
                                                 }
                                             }
-                                            Text(
+                                            FitText(
                                                 text = friend.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         SpoilerMoneyText(
@@ -711,7 +709,19 @@ fun SplitLedgerScreen(
                                         )
                                     }
                                 }
+                        }
+                        if (state.friends.size <= 3) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                state.friends.forEach { f -> FriendCard(f, Modifier.weight(1f)) }
+                                repeat(maxOf(0, 2 - state.friends.size)) { Spacer(Modifier.weight(1f)) }
                             }
+                        } else com.enwei.ledgerly.ui.components.ScrollHintRow(
+                            state = friendRowState,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(end = 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(state.friends, key = { it.accountId }) { friend -> FriendCard(friend, Modifier.width(132.dp)) }
                         }
                     }
                 }
@@ -729,7 +739,7 @@ fun SplitLedgerScreen(
             if (!state.isLoaded || (state.friendSyncBusy && visibleSplits.isEmpty())) {
                 item {
                     FrostedFlowLoadingCard(
-                        caption = if (isZh) "同步好友與往來明細中…" else "Syncing friends & split ledger…",
+                        caption = strings.tr("同步好友與往來明細中…", "Syncing friends & split ledger…", "友だちと割り勘を同期中…"),
                     )
                 }
             } else if (visibleSplits.isEmpty()) {
@@ -787,12 +797,10 @@ fun SplitLedgerScreen(
                                             } else {
                                                 split.title
                                             }
-                                            Text(
+                                            FitText(
                                                 text = cleanTitle,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = "${split.friendName}  ${split.dateShort}  ${split.tag}",
@@ -824,11 +832,41 @@ fun SplitLedgerScreen(
         }
     }
 
-    // Frosted New Split Modal
+    // Frosted New Split Modal：多人分帳，由我先付全額
     if (showNewSplitSheet) {
-        var friendInput by remember { mutableStateOf(state.friends.firstOrNull()?.name ?: "") }
+        val me = strings.tr("我", "Me", "自分")
+        val participants = remember { mutableStateListOf(me).apply { state.friends.firstOrNull()?.name?.let { add(it) } } }
+        val inputs = remember { mutableStateMapOf<String, String>() }
         var titleInput by remember { mutableStateOf("") }
         var totalInput by remember { mutableStateOf("") }
+        var newNameInput by remember { mutableStateOf("") }
+        var mode by remember { mutableStateOf(SplitMode.EQUAL) }
+
+        val totalMinor = Money.toMinor(totalInput.toDoubleOrNull() ?: 0.0)
+        val allocation = remember(totalMinor, mode, participants.toList(), inputs.toMap()) {
+            SplitCalc.allocate(
+                totalMinor,
+                mode,
+                participants.map { name ->
+                    val v = inputs[name]?.toDoubleOrNull() ?: 0.0
+                    if (mode == SplitMode.AMOUNT) Money.toMinor(v).toDouble() else v
+                },
+            )
+        }
+        val left = SplitCalc.remaining(totalMinor, allocation)
+        val friendShares = participants.zip(allocation).filter { it.first != me && it.second > 0L }
+        val canSave = totalMinor > 0L && friendShares.isNotEmpty() && left == 0L
+        // 分配剛好平衡時輕震一次
+        LaunchedEffect(left == 0L && totalMinor > 0L && mode != SplitMode.EQUAL) {
+            if (left == 0L && totalMinor > 0L && mode != SplitMode.EQUAL) haptics.selection()
+        }
+        val addPerson: (String) -> Unit = { raw ->
+            val name = raw.trim()
+            if (name.isNotEmpty() && name !in participants) {
+                haptics.selection()
+                participants.add(name)
+            }
+        }
 
         GlassModalSheet(
             onDismissRequest = { showNewSplitSheet = false },
@@ -842,67 +880,277 @@ fun SplitLedgerScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isZh) "新增 50/50 均分帳款" else "New 50/50 Split",
+                    text = strings.tr("新增分帳", "New Split", "割り勘を追加"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
-                if (state.friends.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalEdgeFeather(rightFade = 24.dp),
-                        contentPadding = PaddingValues(end = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(state.friends, key = { "chip_${it.accountId}" }) { f ->
-                            GlassFilterPill(
-                                label = f.name,
-                                selected = friendInput.equals(f.name, ignoreCase = true),
-                                onClick = {
-                                    haptics.selection()
-                                    friendInput = f.name
-                                },
-                            )
-                        }
-                    }
-                }
                 SplitFrostedField(
-                    label = if (isZh) "朋友姓名 / 對象" else "Friend Name",
-                    placeholder = if (isZh) "輸入朋友名稱或點上方選取" else "Enter or pick a friend",
-                    value = friendInput,
-                    onValueChange = { friendInput = it },
-                )
-                SplitFrostedField(
-                    label = if (isZh) "消費項目" else "Expense Title",
-                    placeholder = if (isZh) "例如：聚餐、計程車" else "e.g. Dinner, Taxi",
+                    label = strings.tr("項目", "Item", "項目"),
+                    placeholder = strings.tr("聚餐", "Dinner", "食事"),
                     value = titleInput,
                     onValueChange = { titleInput = it },
                 )
                 SplitFrostedField(
-                    label = if (isZh) "總金額（由你先墊付，系統自動均分一半）" else "Total Amount (split 50/50)",
+                    label = strings.tr("總金額（我先付）", "Total (I paid)", "合計（自分が支払い）"),
                     placeholder = "0",
                     value = totalInput,
                     onValueChange = { totalInput = it.filter { c -> c.isDigit() || c == '.' } },
                     keyboardType = KeyboardType.Decimal,
                     useTabular = true,
                 )
-                Spacer(Modifier.height(2.dp))
+                // 參與者：點選好友加入或移出；「我」可移除代表全額代墊
+                Text(
+                    text = strings.tr("參與者", "People", "参加者"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                val chipNames = remember(state.friends, participants.toList()) {
+                    (listOf(me) + state.friends.map { it.name } + participants).distinct()
+                }
+                com.enwei.ledgerly.ui.components.ScrollHintRow(
+                    modifier = Modifier
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(chipNames, key = { "p_$it" }) { name ->
+                        GlassFilterPill(
+                            label = name,
+                            selected = name in participants,
+                            onClick = {
+                                haptics.selection()
+                                if (name in participants) participants.remove(name) else participants.add(name)
+                            },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        SplitFrostedField(
+                            label = strings.tr("加入其他人", "Add someone", "ほかの人を追加"),
+                            placeholder = strings.tr("名字", "Name", "名前"),
+                            value = newNameInput,
+                            onValueChange = { newNameInput = it },
+                        )
+                    }
+                    Surface(
+                        onClick = {
+                            addPerson(newNameInput)
+                            newNameInput = ""
+                        },
+                        enabled = newNameInput.isNotBlank(),
+                        shape = CircleShape,
+                        color = accentPrimary.copy(alpha = if (newNameInput.isNotBlank()) 1f else 0.35f),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Add, contentDescription = strings.tr("加入", "Add", "追加"), tint = accentOnPrimary)
+                        }
+                    }
+                }
+                // 收據照片：對著明細輸入每個人的金額，照片只留在這個畫面，不會上傳
+                val receiptCtx = androidx.compose.ui.platform.LocalContext.current
+                var receipt by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                var receiptBig by remember { mutableStateOf(false) }
+                val receiptPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+                ) { uri ->
+                    if (uri != null) receipt = runCatching {
+                        if (android.os.Build.VERSION.SDK_INT < 28) {
+                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                            return@runCatching receiptCtx.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, opts)!! }.asImageBitmap()
+                        }
+                        val src = android.graphics.ImageDecoder.createSource(receiptCtx.contentResolver, uri)
+                        android.graphics.ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                            val w = info.size.width; val h = info.size.height
+                            val scale = (1600f / maxOf(w, h)).coerceAtMost(1f)
+                            dec.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                        }.asImageBitmap()
+                    }.getOrNull()
+                }
+                if (receipt == null) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { receiptPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                    ) { Text(strings.tr("附上收據照片，對著明細分", "Attach receipt photo", "レシート写真を添付"), color = colors.onSurfaceVariant) }
+                } else {
+                    androidx.compose.foundation.Image(
+                        bitmap = receipt!!,
+                        contentDescription = strings.tr("收據", "Receipt", "レシート"),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (receiptBig) 460.dp else 180.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.onSurface.copy(alpha = 0.05f))
+                            .clickable { receiptBig = !receiptBig },
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(strings.tr("點照片可放大／縮小", "Tap to zoom", "タップで拡大"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            strings.tr("移除", "Remove", "削除"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                            modifier = Modifier.clickable { receipt = null; receiptBig = false },
+                        )
+                    }
+                }
+
+                // 分法
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        SplitMode.EQUAL to strings.tr("均分", "Equal", "均等"),
+                        SplitMode.AMOUNT to strings.tr("金額", "Amount", "金額"),
+                        SplitMode.PERCENT to strings.tr("比例", "Percent", "割合"),
+                        SplitMode.SHARES to strings.tr("份數", "Shares", "口数"),
+                    ).forEach { (m, label) ->
+                        GlassFilterPill(
+                            label = label,
+                            selected = mode == m,
+                            onClick = {
+                                if (mode != m) {
+                                    haptics.selection()
+                                    mode = m
+                                    inputs.clear()
+                                    if (m == SplitMode.SHARES) participants.forEach { inputs[it] = "1" }
+                                }
+                            },
+                            centerText = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                // 每人金額
+                FrostedGlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        participants.forEachIndexed { idx, name ->
+                            // 點整列就能輸入，不必準準點到數字上
+                            val fr = remember(name) { androidx.compose.ui.focus.FocusRequester() }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        enabled = mode != SplitMode.EQUAL,
+                                    ) { runCatching { fr.requestFocus() } },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                // 左邊名字圓章，和好友卡片一致
+                                Box(
+                                    modifier = Modifier.size(30.dp).clip(CircleShape).background(accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(name.trim().take(1), style = MaterialTheme.typography.labelLarge, color = accentPrimary, fontWeight = FontWeight.Bold) }
+                                Column(Modifier.weight(1f)) {
+                                    FitText(text = name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                                    // 分法不是均分時：算出的金額放在名字下面，右邊留給輸入框
+                                    if (mode != SplitMode.EQUAL) Text(
+                                        text = strings.money(allocation.getOrElse(idx) { 0L } / 100.0, masked = masked),
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                if (mode != SplitMode.EQUAL) {
+                                    BasicTextField(
+                                        value = inputs[name] ?: "",
+                                        onValueChange = { v -> inputs[name] = v.filter { c -> c.isDigit() || c == '.' } },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.tabular.copy(
+                                            color = colors.onSurface,
+                                            textAlign = TextAlign.End,
+                                        ),
+                                        cursorBrush = SolidColor(accentPrimary),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.width(110.dp).focusRequester(fr),
+                                        decorationBox = { inner ->
+                                            Box(
+                                                contentAlignment = Alignment.CenterEnd,
+                                                modifier = Modifier
+                                                    .height(38.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(colors.onSurface.copy(alpha = 0.06f))
+                                                    .border(0.7.dp, colors.onSurface.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                                    .padding(horizontal = 12.dp),
+                                            ) {
+                                                if ((inputs[name] ?: "").isEmpty()) {
+                                                    Text(
+                                                        text = when (mode) {
+                                                            SplitMode.PERCENT -> "0%"
+                                                            SplitMode.SHARES -> "0"
+                                                            else -> "0"
+                                                        },
+                                                        style = MaterialTheme.typography.bodyMedium.tabular,
+                                                        color = colors.onSurfaceVariant.copy(alpha = 0.5f),
+                                                    )
+                                                }
+                                                inner()
+                                            }
+                                        },
+                                    )
+                                }
+                                if (mode == SplitMode.EQUAL) Text(
+                                    text = strings.money(allocation.getOrElse(idx) { 0L } / 100.0, masked = masked),
+                                    style = MaterialTheme.typography.bodyMedium.tabular,
+                                    color = if (name == me) colors.onSurfaceVariant else colors.onSurface,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (idx < participants.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                                )
+                            }
+                        }
+                    }
+                }
+                // 未分配金額：分配完成時改成主色
+                if (mode != SplitMode.EQUAL && totalMinor > 0L) {
+                    val balanced = left == 0L
+                    Text(
+                        text = when {
+                            balanced -> strings.tr("已分配完成", "All assigned", "配分完了")
+                            left > 0L -> strings.tr("尚未分配 ", "Unassigned ", "未配分 ") + strings.money(left / 100.0)
+                            else -> strings.tr("超過 ", "Over by ", "超過 ") + strings.money(-left / 100.0)
+                        },
+                        style = MaterialTheme.typography.labelMedium.tabular,
+                        color = when {
+                            balanced -> accentPrimary
+                            left > 0L -> colors.onSurfaceVariant
+                            else -> colors.error
+                        },
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
                 Button(
                     onClick = {
-                        val amt = totalInput.toDoubleOrNull() ?: 0.0
-                        if (friendInput.isNotBlank() && amt > 0.0) {
+                        if (canSave) {
                             haptics.confirm()
-                            onAddSplit(friendInput.trim(), titleInput.trim(), amt)
+                            onAddSplit(titleInput.trim(), totalMinor, friendShares)
                             showNewSplitSheet = false
                         }
                     },
+                    enabled = canSave,
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentPrimary,
                         contentColor = accentOnPrimary,
+                        disabledContainerColor = accentPrimary.copy(alpha = 0.3f),
+                        disabledContentColor = accentOnPrimary.copy(alpha = 0.6f),
                     ),
                 ) {
                     Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
@@ -939,7 +1187,7 @@ fun SplitLedgerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (isZh) "雲端好友與 QR Code" else "Cloud Friends & QR",
+                        text = strings.tr("雲端好友與 QR Code", "Cloud Friends & QR", "クラウドの友だちと QR"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = colors.onSurface,
                     )
@@ -989,13 +1237,13 @@ fun SplitLedgerScreen(
                                 ),
                             ) {
                                 Text(
-                                    text = if (isZh) "登入 Google 雲端帳號" else "Sign in with Google",
+                                    text = strings.tr("登入 Google 雲端帳號", "Sign in with Google", "Google でログイン"),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         } else {
                             Text(
-                                text = if (isZh) "我的好友代碼" else "My Friend Code",
+                                text = strings.tr("我的好友代碼", "My Friend Code", "自分の友だちコード"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -1038,7 +1286,7 @@ fun SplitLedgerScreen(
                                             haptics.selection()
                                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                             cm?.setPrimaryClip(ClipData.newPlainText("Ledgerly Friend Code", myCode))
-                                            onShowMessage(if (isZh) "已複製好友代碼：$myCode" else "Copied code: $myCode")
+                                            onShowMessage(strings.tr("已複製好友代碼：$myCode", "Copied code: $myCode", "コードをコピーしました：$myCode"))
                                         }
                                     },
                                     containerColor = glassPillTint,
@@ -1053,7 +1301,7 @@ fun SplitLedgerScreen(
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
-                                        text = if (isZh) "複製代碼" else "Copy Code",
+                                        text = strings.tr("複製代碼", "Copy Code", "コードをコピー"),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.onSurface,
                                     )
@@ -1075,7 +1323,7 @@ fun SplitLedgerScreen(
                                             ctx.startActivity(
                                                 Intent.createChooser(
                                                     sendIntent,
-                                                    if (isZh) "分享好友邀請" else "Share Friend Invite",
+                                                    strings.tr("分享好友邀請", "Share Friend Invite", "友だち招待を共有"),
                                                 ),
                                             )
                                         }
@@ -1092,7 +1340,7 @@ fun SplitLedgerScreen(
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
-                                        text = if (isZh) "分享邀請" else "Share Invite",
+                                        text = strings.tr("分享邀請", "Share Invite", "招待を共有"),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accentOnPrimary,
@@ -1115,8 +1363,8 @@ fun SplitLedgerScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SplitFrostedField(
-                            label = if (isZh) "輸入好友代碼或連結" else "Enter Friend Code or Link",
-                            placeholder = if (isZh) "例如：A7K9M2" else "e.g. A7K9M2",
+                            label = strings.tr("輸入好友代碼或連結", "Enter Friend Code or Link", "友だちコードまたはリンクを入力"),
+                            placeholder = strings.tr("例如：A7K9M2", "e.g. A7K9M2", "例：A7K9M2"),
                             value = friendCodeInput,
                             onValueChange = { friendCodeInput = it.uppercase() },
                             capitalization = KeyboardCapitalization.Characters,
@@ -1139,14 +1387,14 @@ fun SplitLedgerScreen(
                                             if (raw.isNotBlank()) {
                                                 friendCodeInput = raw
                                                 if (state.cloudUser == null) {
-                                                    onShowMessage(if (isZh) "請先登入 Google 雲端帳號再加入好友" else "Please sign in first")
+                                                    onShowMessage(strings.tr("請先登入 Google 雲端帳號再加入好友", "Please sign in first", "友だち追加の前に Google にログインしてください"))
                                                 } else {
                                                     onAddFriendByCode(raw)
                                                 }
                                             }
                                         }
                                         .addOnFailureListener {
-                                            onShowMessage(if (isZh) "未偵測到 QR Code 或掃碼服務不可用" else "QR scan cancelled or unavailable")
+                                            onShowMessage(strings.tr("未偵測到 QR Code 或掃碼服務不可用", "QR scan cancelled or unavailable", "QR コードが読み取れないか、スキャンが使えません"))
                                         }
                                 },
                                 containerColor = glassPillTint,
@@ -1161,7 +1409,7 @@ fun SplitLedgerScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = if (isZh) "掃描 QR" else "Scan QR",
+                                    text = strings.tr("掃描 QR", "Scan QR", "QR を読み取る"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = colors.onSurface,
                                 )
@@ -1170,7 +1418,7 @@ fun SplitLedgerScreen(
                             SlimActionPill(
                                 onClick = {
                                     if (state.cloudUser == null) {
-                                        onShowMessage(if (isZh) "請先登入 Google 雲端帳號再加入好友" else "Please sign in first")
+                                        onShowMessage(strings.tr("請先登入 Google 雲端帳號再加入好友", "Please sign in first", "友だち追加の前に Google にログインしてください"))
                                         return@SlimActionPill
                                     }
                                     if (friendCodeInput.isNotBlank()) {
@@ -1190,7 +1438,7 @@ fun SplitLedgerScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = if (isZh) "加為好友" else "Add Friend",
+                                    text = strings.tr("加為好友", "Add Friend", "友だちに追加"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accentOnPrimary,
@@ -1203,7 +1451,7 @@ fun SplitLedgerScreen(
                 if (connectedCloudFriends.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isZh) "雲端好友列表" else "Cloud Friends",
+                            text = strings.tr("雲端好友列表", "Cloud Friends", "クラウドの友だち"),
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurfaceVariant,
                         )
@@ -1228,9 +1476,9 @@ fun SplitLedgerScreen(
                                             )
                                             Text(
                                                 text = if (friend.accepted) {
-                                                    if (isZh) "已同步共用帳本" else "Synced"
+                                                    strings.tr("已同步共用帳本", "Synced", "共有家計簿を同期済み")
                                                 } else {
-                                                    if (isZh) "已送出邀請，等待對方確認" else "Invite pending"
+                                                    strings.tr("已送出邀請，等待對方確認", "Invite pending", "招待済み、承認待ち")
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (friend.accepted) accentPrimary else colors.onSurfaceVariant,
@@ -1246,7 +1494,7 @@ fun SplitLedgerScreen(
                                             verticalPadding = 5.dp,
                                         ) {
                                             Text(
-                                                text = if (isZh) "移除" else "Remove",
+                                                text = strings.tr("移除", "Remove", "削除"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1274,7 +1522,7 @@ fun SplitLedgerScreen(
         val isStart = pickingDateTarget == 1
         ThemedDatePickerDialog(
             initialDate = if (isStart) customStartDate else customEndDate,
-            title = if (isStart) (if (isZh) "選擇開始日期" else "Start Date") else (if (isZh) "選擇結束日期" else "End Date"),
+            title = if (isStart) (strings.tr("選擇開始日期", "Start Date", "開始日を選択")) else (strings.tr("選擇結束日期", "End Date", "終了日を選択")),
             isZh = isZh,
             onDismiss = { pickingDateTarget = 0 },
             onConfirm = { picked ->
@@ -1362,12 +1610,10 @@ private fun SplitFrostedField(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
-                        Text(
+                        FitText(
                             text = placeholder,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant.copy(alpha = 0.62f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     innerTextField()

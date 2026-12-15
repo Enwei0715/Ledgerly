@@ -239,7 +239,7 @@ fun CategoryManagerModal(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = if (isZh) "刪除 (${selectedDeleteIds.size})" else "Delete (${selectedDeleteIds.size})",
+                                    text = strings.tr("刪除 (${selectedDeleteIds.size})", "Delete (${selectedDeleteIds.size})", "削除 (${selectedDeleteIds.size})"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = ext.destructive,
@@ -269,7 +269,7 @@ fun CategoryManagerModal(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = if (isZh) "主分類" else "Group",
+                                    text = strings.tr("主分類", "Group", "大分類"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accentPrimary,
@@ -304,7 +304,7 @@ fun CategoryManagerModal(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (editMode) (if (isZh) "完成" else "Done") else (if (isZh) "編輯" else "Edit"),
+                                text = if (editMode) (strings.tr("完成", "Done", "完了")) else (strings.tr("編輯", "Edit", "編集")),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (editMode) accentOnPrimary else colors.onSurface,
@@ -317,8 +317,8 @@ fun CategoryManagerModal(
             // Segmented Expense / Income Switch
             GlassSegmentedControl(
                 options = listOf(
-                    if (isZh) "支出" else "Expense",
-                    if (isZh) "收入" else "Income",
+                    strings.tr("支出", "Expense", "支出"),
+                    strings.tr("收入", "Income", "収入"),
                 ),
                 selectedIndex = if (catIncomeMode) 1 else 0,
                 onSelect = { idx ->
@@ -357,7 +357,7 @@ fun CategoryManagerModal(
                         Box(modifier = Modifier.weight(1f)) {
                             if (search.isEmpty()) {
                                 Text(
-                                    text = if (isZh) "搜尋分類" else "Search categories",
+                                    text = strings.tr("搜尋分類", "Search categories", "分類を検索"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                 )
@@ -376,10 +376,9 @@ fun CategoryManagerModal(
             }
 
             // Horizontal Main Category Tabs matching QuickAdd Category Sheet
-            LazyRow(
+            com.enwei.ledgerly.ui.components.ScrollHintRow(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalEdgeFeather(leftFade = 6.dp, rightFade = 24.dp),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
@@ -427,7 +426,7 @@ fun CategoryManagerModal(
                 val dynamicGridHeight = (gridRows * 46 + (gridRows - 1) * 8).dp
                 if (filteredSubs.isEmpty()) {
                     Text(
-                        text = if (isZh) "尚無相符分類" else "No matching categories",
+                        text = strings.tr("尚無相符分類", "No matching categories", "一致する分類がありません"),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -456,12 +455,10 @@ fun CategoryManagerModal(
                                     modifier = Modifier.padding(horizontal = 8.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
+                                    FitText(
                                         text = sub.name,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -499,7 +496,7 @@ fun CategoryManagerModal(
                                 ) {
                                     if (newMainText.isEmpty()) {
                                         Text(
-                                            text = if (isZh) "主分類名稱" else "Group name",
+                                            text = strings.tr("主分類名稱", "Group name", "大分類名"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant.copy(alpha = 0.7f),
                                             maxLines = 1,
@@ -524,7 +521,7 @@ fun CategoryManagerModal(
                                 ) {
                                     if (newFirstSubText.isEmpty()) {
                                         Text(
-                                            text = if (isZh) "首個子分類" else "Subcategory",
+                                            text = strings.tr("首個子分類", "Subcategory", "最初の小分類"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant.copy(alpha = 0.7f),
                                             maxLines = 1,
@@ -546,7 +543,7 @@ fun CategoryManagerModal(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 TextButton(onClick = { showNewMainBar = false }) {
-                                    Text(if (isZh) "取消" else "Cancel")
+                                    Text(strings.tr("取消", "Cancel", "キャンセル"))
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Button(
@@ -569,7 +566,7 @@ fun CategoryManagerModal(
                                         contentColor = accentOnPrimary,
                                     ),
                                 ) {
-                                    Text(if (isZh) "新增" else "Add", fontWeight = FontWeight.Bold)
+                                    Text(strings.tr("新增", "Add", "追加"), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -700,12 +697,10 @@ fun CategoryManagerModal(
                                             tint = if (isChecked) ext.destructive else colors.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )
-                                        Text(
+                                        FitText(
                                             text = sub.name,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     Icon(
@@ -739,12 +734,10 @@ fun CategoryManagerModal(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (inlineSubText.isEmpty()) {
-                                Text(
-                                    text = if (isZh) "+ 新增「$selectedMainName」子分類" else "+ Add $selectedMainName subcategory",
+                                FitText(
+                                    text = strings.tr("+ 新增「$selectedMainName」子分類", "+ Add $selectedMainName subcategory", "+「$selectedMainName」に小分類を追加"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             BasicTextField(
@@ -789,7 +782,7 @@ fun CategoryManagerModal(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (isZh) "新增" else "Add",
+                                text = strings.tr("新增", "Add", "追加"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (inlineSubText.isNotBlank()) accentOnPrimary else colors.onSurfaceVariant,
@@ -813,7 +806,7 @@ fun CategoryManagerModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isZh) "確認刪除類別？" else "Delete Categories?",
+                    text = strings.tr("確認刪除類別？", "Delete Categories?", "分類を削除しますか？"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
@@ -832,7 +825,7 @@ fun CategoryManagerModal(
                         shape = CircleShape,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(if (isZh) "取消" else "Cancel")
+                        Text(strings.tr("取消", "Cancel", "キャンセル"))
                     }
                     Button(
                         onClick = {
@@ -849,7 +842,7 @@ fun CategoryManagerModal(
                         ),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(if (isZh) "確認刪除" else "Delete", fontWeight = FontWeight.Bold)
+                        Text(strings.tr("確認刪除", "Delete", "削除"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

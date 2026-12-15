@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小工具按鈕：淡灰半透明膠囊，深淺色背景都看得清楚 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#248C8C8C" />
+    <corners android:radius="999dp" />
+</shape>

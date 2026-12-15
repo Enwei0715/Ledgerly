@@ -100,13 +100,12 @@ class SummaryWidget : AppWidgetProvider() {
                     if (i > 0) append(if (n >= 4 && i % 2 == 0) "\n" else "  ")
                     val st = length
                     append("●")
-                    setSpan(android.text.style.ForegroundColorSpan(palette[i % palette.size]), st, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ForegroundColorSpan(Widgets.chartPalette(context, palette).let { p -> p[i % p.size] }), st, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     append("\u00A0${com.enwei.ledgerly.ui.tr(name).replace(' ', '\u00A0')}\u00A0${if (expenseTotal > 0) v * 100 / expenseTotal else 0}%")
                 }
             }
             // 圓餅圖只畫一次：搭配使用中主題配色
-            val accentArgb = Widgets.accent(context)
-            val themePalette = intArrayOf(accentArgb, palette[1], palette[2], palette[3], palette[4], palette[5])
+            val themePalette = Widgets.chartPalette(context, palette)
             val pieBmp = pie(top.map { it.second }, themePalette)
             val showBudget = cfg.metric == 1 && budget != null
             val btnIds = listOf(R.id.widget_cash, R.id.widget_income_btn, R.id.widget_pending)
@@ -164,8 +163,17 @@ class SummaryWidget : AppWidgetProvider() {
                 setInt(R.id.widget_bg, "setImageAlpha", cfg.alpha * 255 / 100)
                 setTextColor(R.id.widget_legend, Widgets.primary(context))
                 setTextColor(R.id.widget_title, Widgets.secondary(context))
-                val line = if (dark) 0x33FFFFFF else 0x22000000
-                listOf(R.id.widget_div_top, R.id.widget_div_1, R.id.widget_div_2).forEach { setInt(it, "setBackgroundColor", line) }
+                @Suppress("UNUSED_VARIABLE") val unused = dark
+                // 右上角的設定鈕：直接打開這個小工具的設定（ColorOS 等桌面長按沒有「重新設定」）
+                setInt(R.id.widget_edit, "setColorFilter", Widgets.secondary(context))
+                setOnClickPendingIntent(R.id.widget_edit, PendingIntent.getActivity(
+                    context, id * 10 + 9,
+                    Intent(context, WidgetConfigActivity::class.java)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .setData(android.net.Uri.parse("ledgerly://widget/$id"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ))
             }
             // 系統字級（設定裡的字型大小）會讓所有 sp 字變大：算空間時一併考慮，否則大字級時圖例會被截
             val fs = context.resources.configuration.fontScale.coerceAtLeast(1f)

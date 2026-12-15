@@ -143,7 +143,7 @@ fun AccountsManagerModal(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isZh) "帳戶管理" else "Manage Accounts",
+                    text = strings.tr("帳戶管理", "Manage Accounts", "口座の管理"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
@@ -280,8 +280,8 @@ fun AccountsManagerModal(
                                                     contentAlignment = Alignment.CenterStart,
                                                 ) {
                                                     Text(
-                                                        text = if (latestIsDefault) (if (isZh) "已為預設" else "Default")
-                                                        else if (isZh) "設為預設" else "Set Default",
+                                                        text = if (latestIsDefault) (strings.tr("已為預設", "Default", "既定"))
+                                                        else strings.tr("設為預設", "Set Default", "既定にする"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = accentPrimary,
@@ -394,13 +394,11 @@ fun AccountsManagerModal(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                         modifier = Modifier.weight(1f),
                                                     ) {
-                                                        Text(
+                                                        FitText(
                                                             text = acc.name,
                                                             style = MaterialTheme.typography.bodyMedium,
                                                             fontWeight = FontWeight.SemiBold,
                                                             color = colors.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.weight(1f, fill = false),
                                                         )
                                                         if (isDefault) {
@@ -409,7 +407,7 @@ fun AccountsManagerModal(
                                                                 color = accentPrimary.copy(alpha = 0.16f),
                                                             ) {
                                                                 Text(
-                                                                    text = if (isZh) "預設" else "Default",
+                                                                    text = strings.tr("預設", "Default", "既定"),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     fontWeight = FontWeight.Bold,
                                                                     color = accentPrimary,

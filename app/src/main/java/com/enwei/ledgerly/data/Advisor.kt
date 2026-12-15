@@ -558,8 +558,9 @@ suspend fun Repository.refreshNews(
     if (budget?.shouldStop() == true) return 0
     val holdings = holdingsByBroker.first().values.flatten().filter { it.shares > 0.0001 }
     val watch = ds.load().report?.picks.orEmpty().map { "${it.symbol} ${it.name}" }
-    // 持股、觀察清單、報告推薦的個股另外在手機上查（伺服器不知道你的持股）
-    val extra = (holdings.map { "${it.symbol} ${it.name.orEmpty()}".trim() } + settings.value.watchlist + watch).distinct().take(25)
+    // 持股、自己關注的題材、觀察清單、報告推薦的個股另外在手機上查（伺服器不知道你的持股與關注）
+    val extra = (holdings.map { "${it.symbol} ${it.name.orEmpty()}".trim() } + settings.value.newsTopics.sorted() +
+        settings.value.watchlist + watch).distinct().take(32)
     // 伺服器格式較新時請使用者更新 App；其他原因一律說明改用手機整理
     val why = r.error?.takeIf { fallback && it.contains("更新") }
     onStep(if (fallback) tr(why ?: "無法連線至新聞伺服器，已改用手機整理") else tr("整理持股新聞…"))

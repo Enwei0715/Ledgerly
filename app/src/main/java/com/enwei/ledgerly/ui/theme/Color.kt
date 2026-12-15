@@ -50,7 +50,7 @@ val LightInverseOnSurface = Color(0xFFE8F4E8)
 val LightInversePrimary = Color(0xFFB7CCBB)
 
 // Dark Palette
-val DarkSuccess = Color(0xFF2F8F53)
+val DarkSuccess = Color(0xFF5FD08A) // 提亮：原本 #2F8F53 在深色卡片上對比不到 3:1，綠字幾乎融進背景
 val DarkWarning = Color(0xFFBD6725)
 val DarkPrimary = Color(0xFFB7CCBB)
 val DarkOnPrimary = Color(0xFF112217)

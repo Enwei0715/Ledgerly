@@ -232,24 +232,18 @@ private fun FramelessParticleMoney(
         contentAlignment = Alignment.CenterStart,
     ) {
         // Hidden layout anchor guarantees 0px shift across all states
-        Text(
+        FitText(
             text = text,
             style = style,
             color = color,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer { alpha = 0f },
         )
 
         if (textAlpha > 0.005f) {
-            Text(
+            FitText(
                 text = text,
                 style = style,
                 color = color,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer { alpha = textAlpha },
             )
         }

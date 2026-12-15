@@ -2,7 +2,7 @@
  * 問 AI（股票）代為呼叫：App 只送問題與股票代號（問到持股時另附持股代號，不含數量與成本）。
  * 伺服器附上自己已有的新聞後呼叫 AI。問題與回答都不保存，只記每人每日次數（以 uid 的雜湊為鍵）。
  */
-import { chatJson, type AiDeps } from "./ai";
+import { ASK_SHARE, chatJson, type AiDeps } from "./ai";
 import { bearer, uidHash } from "./auth";
 import type { Env } from "./index";
 import type { NewsItem } from "./types";
@@ -37,8 +37,6 @@ export interface AskDeps {
 
 const CODE = /^(?:[0-9]{4,6}[A-Z]?|[A-Z][A-Z.]{0,9})$/;
 const MAX_QUESTION = 500;
-/** 問 AI 最多用每個模型每日額度的一半，其餘留給新聞整理。 */
-const ASK_SHARE = 0.5;
 const MAX_NEWS = 20;
 const NEWS_HOURS = 72;
 

@@ -179,7 +179,12 @@ object NotificationParser {
         "%回饋", "％回饋", "折價券", "優惠券", "專屬優惠", "好康", "回饋活動", "新戶", "首刷", "加碼送", "抽獎", "滿額", "→", "👉", "🎁", "🔥",
         // 投信、證券的基金／ETF 宣傳（「00878 本季預估配息 1.25 元！把握今天最後買進日」）
         "把握", "一次看懂", "看懂", "預估配息", "預估配", "最後買進日", "配息列車", "募集", "📣", "🔍", "✨",
+        // 「消費滿 1,000 送 100」「刷滿」「優惠碼」這類條件式活動
+        "消費滿", "刷滿", "單筆滿", "累積滿", "累計滿", "滿千", "回饋上限", "優惠碼", "折扣碼", "兌換碼", "名額", "報名", "即日起",
+        "免費領", "免費收藏", "免費下載", "限時", "等你", "‼", "送你", "送您", "贈送", "禮遇", "邀請好友", "點擊", "點此", "了解更多",
     )
+    /** 活動期間（「即日起至 12/31」「12/1～12/31」）：真正的交易通知只會有一個時間點，不會寫期間 */
+    private val periodRange = Regex("即日起|至\\s*\\d{1,2}/\\d{1,2}\\s*(止|前)|\\d{1,2}/\\d{1,2}\\s*[-~～至]\\s*\\d{1,2}/\\d{1,2}|活動(期間|時間|日期)")
     /** 基金、ETF 的配息宣傳：寫的是「預估」「最後買進日」，不是已經入帳的股利 */
     private val dividendPromo = Regex("預估配|最後買進日|配息列車|除息前|參與(本次)?收益分配")
     // 真正交易通知的字眼：出現時不當成促銷
@@ -201,7 +206,7 @@ object NotificationParser {
     fun isPromo(text: String): Boolean {
         val t = clean(text)
         if (dividendPromo.containsMatchIn(t) && !t.contains("已入帳") && !t.contains("入帳通知")) return true
-        val hits = promoWords.count { t.contains(it, ignoreCase = true) }
+        val hits = promoWords.count { t.contains(it, ignoreCase = true) } + (if (periodRange.containsMatchIn(t)) 2 else 0)
         // 有交易字眼或確切的交易時間（例如 10:04）時，要有很多促銷字眼才算廣告
         if (doneWords.any { t.contains(it) } || Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(t)) return hits >= 4
         return hits >= 2 || (t.contains("最高") && t.contains("回饋") && !t.contains("回饋入帳"))

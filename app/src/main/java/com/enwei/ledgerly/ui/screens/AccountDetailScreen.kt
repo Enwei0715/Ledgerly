@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,8 +30,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Check
@@ -80,6 +83,9 @@ fun AccountDetailScreen(
     initialAccountId: Long?,
     onTransferFromAccount: (String) -> Unit,
     onClose: () -> Unit,
+    onUpdateAccount: (com.enwei.ledgerly.data.AccountEntity) -> Unit = {},
+    onDeleteAccount: (Long) -> Unit = {},
+    onSetDefaultAccount: (Long?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -93,6 +99,7 @@ fun AccountDetailScreen(
     }
     var switcherOpen by remember { mutableStateOf(false) }
     var filterKind by remember { mutableStateOf("ALL") }
+    var editing by remember { mutableStateOf(false) }
 
     val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
     val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f)
@@ -126,6 +133,25 @@ fun AccountDetailScreen(
             { switcherOpen = !switcherOpen }
         } else null,
         titleExpanded = switcherOpen,
+        headerExtra = {
+            if (selectedAcc != null) {
+                androidx.compose.material3.Surface(
+                    onClick = { haptics.tap(); editing = true },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = glassPillTint,
+                    border = androidx.compose.foundation.BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(androidx.compose.material.icons.Icons.Rounded.Edit, null, tint = colors.onSurface, modifier = Modifier.size(15.dp))
+                        Text(strings.tr("編輯", "Edit", "編集"), style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
+                    }
+                }
+            }
+        },
         overlayContent = {
             val drawerEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
             if (switcherOpen) {
@@ -219,12 +245,10 @@ fun AccountDetailScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Column {
-                                            Text(
+                                            FitText(
                                                 text = acc.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = if (active && !ext.isDark) Color.White else colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = if (isZh) acc.raw.type.label else acc.category,
@@ -363,36 +387,29 @@ fun AccountDetailScreen(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.income,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                    SpoilerMoneyText(
-                                        amount = selectedAcc.inflow,
-                                        signed = true,
-                                        masked = masked,
-                                        style = MaterialTheme.typography.titleSmall.tabular,
-                                        color = accentPrimary,
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.expense,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                    SpoilerMoneyText(
-                                        amount = -selectedAcc.outflow,
-                                        masked = masked,
-                                        style = MaterialTheme.typography.titleSmall.tabular,
-                                        color = colors.onSurface,
-                                    )
+                            // 收入 / 支出：和資產、帳本卡片一致的小玻璃格
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    Triple(strings.income, selectedAcc.inflow, accentPrimary),
+                                    Triple(strings.expense, -selectedAcc.outflow, colors.error),
+                                ).forEach { (label, amt, dot) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.05f else 0.06f))
+                                            .border(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark), RoundedCornerShape(16.dp))
+                                            .padding(vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                                            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                        }
+                                        SpoilerMoneyText(amount = amt, signed = amt > 0, masked = masked,
+                                            style = MaterialTheme.typography.titleSmall.tabular, color = colors.onSurface)
+                                    }
                                 }
                             }
 
@@ -402,7 +419,7 @@ fun AccountDetailScreen(
                                 val curYm = java.time.YearMonth.of(state.selectedYear, state.selectedMonth)
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = if (isZh) "近 6 個月收支活動" else "6-Month Activity",
+                                        text = strings.tr("近 6 個月收支活動", "6-Month Activity", "直近6か月の収支"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -432,13 +449,16 @@ fun AccountDetailScreen(
                                                             .height((42 * frac).dp)
                                                             .clip(RoundedCornerShape(6.dp))
                                                             .background(
-                                                                if (isLatest) accentPrimary
-                                                                else colors.surfaceContainerHigh,
+                                                                when {
+                                                                    isLatest -> accentPrimary
+                                                                    value <= 0f -> ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f) // 沒有資料：淡淡的軌道
+                                                                    else -> colors.onSurface.copy(alpha = 0.28f)
+                                                                },
                                                             ),
                                                     )
                                                 }
                                                 Text(
-                                                    text = if (isZh) "${monthNum}月" else "M$monthNum",
+                                                    text = strings.tr("${monthNum}月", "M$monthNum", "${monthNum}月"),
                                                     style = MaterialTheme.typography.labelSmall.tabular.copy(
                                                         fontSize = androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp),
                                                     ),
@@ -463,7 +483,7 @@ fun AccountDetailScreen(
                         "INCOME" to strings.income,
                         "TRANSFER" to strings.transfer,
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filterKinds, key = { it.first }) { (key, label) ->
                             GlassFilterPill(
                                 label = label,
@@ -479,7 +499,7 @@ fun AccountDetailScreen(
                         LedgerlyEmptyState(
                             icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                             title = strings.noEntriesInPeriod,
-                            description = if (isZh) "此帳戶目前尚無符合篩選條件的交易紀錄" else "No matching records in this account yet",
+                            description = strings.tr("此帳戶目前尚無符合篩選條件的交易紀錄", "No matching records in this account yet", "条件に合う記録はまだありません"),
                             shimmerHint = strings.emptyHomeShimmer,
                         )
                     }
@@ -516,5 +536,20 @@ fun AccountDetailScreen(
                 }
             }
         }
+    }
+
+    if (editing && selectedAcc != null) {
+        com.enwei.ledgerly.ui.components.AccountEditorModal(
+            state = state,
+            initialAccount = selectedAcc,
+            onDismiss = { editing = false },
+            onAddAccount = {},
+            onUpdateAccount = { entity, setDefault ->
+                onUpdateAccount(entity)
+                if (setDefault) onSetDefaultAccount(entity.id)
+                else if (state.settings.defaultAccountId == entity.id) onSetDefaultAccount(null)
+            },
+            onDeleteAccount = { id -> onDeleteAccount(id); editing = false; onClose() },
+        )
     }
 }

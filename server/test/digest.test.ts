@@ -1,5 +1,5 @@
 import { isTradingDay, taipeiDay } from "../src/holidays";
-import { blocksNeedingDigest, digestBlock, contentHash, buildReport, type Digest } from "../src/digest";
+import { blocksNeedingDigest, digestBlock, contentHash, buildReport, fallbackReport, type Digest } from "../src/digest";
 import { item, T } from "./helpers";
 import { env, fakeDeps, resJson } from "./fakes";
 
@@ -73,4 +73,22 @@ it("題材含「|」時日期與題材仍正確", async () => {
   const d = await digestBlock(env, deps, "2026-12-07|A|B", [item({ id: "x", tagged: true, theme: "A|B" })], undefined);
   expect(d.day).toBe("2026-12-07");
   expect(d.theme).toBe("A|B");
+});
+
+it("保底報告只用既有重點與新聞，欄位與正式報告相同", () => {
+  const d1 = { ...digestOf("2026-12-07|半導體", ["a", "b"]), points: [{ text: "台積電擴產", symbols: [], sentiment: 0, count: 2, sourceIds: ["a", "b"] }] };
+  const d2 = { ...digestOf("2026-12-07|總經", ["c"]), points: [{ text: "央行利率不變", symbols: [], sentiment: 0, count: 1, sourceIds: ["c"] }] };
+  const r = fallbackReport("2026-12-07", [d2, d1], [item({ id: "a", note: "法說會" })], 5);
+  expect(r.outlook).toBe("盤整");
+  expect(r.themes).toEqual(["半導體", "總經"]);
+  expect(r.overview).toEqual(["台積電擴產", "央行利率不變"]);
+  expect(r.keyNews).toEqual([{ id: "a", why: "法說會" }]);
+  expect(r.summary).toContain("半導體");
+  expect(Object.keys(r).sort()).toEqual(["createdAt", "day", "keyNews", "outlook", "overview", "summary", "themes"]);
+});
+
+it("沒有任何資料時保底報告仍可產生", () => {
+  const r = fallbackReport("2026-12-07", [], [], 0);
+  expect(r.summary).toBe("今日新聞量較少。");
+  expect(r.overview).toEqual([]);
 });

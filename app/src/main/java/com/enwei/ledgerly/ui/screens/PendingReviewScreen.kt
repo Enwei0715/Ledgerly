@@ -1,5 +1,8 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.foundation.combinedClickable
+
+import com.enwei.ledgerly.ui.components.FitText
 import android.content.Intent
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
@@ -91,7 +94,10 @@ fun PendingReviewScreen(
     state: LedgerlyUiState,
     onConfirmItem: (UiPendingLog) -> Unit,
     onDismissItem: (UiPendingLog) -> Unit,
+    onMarkPromo: (UiPendingLog) -> Unit = {},
     onConfirmAll: () -> Unit,
+    onConfirmIds: (List<Long>) -> Unit = {},
+    onDismissIds: (List<Long>) -> Unit = {},
     onEditItem: (UiPendingLog) -> Unit,
     onApplyFriendShare: (Friends.Share, Long?) -> Unit = { _, _ -> },
     onSkipFriendShare: (Friends.Share) -> Unit = {},
@@ -105,6 +111,10 @@ fun PendingReviewScreen(
     val isZh = strings.locale == AppLocale.ZH_TW_TWD
     val haptics = LocalLedgerlyHaptics.current
     var sourceFilter by remember { mutableStateOf("all") }
+    // 多選：長按一張卡片進入，之後點卡片切換選取，下方換成「略過所選／確認所選」
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    val picking = picked.isNotEmpty()
+    if (picking) androidx.activity.compose.BackHandler { picked.clear() }
     val selectedShareAccountIds = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
     val notifListenerGranted = remember(context) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
@@ -190,12 +200,10 @@ fun PendingReviewScreen(
                             tint = accentPrimary,
                             modifier = Modifier.size(18.dp),
                         )
-                        Text(
-                            text = if (isZh) "自動記帳  已匯入 ${state.totalNotifCount} 則" else "Auto-Log  ${state.totalNotifCount} logged",
+                        FitText(
+                            text = strings.tr("自動記帳  已匯入 ${state.totalNotifCount} 則", "Auto-Log  ${state.totalNotifCount} logged", "自動記録  ${state.totalNotifCount} 件取り込み済み"),
                             style = MaterialTheme.typography.labelMedium.tabular,
                             color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Surface(
@@ -204,7 +212,7 @@ fun PendingReviewScreen(
                         border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.36f)),
                     ) {
                         Text(
-                            text = if (isZh) "已開啟 ✓" else "Active ✓",
+                            text = strings.tr("已開啟 ✓", "Active ✓", "有効 ✓"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = accentPrimary,
@@ -242,13 +250,13 @@ fun PendingReviewScreen(
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (isZh) "通知自動記帳尚未開啟" else "Auto-Log Disabled",
+                                    text = strings.tr("通知自動記帳尚未開啟", "Auto-Log Disabled", "通知の自動記録はオフです"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.onSurface,
                                 )
                                 Text(
-                                    text = if (isZh) "開啟通知權限後自動辨識消費" else "Enable access to auto-detect alerts",
+                                    text = strings.tr("開啟通知權限後自動辨識消費", "Enable access to auto-detect alerts", "通知へのアクセスを許可すると自動で認識します"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -271,7 +279,7 @@ fun PendingReviewScreen(
                             ),
                         ) {
                             Text(
-                                text = if (isZh) "開啟權限" else "Grant",
+                                text = strings.tr("開啟權限", "Grant", "許可する"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (ext.isDark) ext.brandForest else Color.White,
@@ -283,8 +291,8 @@ fun PendingReviewScreen(
             }
 
             // Sliding Glass Segmented Source Tabs
-            val epayLabel = if (isZh) "電子支付" else "E-Pay"
-            val sharedBase = if (isZh) "共用帳" else "Shared"
+            val epayLabel = strings.tr("電子支付", "E-Pay", "電子マネー")
+            val sharedBase = strings.tr("共用帳", "Shared", "共有")
             val sharedTabLabel = if (state.friendInbox.isNotEmpty()) "$sharedBase (${state.friendInbox.size})" else sharedBase
             val filterTabs = remember(state.pendingUnconfirmedCount, state.friendInbox.size, strings.allLabel, strings.cards, epayLabel, sharedTabLabel) {
                 listOf(
@@ -344,13 +352,11 @@ fun PendingReviewScreen(
                                     .testTag("review_filter_$key"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                FitText(
                                     text = label,
                                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = fg,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -402,17 +408,17 @@ fun PendingReviewScreen(
                             LedgerlyEmptyState(
                                 icon = Icons.Rounded.NotificationsActive,
                                 title = if (notifListenerGranted) {
-                                    if (isZh) "自動記帳待命中" else "Auto-Log Standing By"
+                                    strings.tr("自動記帳待命中", "Auto-Log Standing By", "自動記録 待機中")
                                 } else {
                                     strings.emptyReviewTitle
                                 },
                                 description = if (notifListenerGranted) {
-                                    if (isZh) "已啟用通知讀取權限，銀行與電子支付通知將自動辨識匯入。" else "Notification access active. Bank and e-wallet alerts will auto-log here."
+                                    strings.tr("已啟用通知讀取權限，銀行與電子支付通知將自動辨識匯入。", "Notification access active. Bank and e-wallet alerts will auto-log here.", "通知へのアクセスが有効です。銀行や電子マネーの通知がここに自動で記録されます。")
                                 } else {
                                     strings.emptyReviewDesc
                                 },
                                 shimmerHint = if (notifListenerGranted) {
-                                    if (isZh) "已啟用通知權限  等待新交易通知" else "Permission active  Waiting for transactions"
+                                    strings.tr("已啟用通知權限  等待新交易通知", "Permission active  Waiting for transactions", "通知アクセス有効  新しい取引を待っています")
                                 } else {
                                     strings.emptyReviewShimmer
                                 },
@@ -462,13 +468,11 @@ fun PendingReviewScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = share.title.ifBlank { if (isZh) "共用帳" else "Shared Split" },
+                                        FitText(
+                                            text = share.title.ifBlank { strings.tr("共用帳", "Shared Split", "共有の割り勘") },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .padding(end = 12.dp),
@@ -491,10 +495,9 @@ fun PendingReviewScreen(
                                     )
 
                                     if (needsAcc && state.cashAndBankAccounts.isNotEmpty()) {
-                                        LazyRow(
+                                        com.enwei.ledgerly.ui.components.ScrollHintRow(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalEdgeFeather(rightFade = 24.dp),
+                                                .fillMaxWidth(),
                                             contentPadding = PaddingValues(end = 24.dp),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
@@ -526,19 +529,17 @@ fun PendingReviewScreen(
                                                 color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
                                             ) {
                                                 Text(
-                                                    text = if (isZh) "共用帳" else "Shared",
+                                                    text = strings.tr("共用帳", "Shared", "共有"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Medium,
                                                     color = accentPrimary,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 )
                                             }
-                                            Text(
+                                            FitText(
                                                 text = share.nameOf(share.createdBy),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
 
@@ -556,7 +557,7 @@ fun PendingReviewScreen(
                                                 verticalPadding = 7.dp,
                                             ) {
                                                 Text(
-                                                    text = if (isZh) "略過" else "Skip",
+                                                    text = strings.tr("略過", "Skip", "スキップ"),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = colors.onSurfaceVariant,
                                                 )
@@ -571,7 +572,7 @@ fun PendingReviewScreen(
                                                 verticalPadding = 7.dp,
                                             ) {
                                                 Text(
-                                                    text = if (share.deleted) (if (isZh) "同步刪除" else "Sync Delete") else (if (isZh) "加入帳本" else "Confirm"),
+                                                    text = if (share.deleted) (strings.tr("同步刪除", "Sync Delete", "同期して削除")) else (strings.tr("加入帳本", "Confirm", "家計簿に追加")),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = accentOnPrimary,
@@ -584,13 +585,21 @@ fun PendingReviewScreen(
                         }
 
                         items(filtered, key = { it.id }) { item ->
+                            val isPicked = item.id in picked
+                            @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
                             LiquidGlassSurface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateItem()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .combinedClickable(
+                                        onClick = { if (picking) { haptics.selection(); if (isPicked) picked.remove(item.id) else picked.add(item.id) } },
+                                        onLongClick = { haptics.confirm(); if (!isPicked) picked.add(item.id) },
+                                    )
                                     .testTag("pending_card_${item.id}"),
                                 shape = RoundedCornerShape(20.dp),
-                                tint = glassCardTint,
+                                tint = if (isPicked) accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f) else glassCardTint,
+                                borderOverride = if (isPicked) androidx.compose.foundation.BorderStroke(1.5.dp, accentPrimary) else null,
                                 blurRadius = 16.dp,
                                 borderHighlightAlpha = glassBorderAlpha,
                                 shadowElevation = 3.dp,
@@ -610,13 +619,11 @@ fun PendingReviewScreen(
                                                 .padding(end = 10.dp),
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
-                                            Text(
+                                            FitText(
                                                 text = item.merchant,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Row(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -630,7 +637,7 @@ fun PendingReviewScreen(
                                                 )
                                                 if (item.needsReview) {
                                                     Text(
-                                                        text = if (isZh) "待確認" else "Review",
+                                                        text = strings.tr("待確認", "Review", "確認待ち"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = ext.warning,
                                                     )
@@ -658,6 +665,22 @@ fun PendingReviewScreen(
                                         horizontalArrangement = if (state.settings.leftHanded) Arrangement.Start else Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        // 通知來的才有原文可學：記住這個 App 的廣告關鍵詞，之後同類推播不再記帳
+                                        if (item.raw.source == com.enwei.ledgerly.data.TxnSource.NOTIFICATION) {
+                                            SlimActionPill(
+                                                onClick = { haptics.tap(); onMarkPromo(item) },
+                                                containerColor = glassPillTint,
+                                                horizontalPadding = 12.dp,
+                                                verticalPadding = 7.dp,
+                                            ) {
+                                                Text(
+                                                    text = if (isZh) "是廣告" else "Ad",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                        }
                                         SlimActionPill(
                                             onClick = { onDismissItem(item) },
                                             containerColor = glassPillTint,
@@ -711,7 +734,25 @@ fun PendingReviewScreen(
                 }
             }
 
-            if (filtered.isNotEmpty()) {
+            if (picking) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { haptics.tap(); onDismissIds(picked.toList()); picked.clear() },
+                        shape = CircleShape,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text(if (isZh) "略過所選" else "Skip selected", color = colors.onSurface) }
+                    androidx.compose.material3.Button(
+                        onClick = { haptics.confirm(); onConfirmIds(picked.toList()); picked.clear() },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text((if (isZh) "確認所選" else "Confirm") + " (${picked.size})", fontWeight = FontWeight.SemiBold) }
+                }
+            } else if (filtered.isNotEmpty()) {
                 LiquidGlassSurface(
                     shape = CircleShape,
                     tint = glassCardTint,

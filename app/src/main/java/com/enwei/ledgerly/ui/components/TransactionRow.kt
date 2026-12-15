@@ -1,5 +1,17 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.material.icons.rounded.Check
+
+import androidx.compose.foundation.shape.CircleShape
+
+import androidx.compose.foundation.border
+
+import androidx.compose.foundation.background
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.combinedClickable
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +48,9 @@ fun TransactionRow(
     showDateInSubtitle: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** 長按進入多選；[selected] 不是 null 時代表正在多選，左邊圖示換成勾選圈 */
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -70,7 +85,14 @@ fun TransactionRow(
         else -> tx.accountName
     }
 
-    val rowMod = if (onClick != null) {
+    val rowMod = if (onClick != null && onLongClick != null) {
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp)
+    } else if (onClick != null) {
         modifier
             .fillMaxWidth()
             .pressableScale(
@@ -98,7 +120,24 @@ fun TransactionRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
+            if (selected != null) {
+                val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accent else Color.Transparent)
+                        .border(1.5.dp, if (selected) accent else colors.outline.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = if (ext.isDark) ext.brandForest else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else Surface(
                 modifier = Modifier.size(34.dp),
                 shape = RoundedCornerShape(10.dp),
                 color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerLow.copy(alpha = 0.86f),
@@ -123,13 +162,11 @@ fun TransactionRow(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                FitText(
                     text = tx.title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val showCatPill = tx.categorySub.isNotBlank() && tx.categorySub.trim() != tx.title.trim()
                 val hasMetaLine = showCatPill || showDateInSubtitle || tx.note.isNotBlank()
@@ -161,12 +198,10 @@ fun TransactionRow(
                                 softWrap = false,
                             )
                         } else if (tx.note.isNotBlank()) {
-                            Text(
+                            FitText(
                                 text = tx.note,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

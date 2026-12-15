@@ -88,9 +88,17 @@ describe("handleChat", () => {
 });
 
 describe("shared AI quota", () => {
-  it("askStopsAtHalfTheDailyTokens so the news pipeline keeps working", async () => {
+  it("askStillAnswersAfterTheNewsPipelineStops", async () => {
+    // 新聞整理在 70% 停下，問 AI 仍可使用
     const d = deps();
-    d.ai.usage.usageOf = async (_day: string, model: string) => ({ tokens: model.includes("gemini") ? 600_000 : 120_000, calls: 0, coolingUntil: 0 });
+    d.ai.usage.usageOf = async (_day: string, model: string) => ({ tokens: model.includes("gemini") ? 800_000 : 160_000, calls: 0, coolingUntil: 0 });
+    const r = await handleChat(req(ok), env, d);
+    expect(r.status).toBe(200);
+  });
+
+  it("askStopsNearTheDailyLimit", async () => {
+    const d = deps();
+    d.ai.usage.usageOf = async (_day: string, model: string) => ({ tokens: model.includes("gemini") ? 960_000 : 192_000, calls: 0, coolingUntil: 0 });
     const r = await handleChat(req(ok), env, d);
     expect(r.status).toBe(503);
     expect(d.ai.calls.length).toBe(0);

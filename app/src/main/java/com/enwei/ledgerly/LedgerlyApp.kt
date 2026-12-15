@@ -117,6 +117,14 @@ class LedgerlyApp : Application() {
         }
         com.enwei.ledgerly.work.StockAlertWorker.schedule(this)
         com.enwei.ledgerly.work.BackupWorker.schedule(this)
+        // 交易、帳戶、分類、週期一有變動就排一次延遲備份，避免只靠每日備份而遺漏當天的資料
+        repo.db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer(
+            arrayOf("transactions", "accounts", "categories", "recurring"),
+        ) {
+            override fun onInvalidated(tables: Set<String>) {
+                com.enwei.ledgerly.work.BackupWorker.runAfterChange(this@LedgerlyApp)
+            }
+        })
         // 一次性：舊版寫在商家欄的往來說法清掉（改為依方向自動顯示）
         getSharedPreferences("migrations", MODE_PRIVATE).let { m ->
             if (!m.getBoolean("debt_merchant", false)) appScope.launch {

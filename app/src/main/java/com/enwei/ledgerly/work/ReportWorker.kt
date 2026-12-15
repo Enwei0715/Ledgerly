@@ -237,7 +237,8 @@ object ReportJob {
             val msg = "${if (refreshOnly) "更新失敗" else "產生失敗"}：${e.message ?: e.javaClass.simpleName}"
             state.value = State(msg, start, running = false, error = msg, background = !userInitiated)
             if (!userInitiated) AiHealth.record(false, msg)
-            doneNotice(context, tr(if (refreshOnly) "新聞資料集更新失敗" else "投資報告產生失敗"), msg)
+            // 背景新聞更新失敗下次會自動重試，不必打擾使用者；只有報告失敗才通知
+            if (refreshOnly) cancelProgress(context) else doneNotice(context, tr("投資報告產生失敗"), msg)
             null
         }
     }
@@ -284,8 +285,11 @@ object ReportJob {
     private const val NOTICE_ID = 9321
     private const val COMPLETION_NOTICE_ID = 9323
 
+    /** 背景進度已不再推播（在 App 裡看得到）；保留函式讓呼叫端不用改。 */
+    @Suppress("UNUSED_PARAMETER")
     fun progressNotice(context: Context, state: State, elapsed: Long) {
-        if (!com.enwei.ledgerly.notify.AppNotices.allowed(context, com.enwei.ledgerly.notify.NoticeKind.PROGRESS)) return
+        return
+        @Suppress("UNREACHABLE_CODE")
         context.getSystemService(android.app.NotificationManager::class.java).notify(NOTICE_ID, progressNotification(context, state, elapsed))
         ensureTicker(context.applicationContext)
     }
@@ -302,7 +306,7 @@ object ReportJob {
                 kotlinx.coroutines.delay(10_000)
                 val s = state.value ?: break
                 if (!s.running) break
-                if (!com.enwei.ledgerly.notify.AppNotices.allowed(context, com.enwei.ledgerly.notify.NoticeKind.PROGRESS)) break
+                break
                 context.getSystemService(android.app.NotificationManager::class.java)
                     .notify(NOTICE_ID, progressNotification(context, s, System.currentTimeMillis() - s.startedAt))
             }

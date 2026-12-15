@@ -22,15 +22,19 @@ import kotlinx.coroutines.sync.withLock
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val force = inputData.getBoolean("force", false)
+        val changed = inputData.getBoolean("changed", false)
         // Google 雲端備份（登入 App 帳號後開啟）：約每天一次；授權失效時通知使用者開 App 重新授權
         val drive = com.enwei.ledgerly.net.DriveBackup
-        if (drive.due() || (force && drive.state.value.enabled && com.enwei.ledgerly.net.Cloud.user.value != null)) {
+        // 資料變動觸發時多一道保護：這台裝置從沒成功備份過（例如新手機還沒還原）或本機沒有任何交易，
+        // 就不上傳，免得用空帳本蓋掉雲端那份
+        val changeSafe = !changed || (drive.state.value.last > 0 && LedgerlyApp.repo.db.txns().all().isNotEmpty())
+        if (drive.due() || (force && changeSafe && drive.state.value.enabled && com.enwei.ledgerly.net.Cloud.user.value != null)) {
             val dr = drive.backupNow(applicationContext)
             val st = drive.state.value
             if (dr.isFailure && (st.needsAuth || System.currentTimeMillis() - st.last > 3 * 24 * 3600_000L))
                 com.enwei.ledgerly.notify.AppNotices.post(applicationContext, com.enwei.ledgerly.notify.NoticeKind.BACKUP, 9341,
                     com.enwei.ledgerly.ui.tr("Google 雲端備份失敗"),
-                    if (st.needsAuth) com.enwei.ledgerly.ui.tr("請開啟帳理，於備份頁重新授權") else st.error, "backup")
+                    if (st.needsAuth) com.enwei.ledgerly.ui.tr("在帳理的備份頁重新授權後就會繼續備份") else st.error, "backup")
         }
         val s = LedgerlyApp.repo.settings.value
         if (s.autoBackupUri.isBlank()) return Result.success()
@@ -63,7 +67,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (r.isFailure && (permanent || runAttemptCount >= 2)) {
             com.enwei.ledgerly.notify.AppNotices.post(applicationContext, com.enwei.ledgerly.notify.NoticeKind.BACKUP, 9340,
                 com.enwei.ledgerly.ui.tr("自動備份失敗"),
-                if (permanent) com.enwei.ledgerly.ui.tr("備份資料夾無法存取，請重新選擇") else com.enwei.ledgerly.ui.friendlyError(r.exceptionOrNull()!!),
+                if (permanent) com.enwei.ledgerly.ui.tr("備份資料夾無法存取，重新選擇資料夾後就會繼續") else com.enwei.ledgerly.ui.friendlyError(r.exceptionOrNull()!!),
                 "backup")
         }
         return when {
@@ -79,6 +83,19 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<BackupWorker>(12, TimeUnit.HOURS).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("auto-backup", ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        /**
+         * 資料有變動（新增／修改／刪除交易、帳戶、分類、週期）後呼叫：
+         * 等 90 秒沒有新變動才備份一次（連續記多筆只備份一次），雲端與檔案備份都跑。
+         */
+        fun runAfterChange(context: Context) {
+            val req = OneTimeWorkRequestBuilder<BackupWorker>()
+                .setInitialDelay(90, TimeUnit.SECONDS)
+                .setInputData(androidx.work.workDataOf("force" to true, "changed" to true))
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("auto-backup-change", ExistingWorkPolicy.REPLACE, req)
         }
 
         fun runNow(context: Context) {

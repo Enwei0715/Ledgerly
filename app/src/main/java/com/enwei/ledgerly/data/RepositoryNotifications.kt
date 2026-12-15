@@ -353,6 +353,11 @@ suspend fun Repository.ingestNotification(
         if (enabled) log.insert(logAs("PROMO"))
         return null
     }
+    if (!force && enabled && pkg != GMAIL_PACKAGE && isRedacted(text) && !com.enwei.ledgerly.core.HiddenNotice.worthRecording(title)) {
+        // 內容被隱藏、標題也看不出是交易（多半是行銷推播）：不建立 0 元項目，只留紀錄供「解除通知隱藏」提示
+        log.insert(logAs("HIDDEN_SKIP"))
+        return null
+    }
     if (!force && enabled && pkg != GMAIL_PACKAGE && isRedacted(text)) {
         val key = com.enwei.ledgerly.core.HiddenNotice.key(pkg, postedAt)
         if (db.txns().byExternalKey(key) != null) { log.insert(logAs("DUPLICATE")); return null }
@@ -738,9 +743,9 @@ suspend fun Repository.ingestNotification(
     }
     val fresh = abs(System.currentTimeMillis() - postedAt) <= 10 * 60_000L
     val appCtx = com.enwei.ledgerly.LedgerlyApp.instance
-    val here = if (s.locationHints && fresh && p.kind == ParsedKind.NORMAL && type == TxnType.EXPENSE)
+    val here = if (s.mapModule && PlaceHints.hasPermission(appCtx) && fresh && p.kind == ParsedKind.NORMAL && type == TxnType.EXPENSE)
         runCatching { PlaceHints.current(appCtx) }.getOrNull() else null
-    if (s.locationHints && p.kind == ParsedKind.NORMAL && type == TxnType.EXPENSE) when {
+    if (s.mapModule && p.kind == ParsedKind.NORMAL && type == TxnType.EXPENSE) when {
         !fresh -> PlaceHints.note("${merchant ?: amountText}：通知不是剛跳出的，不用位置")
         !PlaceHints.hasPermission(appCtx) -> PlaceHints.note("沒有定位權限")
         !PlaceHints.hasBackground(appCtx) && here == null -> PlaceHints.note("位置權限不是「一律允許」，App 在背景時拿不到位置")

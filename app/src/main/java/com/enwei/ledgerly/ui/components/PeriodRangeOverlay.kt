@@ -311,7 +311,7 @@ fun ThemedDatePickerDialog(
         },
         dismissButton = {
             GlassFilterPill(
-                label = if (isZh) "取消" else "Cancel",
+                label = strings.tr("取消", "Cancel", "キャンセル"),
                 selected = false,
                 onClick = onDismiss,
                 horizontalPadding = 16.dp,
@@ -319,7 +319,7 @@ fun ThemedDatePickerDialog(
         },
         confirmButton = {
             GlassFilterPill(
-                label = if (isZh) "確認" else "Confirm",
+                label = strings.tr("確認", "Confirm", "確認"),
                 selected = true,
                 onClick = { onConfirm(selectedDate) },
                 horizontalPadding = 16.dp,

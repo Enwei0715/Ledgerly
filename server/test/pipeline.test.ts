@@ -229,3 +229,39 @@ it("發布失敗時下次重試", async () => {
   await expect(tick(env, MON_0800, store, { ...world(MON_0800), bucket: broken })).rejects.toThrow();
   expect(store.kv.get("dirty")).toBe("1");
 });
+
+// 2026-12-07（週一）台北 08:35 = UTC 00:35
+const MON_0835 = Date.UTC(2026, 11, 7, 0, 35);
+
+it("08:30 後還沒有報告時，報告排在標註之前（不會被擠掉）", async () => {
+  const store = busyStore(500, MON_0835 / 1000);
+  store.kv.set("publish.at", String(MON_0835));
+  expect(await tick(env, MON_0835, store, { ...world(MON_0835), bucket: new MemoryBucket() })).toBe("report");
+  expect(await store.report("2026-12-07")).not.toBeNull();
+  // 已有報告後回到一般順序
+  expect(await tick(env, MON_0835 + 300_000, store, { ...world(MON_0835 + 300_000), bucket: new MemoryBucket() })).toBe("tag");
+});
+
+it("08:30 前仍先完成標註，報告排在後面", async () => {
+  const store = busyStore(10, MON_0800 / 1000);
+  expect(await tick(env, MON_0800, store, { ...world(MON_0800), bucket: new MemoryBucket() })).toBe("tag");
+});
+
+it("AI 完全不能用時，交易日仍發布保底報告", async () => {
+  const { store, bucket } = await run(MON_0800, 40, await seeded(MON_0800), new MemoryBucket(), true);
+  const r = await store.report("2026-12-07");
+  expect(r).not.toBeNull();
+  expect(r!.outlook).toBe("盤整");
+  expect(await bucket.get("news/report/2026-12-07.json")).not.toBeNull();
+});
+
+it("題材重點只整理今天與昨天，不再重算更早的日期", async () => {
+  const store = new MemoryStore();
+  store.kv.set("prune.day", "2026-12-07");
+  store.kv.set("report.triedAt", String(MON_0800));
+  const old = { ...baseItem("old", MON_0800 / 1000 - 2 * 86400), tagged: true, theme: "總經" };
+  const fresh = { ...baseItem("new", MON_0800 / 1000 - 60), tagged: true, theme: "總經" };
+  store.items.set(old.id, old); store.items.set(fresh.id, fresh);
+  expect(await tick(env, MON_0800, store, { ...world(MON_0800), bucket: new MemoryBucket() })).toBe("digest");
+  expect([...store.digestMap.keys()]).toEqual(["2026-12-07|總經"]);
+});

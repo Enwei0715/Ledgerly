@@ -46,9 +46,16 @@ async function callOne(deps: AiDeps, provider: "groq" | "gemini", key: string, m
   });
 }
 
-/** 依序試各模型；略過沒有金鑰、冷卻中或今日用量達 share（預設 95%）的模型。都失敗回 null。
- *  問 AI 只用一半額度，留給新聞整理。 */
-export async function chatJson(env: Env, deps: AiDeps, system: string, user: string, maxOut: number, share = 0.95): Promise<unknown | null> {
+/**
+ * 每日額度分配：新聞標註與整理最多用到 70%，每日報告可用到 90%，問 AI 可用到 95%。
+ * 背景整理先停下來，保留額度給使用者的提問與每日報告（過去問 AI 只能用 50%，整理卻能用 95%，提問常被擋）。
+ */
+export const PIPELINE_SHARE = 0.7;
+export const REPORT_SHARE = 0.9;
+export const ASK_SHARE = 0.95;
+
+/** 依序試各模型；略過沒有金鑰、冷卻中或今日用量達 share（預設為新聞整理的 70%）的模型。都失敗回 null。 */
+export async function chatJson(env: Env, deps: AiDeps, system: string, user: string, maxOut: number, share = PIPELINE_SHARE): Promise<unknown | null> {
   const day = usageDay(deps.now);
   for (const m of MODELS) {
     const key = m.provider === "groq" ? env.GROQ_API_KEY : env.GEMINI_API_KEY;

@@ -28,21 +28,26 @@ suspend fun Repository.splitsOf(t: TxnEntity): List<TxnEntity> {
 suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long>>): Long = db.withTransaction {
     val parts = shares.filter { it.second > 0 }
     val own = (t.amount - parts.sumOf { it.second }).coerceAtLeast(0)
-    val label = listOfNotNull("代墊", t.merchant?.takeIf { it.isNotBlank() }).joinToString("：")
+    // 收入分帳（代收）：錢進我的帳戶，好友那份是我欠他們的，方向與代墊相反
+    val incoming = t.type == TxnType.INCOME
+    val label = listOfNotNull(if (incoming) "代收" else "代墊", t.merchant?.takeIf { it.isNotBlank() }).joinToString("：")
     val existing = splitsOf(t).toMutableList()
     if (own == 0L && parts.isNotEmpty()) {
         existing.forEach { db.txns().delete(it.id) }
         val (p0, v0) = parts.first()
         val firstId = saveTxn(
             t.copy(
-                type = TxnType.TRANSFER, amount = v0, toAccountId = p0, categoryId = null, merchant = label,
+                type = TxnType.TRANSFER, amount = v0,
+                accountId = if (incoming) p0 else t.accountId, toAccountId = if (incoming) t.accountId else p0,
+                categoryId = null, merchant = label,
                 externalKey = t.externalKey ?: "ADV:${System.nanoTime()}",
             ),
         )
         parts.drop(1).forEach { (pid, v) ->
             saveTxn(
                 TxnEntity(
-                    type = TxnType.TRANSFER, amount = v, currency = t.currency, accountId = t.accountId, toAccountId = pid,
+                    type = TxnType.TRANSFER, amount = v, currency = t.currency,
+                    accountId = if (incoming) pid else t.accountId, toAccountId = if (incoming) t.accountId else pid,
                     merchant = label, note = t.note, date = t.date, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
                     externalKey = "ADV:${System.nanoTime()}:$pid",
                 ),
@@ -52,10 +57,11 @@ suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long
     }
     val mainId = saveTxn(t.copy(amount = own))
     parts.forEach { (pid, v) ->
-        val old = existing.firstOrNull { it.toAccountId == pid }?.also { existing.remove(it) }
+        val old = existing.firstOrNull { (if (incoming) it.accountId else it.toAccountId) == pid }?.also { existing.remove(it) }
         saveTxn(
             TxnEntity(
-                id = old?.id ?: 0L, type = TxnType.TRANSFER, amount = v, currency = t.currency, accountId = t.accountId, toAccountId = pid,
+                id = old?.id ?: 0L, type = TxnType.TRANSFER, amount = v, currency = t.currency,
+                accountId = if (incoming) pid else t.accountId, toAccountId = if (incoming) t.accountId else pid,
                 merchant = label, date = t.date, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
                 externalKey = old?.externalKey ?: "SPLIT:$mainId:$pid",
             ),

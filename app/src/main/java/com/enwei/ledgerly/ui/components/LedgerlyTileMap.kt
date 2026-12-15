@@ -168,6 +168,8 @@ fun LedgerlyTileMap(
     userLocation: Pair<Double, Double>? = null,
     viewportCenterYFraction: Float = 0.5f,
     onSelectPin: (MapPin?) -> Unit = {},
+    /** 使用者用手勢移動或縮放地圖（每次手勢回報一次） */
+    onUserGesture: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -440,6 +442,7 @@ fun LedgerlyTileMap(
             Modifier.pointerInput(pins) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var reported = false
                     do {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
@@ -449,6 +452,10 @@ fun LedgerlyTileMap(
                             val centroid = event.calculateCentroid(useCurrent = true)
                             if (scale != 1f || pan != Offset.Zero) {
                                 userPanned = true
+                                if (!reported) {
+                                    reported = true
+                                    onUserGesture()
+                                }
                                 val oldWorld = tilePx * 2.0.pow(zoom)
                                 val newZoom = (zoom + log2(scale.toDouble())).coerceIn(1.0, 18.0)
                                 val newWorld = tilePx * 2.0.pow(newZoom)

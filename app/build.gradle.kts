@@ -71,6 +71,19 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 手機上已有正式版時，用 -Pledgerly.dev 建出可並存的測試版（不同套件名，不影響正式版資料）
+            if (project.hasProperty("ledgerly.dev")) {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+            }
+        }
+    }
+    // 測試版改名「帳理 測試」，和正式版分得出來
+    if (project.hasProperty("ledgerly.dev")) {
+        sourceSets.getByName("debug").res.srcDir("src/devLabel/res")
+    }
+    buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true

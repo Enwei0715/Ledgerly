@@ -58,3 +58,16 @@ describe("checkBuild", () => {
     expect(checkBuild(MAX_GZ_BYTES + 1, MIN_COUNT)).toMatch(/too large/);
   });
 });
+
+describe("per-country builds", () => {
+  it("allows a smaller minimum for small countries and computes the bounding box", async () => {
+    const { checkBuild, bbox } = await import("../src/places");
+    expect(checkBuild(1_000, 3_000, 2_000)).toBeNull();
+    expect(checkBuild(1_000, 1_000, 2_000)).toMatch(/too few/);
+    expect(bbox(["25033013\t121565432\tx\ta\t", "22000000\t120000000\tx\tb\t"])).toEqual([22, 120, 25.03, 121.57]);
+  });
+
+  it("drops parking", () => {
+    expect(toLine(point({ amenity: "parking", name: "停車場" }))).toBeNull();
+  });
+});

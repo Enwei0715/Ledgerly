@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
+import com.enwei.ledgerly.ui.components.FitText
 import android.Manifest
 import android.annotation.SuppressLint
 import android.location.LocationManager
@@ -77,6 +79,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.PanToolAlt
 import androidx.compose.material.icons.rounded.Password
@@ -85,6 +88,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -238,16 +242,13 @@ fun SettingsScreen(
     var showFontDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showFileBackup by remember { mutableStateOf(false) }
     var showBackupPwDialog by remember { mutableStateOf(false) }
-    var showAiVaultDialog by remember { mutableStateOf(false) }
-    var showMapKeysDialog by remember { mutableStateOf(false) }
     var showLockDelayDialog by remember { mutableStateOf(false) }
-    var showAdbUnlockDialog by remember { mutableStateOf(false) }
     var showAccountsManager by remember { mutableStateOf(false) }
     var showCategoriesManager by remember { mutableStateOf(false) }
+    var showRecurring by remember { mutableStateOf(false) }
     var showMerchantsManager by remember { mutableStateOf(false) }
-    var mapboxTestMsg by remember { mutableStateOf<String?>(null) }
-    var gplacesTestMsg by remember { mutableStateOf<String?>(null) }
     var testingMapbox by remember { mutableStateOf(false) }
     var testingGplaces by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -268,19 +269,24 @@ fun SettingsScreen(
         }
     }
 
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val granted = grants.values.any { it } || PlaceHints.hasPermission(context)
-        if (granted) {
-            onUpdateSettings { it.copy(locationHints = true) }
-        }
-    }
-
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
         if (uri != null) onExportBackupUri(uri)
+    }
+
+    val csvScope = androidx.compose.runtime.rememberCoroutineScope()
+    var csvMessage by remember { mutableStateOf<String?>(null) }
+    val csvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) csvScope.launch {
+            csvMessage = runCatching { com.enwei.ledgerly.data.CsvExport.write(context, com.enwei.ledgerly.LedgerlyApp.repo, uri) }
+                .fold({ strings.tr("已匯出 $it 筆交易", "Exported $it entries", "$it 件を書き出しました") }, { strings.tr("匯出失敗：", "Export failed: ", "書き出しに失敗：") + (it.message ?: "") })
+        }
+    }
+    csvMessage?.let { m ->
+        LaunchedEffect(m) { kotlinx.coroutines.delay(3000); csvMessage = null }
     }
 
     val restoreLauncher = rememberLauncherForActivityResult(
@@ -293,7 +299,7 @@ fun SettingsScreen(
                         restoreError = null
                         pendingRestoreUri = uri
                     } else {
-                        updateMessage = err.message ?: if (isZh) "還原失敗" else "Restore failed"
+                        updateMessage = err.message ?: strings.tr("還原失敗", "Restore failed", "復元に失敗しました")
                     }
                 }
             }
@@ -302,6 +308,10 @@ fun SettingsScreen(
 
     val securityActive = AppLockController.isLockEnabled(state.settings)
     val screenShieldEnabled = state.settings.screenProtect ?: securityActive
+    var showUnhide by remember { mutableStateOf(false) }
+    if (showUnhide) com.enwei.ledgerly.ui.components.UnhideNotificationsSheet(onDismiss = { showUnhide = false })
+    var showStoreMaps by remember { mutableStateOf(false) }
+    if (showStoreMaps) com.enwei.ledgerly.ui.components.StoreMapCountriesSheet(onDismiss = { showStoreMaps = false })
     val notifConnected = remember(selectedTab, state.totalNotifCount) {
         TxnNotificationListener.isEnabled(context)
     }
@@ -338,9 +348,11 @@ fun SettingsScreen(
             ) {
                 // Screen 1 Proportion Header (matches Home exact height & Hero Y offset)
                 val headerStatus = when {
-                    state.isSyncing -> if (isZh) "同步中" else "Syncing"
-                    state.cloudUser != null || state.newsData.lastSyncMs > 0L -> if (isZh) "已同步" else "Synced"
-                    else -> if (isZh) "本地" else "Local"
+                    // 沒登入就沒有雲端同步：只顯示「本地」
+                    state.cloudUser == null -> strings.tr("本地", "Local", "ローカル")
+                    state.isSyncing -> strings.tr("同步中", "Syncing", "同期中")
+                    state.newsData.lastSyncMs > 0L -> strings.tr("已同步", "Synced", "同期済み")
+                    else -> strings.tr("本地", "Local", "ローカル")
                 }
                 Row(
                     modifier = Modifier
@@ -395,11 +407,11 @@ fun SettingsScreen(
                                                     updateProgress = null
                                                     updateInfo = info
                                                 } else {
-                                                    updateMessage = if (isZh) "目前已是最新版本 v${BuildConfig.VERSION_NAME}" else "Up to date (v${BuildConfig.VERSION_NAME})"
+                                                    updateMessage = strings.tr("目前已是最新版本 v${BuildConfig.VERSION_NAME}", "Up to date (v${BuildConfig.VERSION_NAME})", "最新版です v${BuildConfig.VERSION_NAME}")
                                                 }
                                             },
                                             onFailure = { e ->
-                                                updateMessage = e.message ?: if (isZh) "檢查更新失敗" else "Update check failed"
+                                                updateMessage = e.message ?: strings.tr("檢查更新失敗", "Update check failed", "更新の確認に失敗しました")
                                             },
                                         )
                                     }
@@ -422,8 +434,8 @@ fun SettingsScreen(
                             }
                             Text(
                                 text = when {
-                                    updateChecking -> if (isZh) "檢查中…" else "Checking…"
-                                    availableUpdate != null -> "v${BuildConfig.VERSION_NAME}  ${if (isZh) "可更新" else "Update"}"
+                                    updateChecking -> strings.tr("檢查中…", "Checking…", "確認中…")
+                                    availableUpdate != null -> "v${BuildConfig.VERSION_NAME}  ${strings.tr("可更新", "Update", "更新あり")}"
                                     else -> "v${BuildConfig.VERSION_NAME}  $headerStatus"
                                 },
                                 style = MaterialTheme.typography.labelMedium.tabular,
@@ -649,14 +661,12 @@ fun SettingsScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
-                                                        Text(
+                                                        FitText(
                                                             text = cloudUser?.name?.ifBlank {
                                                                 cloudUser.email.substringBefore("@")
-                                                            } ?: if (isZh) "Google 帳號" else "Google Account",
+                                                            } ?: strings.tr("Google 帳號", "Google Account", "Google アカウント"),
                                                             style = MaterialTheme.typography.titleSmall,
                                                             color = colors.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.weight(1f, fill = false),
                                                         )
                                                         if (cloudUser != null) {
@@ -681,7 +691,7 @@ fun SettingsScreen(
                                                             Surface(
                                                                 shape = CircleShape,
                                                                 color = glassPillTint,
-                                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                                border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                                                 modifier = Modifier.pressableScale(
                                                                     pressedScale = 0.94f,
                                                                     shape = CircleShape,
@@ -690,7 +700,7 @@ fun SettingsScreen(
                                                                 ),
                                                             ) {
                                                                 Text(
-                                                                    text = if (isZh) "登出" else "Sign Out",
+                                                                    text = strings.tr("登出", "Sign Out", "ログアウト"),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = colors.onSurface,
                                                                     maxLines = 1,
@@ -711,7 +721,7 @@ fun SettingsScreen(
                                                                 ),
                                                             ) {
                                                                 Text(
-                                                                    text = if (isZh) "登入" else "Sign In",
+                                                                    text = strings.tr("登入", "Sign In", "ログイン"),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     fontWeight = FontWeight.SemiBold,
                                                                     color = accentOnPrimary,
@@ -725,7 +735,7 @@ fun SettingsScreen(
                                                             Surface(
                                                                 shape = CircleShape,
                                                                 color = glassPillTint,
-                                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                                border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                                                 modifier = Modifier.pressableScale(
                                                                     pressedScale = 0.94f,
                                                                     shape = CircleShape,
@@ -734,7 +744,7 @@ fun SettingsScreen(
                                                                 ),
                                                             ) {
                                                                 Text(
-                                                                    text = if (isZh) "同步" else "Sync",
+                                                                    text = strings.tr("同步", "Sync", "同期"),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = colors.onSurface,
                                                                     maxLines = 1,
@@ -745,7 +755,7 @@ fun SettingsScreen(
                                                         }
                                                     }
                                                 }
-                                                Text(
+                                                FitText(
                                                     text = cloudUser?.email ?: if (isZh) {
                                                         "登入以啟用雲端還原與分帳"
                                                     } else {
@@ -753,8 +763,6 @@ fun SettingsScreen(
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
@@ -783,21 +791,20 @@ fun SettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Icon(
-                                                    imageVector = if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
+                                                    imageVector = if (cloudUser == null) Icons.Rounded.Cloud else if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
                                                     contentDescription = null,
                                                     tint = accentPrimary,
                                                     modifier = Modifier.size(16.dp),
                                                 )
-                                                Text(
+                                                FitText(
                                                     text = when {
-                                                        state.isSyncing -> if (isZh) "同步中…" else "Syncing…"
-                                                        syncTimeText != null -> if (isZh) "已同步 $syncTimeText" else "Synced $syncTimeText"
-                                                        else -> if (isZh) "同步伺服器" else "Sync server"
+                                                        cloudUser == null -> strings.tr("資料只存在這支手機", "Stored on this phone only", "この端末のみに保存")
+                                                        state.isSyncing -> strings.tr("同步中…", "Syncing…", "同期中…")
+                                                        syncTimeText != null -> strings.tr("已同步 $syncTimeText", "Synced $syncTimeText", "同期済み $syncTimeText")
+                                                        else -> strings.tr("同步伺服器", "Sync server", "サーバー同期")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
 
@@ -813,10 +820,10 @@ fun SettingsScreen(
                                                         },
                                                         shape = CircleShape,
                                                         color = glassPillTint,
-                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
                                                     ) {
                                                         Text(
-                                                            text = if (driveBusy) (if (isZh) "處理中..." else "Busy...") else (if (isZh) "雲端備份" else "Backup"),
+                                                            text = if (driveBusy) (strings.tr("處理中...", "Busy...", "処理中...")) else (strings.tr("雲端備份", "Backup", "バックアップ")),
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = colors.onSurface,
                                                             maxLines = 1,
@@ -831,10 +838,10 @@ fun SettingsScreen(
                                                         },
                                                         shape = CircleShape,
                                                         color = glassPillTint,
-                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
                                                     ) {
                                                         Text(
-                                                            text = if (isZh) "雲端還原" else "Restore",
+                                                            text = strings.tr("雲端還原", "Restore", "復元"),
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = colors.onSurface,
                                                             maxLines = 1,
@@ -847,7 +854,7 @@ fun SettingsScreen(
                                                     Surface(
                                                         shape = CircleShape,
                                                         color = glassPillTint,
-                                                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha)),
+                                                        border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                                         modifier = Modifier.pressableScale(
                                                             pressedScale = 0.94f,
                                                             shape = CircleShape,
@@ -925,16 +932,14 @@ fun SettingsScreen(
                                         tint = accentPrimary,
                                         modifier = Modifier.size(16.dp),
                                     )
-                                    Text(
+                                    FitText(
                                         text = cloudUser?.name?.ifBlank { cloudUser.email.substringBefore("@") }
-                                            ?: if (isZh) "尚未登入 Google 帳號" else "Not signed in",
+                                            ?: strings.tr("尚未登入 Google 帳號", "Not signed in", "Google 未ログイン"),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (syncTimeText != null) {
+                                    if (syncTimeText != null && cloudUser != null) {
                                         Text(
                                             text = syncTimeText,
                                             style = MaterialTheme.typography.labelSmall.tabular,
@@ -953,7 +958,7 @@ fun SettingsScreen(
                                             color = accentPrimary,
                                         ) {
                                             Text(
-                                                text = if (isZh) "雲端備份" else "Backup",
+                                                text = strings.tr("雲端備份", "Backup", "バックアップ"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = accentOnPrimary,
@@ -967,7 +972,7 @@ fun SettingsScreen(
                                             color = accentPrimary,
                                         ) {
                                             Text(
-                                                text = if (isZh) "登入" else "Sign In",
+                                                text = strings.tr("登入", "Sign In", "ログイン"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = accentOnPrimary,
@@ -981,12 +986,12 @@ fun SettingsScreen(
                     }
                 }
 
-                // Pinned 4 Tabs anchored below the account card
-                val tabs = if (isZh) {
-                    listOf("一般", "記帳", "連線", "安全")
-                } else {
-                    listOf("General", "Ledger", "Connect", "Security")
-                }
+                // 3 個分頁固定在帳號卡下方
+                val tabs = listOf(
+                    strings.tr("一般", "General", "一般"),
+                    strings.tr("記帳與資料", "Ledger & Data", "記帳とデータ"),
+                    strings.tr("安全", "Security", "セキュリティ"),
+                )
                 GlassSegmentedControl(
                     options = tabs,
                     selectedIndex = selectedTab,
@@ -1026,7 +1031,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ThemeModePreviewCard(
-                                title = if (isZh) "跟隨系統" else "System",
+                                title = strings.tr("跟隨系統", "System", "システム"),
                                 previewMode = 0,
                                 selected = state.settings.themeMode !in listOf(1, 2),
                                 onClick = { onUpdateSettings { it.copy(themeMode = 0) } },
@@ -1083,7 +1088,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = if (isZh) "主題色調" else "Theme Color",
+                                    text = strings.tr("主題色調", "Theme Color", "テーマカラー"),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.onSurface,
                                 )
@@ -1101,10 +1106,10 @@ fun SettingsScreen(
                         val currentLangName = SupportedLanguages.firstOrNull { it.code == state.settings.language }?.nativeName ?: "繁體中文"
                         val currentCurrencyLabel = SupportedCurrencies.firstOrNull { it.code == state.settings.baseCurrency.uppercase() }?.label ?: "TWD (NT$)"
                         val currentFontLabel = when (state.settings.fontStyle) {
-                            "noto_sans_tc" -> if (isZh) "思源黑體" else "Noto Sans"
-                            "inter", "clean", "mono" -> if (isZh) "俐落無襯線" else "Clean Sans"
-                            "serif" -> if (isZh) "襯線體" else "Serif"
-                            else -> if (isZh) "系統預設" else "System Default"
+                            "noto_sans_tc" -> strings.tr("思源黑體", "Noto Sans", "Noto Sans")
+                            "inter", "clean", "mono" -> strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")
+                            "serif" -> strings.tr("襯線體", "Serif", "明朝体")
+                            else -> strings.tr("系統預設", "System Default", "システム既定")
                         }
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
@@ -1133,19 +1138,17 @@ fun SettingsScreen(
                                                 Icon(Icons.Rounded.AspectRatio, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(16.dp))
                                             }
                                         }
-                                        Text(
-                                            text = if (isZh) "介面縮放" else "UI Scale",
+                                        FitText(
+                                            text = strings.tr("介面縮放", "UI Scale", "表示サイズ"),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     run {
                                         val scaleSteps = listOf(
-                                            0.92f to (if (isZh) "緊湊" else "S"),
-                                            1.0f to (if (isZh) "標準" else "M"),
-                                            1.08f to (if (isZh) "放大" else "L"),
+                                            0.92f to (strings.tr("緊湊", "S", "小")),
+                                            1.0f to (strings.tr("標準", "M", "中")),
+                                            1.08f to (strings.tr("放大", "L", "大")),
                                         )
                                         val selectedScaleIdx = scaleSteps.indexOfFirst {
                                             kotlin.math.abs(state.settings.uiScale - it.first) < 0.03f
@@ -1168,7 +1171,7 @@ fun SettingsScreen(
                                                 .background(colors.surfaceContainerHigh.copy(alpha = 0.65f))
                                                 .border(
                                                     0.5.dp,
-                                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.60f),
+                                                    glassEdgeBrush(ext.isDark),
                                                     CircleShape,
                                                 )
                                                 .padding(3.dp),
@@ -1222,7 +1225,7 @@ fun SettingsScreen(
                                 HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.TextFields,
-                                    title = if (isZh) "介面字體" else "Font Style",
+                                    title = strings.tr("介面字體", "Font Style", "フォント"),
                                     subtitle = currentFontLabel,
                                     onClick = { showFontDialog = true },
                                 )
@@ -1236,7 +1239,7 @@ fun SettingsScreen(
                                 HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.CurrencyExchange,
-                                    title = if (isZh) "顯示幣別" else "Currency",
+                                    title = strings.tr("顯示幣別", "Currency", "表示通貨"),
                                     subtitle = currentCurrencyLabel,
                                     onClick = { showCurrencyDialog = true },
                                 )
@@ -1261,13 +1264,7 @@ fun SettingsScreen(
                                 HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.AutoStories,
-                                    title = strings.replayOnboarding,
-                                    onClick = onReplayOnboarding,
-                                )
-                                HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    title = if (isZh) "功能導覽" else "Feature Guide",
+                                    title = strings.tr("功能導覽", "Feature Guide", "機能ガイド"),
                                     onClick = onReplayWalkthrough,
                                 )
                             }
@@ -1311,7 +1308,7 @@ fun SettingsScreen(
                                         Surface(
                                             shape = CircleShape,
                                             color = colors.surfaceContainerHigh.copy(alpha = if (ext.isDark) 0.72f else 0.90f),
-                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.58f)),
+                                            border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .pressableScale(
@@ -1338,7 +1335,7 @@ fun SettingsScreen(
                                         Surface(
                                             shape = CircleShape,
                                             color = colors.surfaceContainerHigh.copy(alpha = if (ext.isDark) 0.72f else 0.90f),
-                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.58f)),
+                                            border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .pressableScale(
@@ -1378,7 +1375,7 @@ fun SettingsScreen(
                                             Surface(
                                                 shape = CircleShape,
                                                 color = if (active) accentPrimary else colors.surfaceContainerHigh.copy(alpha = if (ext.isDark) 0.65f else 0.85f),
-                                                border = if (active) null else BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.12f else 0.55f)),
+                                                border = if (active) null else BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
                                                 modifier = Modifier.pressableScale(
                                                     pressedScale = 0.94f,
                                                     shape = CircleShape,
@@ -1413,29 +1410,36 @@ fun SettingsScreen(
                             Column {
                                 SettingsNavRow(
                                     icon = Icons.Rounded.AccountBalanceWallet,
-                                    title = if (isZh) "帳戶管理" else "Manage Accounts",
-                                    subtitle = if (isZh) "${state.accounts.count { !it.raw.archived }} 個帳戶・預設 ${state.defaultAccountName}" else "${state.accounts.count { !it.raw.archived }} accounts・Default ${state.defaultAccountName}",
+                                    title = strings.tr("帳戶管理", "Manage Accounts", "口座の管理"),
+                                    subtitle = strings.tr("${state.accounts.count { !it.raw.archived }} 個帳戶，預設 ${state.defaultAccountName}", "${state.accounts.count { !it.raw.archived }} accounts, Default ${state.defaultAccountName}", "${state.accounts.count { !it.raw.archived }} 口座、既定 ${state.defaultAccountName}"),
                                     onClick = { showAccountsManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Category,
-                                    title = if (isZh) "類別管理" else "Manage Categories",
-                                    subtitle = if (isZh) "${state.categories.size} 個自訂分類" else "${state.categories.size} categories",
+                                    title = strings.tr("類別管理", "Manage Categories", "分類の管理"),
+                                    subtitle = strings.tr("${state.categories.size} 個自訂分類", "${state.categories.size} categories", "カスタム分類 ${state.categories.size} 件"),
                                     onClick = { showCategoriesManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
+                                    icon = Icons.Rounded.Refresh,
+                                    title = strings.tr("固定收支", "Recurring", "定期の収支"),
+                                    subtitle = strings.tr("房租、訂閱、薪水到日子自動記", "Rent, subscriptions, salary", "家賃・サブスク・給料を自動記録"),
+                                    onClick = { showRecurring = true },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
                                     icon = Icons.Rounded.Storefront,
-                                    title = if (isZh) "自訂商家與地點" else "Custom Shops & Places",
-                                    subtitle = if (isZh) "$pinCount 筆手動標記店家" else "$pinCount saved pins",
+                                    title = strings.tr("自訂商家與地點", "Custom Shops & Places", "店と場所の登録"),
+                                    subtitle = strings.tr("$pinCount 筆手動標記店家", "$pinCount saved pins", "登録済みの店 $pinCount 件"),
                                     onClick = { showMerchantsManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.Refresh,
                                     title = strings.budgetRollover,
-                                    subtitle = if (isZh) "結餘自動累計至下月預算" else "Carry unused budget forward",
+                                    subtitle = strings.tr("結餘自動累計至下月預算", "Carry unused budget forward", "余った予算を翌月に繰り越す"),
                                     checked = state.settings.budgetRollover,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(budgetRollover = checked) }
@@ -1445,74 +1449,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Data Backup & Restore (grouped cleanly under Ledger/Data, not Security)
-                    item {
-                        FrostedGlassCard(
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column {
-                                val driveBackupSubtitle = when {
-                                    driveBusy -> if (isZh) "正在同步 Google 雲端硬碟..." else "Syncing Google Drive..."
-                                    driveState.error.isNotBlank() -> driveState.error
-                                    driveState.last > 0L -> {
-                                        val timeTxt = Instant.ofEpochMilli(driveState.last)
-                                            .atZone(ZoneId.systemDefault())
-                                            .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))
-                                        if (isZh) "上次備份：$timeTxt" else "Last backup: $timeTxt"
-                                    }
-                                    state.cloudUser != null -> if (isZh) "點擊立即加密備份至 Google 雲端硬碟" else "Back up encrypted snapshot to Drive"
-                                    else -> if (isZh) "登入 Google 帳號並自動備份" else "Sign in with Google to back up"
-                                }
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.CloudDone,
-                                    title = if (isZh) "Google 雲端立即備份" else "Back Up to Google Drive",
-                                    subtitle = driveBackupSubtitle,
-                                    onClick = {
-                                        if (!driveBusy) onDriveBackupNow()
-                                    },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Sync,
-                                    title = if (isZh) "從 Google 雲端還原歷史備份" else "Restore History from Google Drive",
-                                    subtitle = if (state.cloudUser != null) {
-                                        if (isZh) "檢查並匯入雲端最新 .lgbak 備份" else "Check & restore latest Drive backup"
-                                    } else {
-                                        if (isZh) "先登入 Google 帳號後自動檢查還原" else "Sign in with Google & restore history"
-                                    },
-                                    onClick = {
-                                        if (!driveBusy) onDriveRestore()
-                                    },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Backup,
-                                    title = if (isZh) "匯出加密備份 (.lgbak)" else "Export Encrypted Backup",
-                                    subtitle = if (isZh) "AES-256 完整帳務匯出" else "Full local encrypted snapshot",
-                                    onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Restore,
-                                    title = if (isZh) "還原備份檔案" else "Restore Backup",
-                                    subtitle = if (isZh) "匯入 .lgbak 並保留還原前快照" else "Import .lgbak snapshot",
-                                    onClick = { restoreLauncher.launch(arrayOf("*/*")) },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Password,
-                                    title = if (isZh) "備份密碼" else "Backup Password",
-                                    subtitle = if (backupPwConfigured) (if (isZh) "已設定" else "Configured") else (if (isZh) "未設定" else "Not set"),
-                                    onClick = { showBackupPwDialog = true },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Tab 2: Connect & Integrations (Notifications, Feature Modules, API Keys & Cloud)
-                2 -> {
                     item {
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
@@ -1522,7 +1458,7 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.NotificationsActive,
                                     title = strings.notificationAutoLog,
-                                    subtitle = if (notifConnected) (if (isZh) "系統通知存取已連線" else "Listener active") else (if (isZh) "需授權通知讀取權限" else "Grant listener permission"),
+                                    subtitle = if (notifConnected) (strings.tr("系統通知存取已連線", "Listener active", "通知アクセス接続済み")) else (strings.tr("需授權通知讀取權限", "Grant listener permission", "通知アクセスの許可が必要です")),
                                     checked = state.settings.featureNotif,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(featureNotif = checked) }
@@ -1532,23 +1468,90 @@ fun SettingsScreen(
                                     },
                                 )
                                 if (!notifConnected) {
-                                    TextButton(
+                                    androidx.compose.material3.OutlinedButton(
                                         onClick = {
                                             haptics.tap()
                                             TxnNotificationListener.openSettings(context)
                                         },
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                        shape = CircleShape,
+                                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                                        modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 10.dp),
                                     ) {
-                                        Text(strings.openNotifAccess)
+                                        Text(strings.openNotifAccess, color = colors.onSurface)
                                     }
                                 }
-                                if (Build.VERSION.SDK_INT >= 35 && !AdbUnlock.granted(context)) {
+                                // Android 15 以上才需要：讓帳理讀得到被系統隱藏內容的付款通知
+                                if (com.enwei.ledgerly.ui.components.needsUnhide && state.settings.featureNotif) {
+                                    val unhidden = remember(showUnhide, selectedTab) { com.enwei.ledgerly.net.AdbUnlock.granted(context) }
+                                    SettingsToggleRow(
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        title = strings.tr("解除通知隱藏", "Unhide notifications", "通知の非表示を解除"),
+                                        subtitle = if (unhidden) strings.tr("已完成，隱藏的付款通知也能記帳", "Done — hidden payment notices can be logged", "完了")
+                                        else strings.tr("Android 15 會隱藏部分銀行通知，設定一次即可", "Android 15 hides some bank notices; set up once", "Android 15 は一部の通知を隠します"),
+                                        checked = unhidden,
+                                        onCheckedChange = { haptics.tap(); showUnhide = true },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 通知：每一種 App 會發的通知都能在這裡個別開關（系統設定可再調聲音、震動）
+                    item {
+                        val kinds = com.enwei.ledgerly.notify.NoticeKind.entries.filter { it.available(state.settings) }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = strings.tr("通知", "Notifications", "通知"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                            FrostedGlassCard(
+                                shape = RoundedCornerShape(22.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column {
+                                    kinds.forEachIndexed { i, k ->
+                                        if (i > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                        val on = k.name !in state.settings.noticeOff && (k != com.enwei.ledgerly.notify.NoticeKind.STOCK || state.settings.stockAlertsOn)
+                                        SettingsToggleRow(
+                                            icon = Icons.Rounded.NotificationsActive,
+                                            title = com.enwei.ledgerly.ui.tr(k.label),
+                                            subtitle = com.enwei.ledgerly.ui.tr(k.desc),
+                                            checked = on,
+                                            onCheckedChange = { checked ->
+                                                onUpdateSettings {
+                                                    val off = if (checked) it.noticeOff - k.name else it.noticeOff + k.name
+                                                    if (k == com.enwei.ledgerly.notify.NoticeKind.STOCK) it.copy(noticeOff = off, stockAlertsOn = checked) else it.copy(noticeOff = off)
+                                                }
+                                            },
+                                        )
+                                        if (k == com.enwei.ledgerly.notify.NoticeKind.RECORDED && on) {
+                                            SettingsToggleRow(
+                                                icon = Icons.Rounded.Notifications,
+                                                title = strings.tr("每一筆都通知", "Notify every entry", "すべて通知"),
+                                                subtitle = if (state.settings.notifyEveryTxn) strings.tr("每筆自動記帳都會通知", "Every auto-logged entry", "自動記録のたびに通知")
+                                                else strings.tr("只通知待確認、沒有分類的交易", "Only entries that need a look", "確認が必要なものだけ"),
+                                                checked = state.settings.notifyEveryTxn,
+                                                onCheckedChange = { checked -> onUpdateSettings { it.copy(notifyEveryTxn = checked) } },
+                                            )
+                                        }
+                                    }
                                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                     SettingsNavRow(
-                                        icon = Icons.Rounded.NotificationsPaused,
-                                        title = if (isZh) "Android 15 敏感通知授權" else "Android 15 Notice Access",
-                                        subtitle = if (isZh) "解除銀行推播金額隱藏" else "Unredact bank alerts via ADB",
-                                        onClick = { showAdbUnlockDialog = true },
+                                        icon = Icons.Rounded.Vibration,
+                                        title = strings.tr("聲音與震動", "Sound & vibration", "音とバイブ"),
+                                        subtitle = strings.tr("在系統設定調整每種通知的提示方式", "Adjust each type in system settings", "システム設定で種類ごとに調整"),
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                )
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -1564,7 +1567,7 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.AutoAwesome,
                                     title = strings.smartCategoryAssist,
-                                    subtitle = if (isZh) "自動歸類與每日財經彙整" else "Smart classification & digest",
+                                    subtitle = strings.tr("自動歸類與每日財經彙整", "Smart classification & digest", "自動分類と毎日の市況まとめ"),
                                     checked = state.settings.aiEnabled,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(aiEnabled = checked) }
@@ -1574,7 +1577,7 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.Group,
                                     title = strings.splitTitle,
-                                    subtitle = if (isZh) "好友分帳與往來借貸追蹤" else "Friend splits & debt tracking",
+                                    subtitle = strings.tr("好友分帳與往來借貸追蹤", "Friend splits & debt tracking", "友だちとの割り勘と貸し借り"),
                                     checked = state.settings.featureSplit,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(featureSplit = checked) }
@@ -1584,7 +1587,7 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.Refresh,
                                     title = strings.navStocks,
-                                    subtitle = if (isZh) "台 / 美 / 日 / 韓報價與走勢" else "TW / US / JP / KR quotes",
+                                    subtitle = strings.tr("台 / 美 / 日 / 韓報價與走勢", "TW / US / JP / KR quotes", "台湾／米国／日本／韓国の株価"),
                                     checked = state.settings.featureStocks,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(featureStocks = checked) }
@@ -1594,83 +1597,110 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.Shield,
                                     title = strings.tabMap,
-                                    subtitle = if (isZh) "統計消費足跡地圖分頁" else "Location clusters in Statistics",
+                                    subtitle = strings.tr("統計消費足跡地圖分頁", "Location clusters in Statistics", "統計に支出マップを表示"),
                                     checked = state.settings.mapModule,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(mapModule = checked) }
                                     },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.LocationOn,
-                                    title = if (isZh) "記帳自動定位" else "GPS Location Hints",
-                                    subtitle = if (PlaceHints.hasPermission(context)) (if (isZh) "依座標對焦附近商家" else "Match nearby shops via GPS") else (if (isZh) "授權定位以記錄消費位置" else "Grant location access"),
-                                    checked = state.settings.locationHints && PlaceHints.hasPermission(context),
-                                    onCheckedChange = { checked ->
-                                        if (checked && !PlaceHints.hasPermission(context)) {
-                                            locationPermissionLauncher.launch(
-                                                arrayOf(
-                                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                                ),
-                                            )
-                                        } else {
-                                            onUpdateSettings { it.copy(locationHints = checked) }
-                                        }
-                                    },
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Public,
+                                    title = strings.tr("國外商店地圖", "Store maps abroad", "海外の店舗マップ"),
+                                    subtitle = strings.tr("出國時下載，離線也能找到附近店名", "Find nearby shops offline when travelling", "旅行先でも近くの店を探せます"),
+                                    onClick = { showStoreMaps = true },
                                 )
                             }
                         }
                     }
 
+                    // Data Backup & Restore (grouped cleanly under Ledger/Data, not Security)
                     item {
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column {
+                                val driveBackupSubtitle = when {
+                                    driveBusy -> strings.tr("正在同步 Google 雲端硬碟...", "Syncing Google Drive...", "Google ドライブと同期中...")
+                                    driveState.error.isNotBlank() -> driveState.error
+                                    driveState.last > 0L -> {
+                                        val timeTxt = Instant.ofEpochMilli(driveState.last)
+                                            .atZone(ZoneId.systemDefault())
+                                            .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))
+                                        strings.tr("上次備份：$timeTxt", "Last backup: $timeTxt", "前回のバックアップ：$timeTxt")
+                                    }
+                                    state.cloudUser != null -> strings.tr("點擊立即加密備份至 Google 雲端硬碟", "Back up encrypted snapshot to Drive", "タップして Google ドライブに暗号化バックアップ")
+                                    else -> strings.tr("登入 Google 帳號並自動備份", "Sign in with Google to back up", "Google にログインしてバックアップ")
+                                }
                                 SettingsNavRow(
-                                    icon = Icons.Rounded.Key,
-                                    title = if (isZh) "AI 模型金鑰" else "AI Model Keys",
-                                    subtitle = if (isZh) "Gemini / Groq 雲端推論金鑰" else "Gemini & Groq API vault",
-                                    onClick = { showAiVaultDialog = true },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Map,
-                                    title = if (isZh) "地圖與地點金鑰" else "Map & Places Keys",
-                                    subtitle = if (isZh) "來源：${PlaceSearch.source}" else "Source: ${PlaceSearch.source}",
+                                    icon = Icons.Rounded.CloudDone,
+                                    title = strings.tr("Google 雲端立即備份", "Back Up to Google Drive", "Google ドライブにバックアップ"),
+                                    subtitle = driveBackupSubtitle,
                                     onClick = {
-                                        mapboxTestMsg = null
-                                        gplacesTestMsg = null
-                                        showMapKeysDialog = true
+                                        if (!driveBusy) onDriveBackupNow()
                                     },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Sync,
-                                    title = strings.syncServerNow,
-                                    subtitle = if (state.isSyncing) "..." else "data.enwei.org",
-                                    onClick = onSyncNews,
+                                    title = strings.tr("從 Google 雲端還原歷史備份", "Restore History from Google Drive", "Google ドライブから復元"),
+                                    subtitle = if (state.cloudUser != null) {
+                                        strings.tr("檢查並匯入雲端最新 .lgbak 備份", "Check & restore latest Drive backup", "最新の .lgbak バックアップを確認して復元")
+                                    } else {
+                                        strings.tr("先登入 Google 帳號後自動檢查還原", "Sign in with Google & restore history", "Google にログインして復元")
+                                    },
+                                    onClick = {
+                                        if (!driveBusy) onDriveRestore()
+                                    },
                                 )
-                                if (Cloud.canSignIn) {
-                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                    val user = state.cloudUser
-                                    SettingsNavRow(
-                                        icon = Icons.Rounded.Cloud,
-                                        title = if (user != null) (if (isZh) "Google 雲端已連結" else "Google Connected") else (if (isZh) "登入 Google 雲端" else "Sign In Google"),
-                                        subtitle = user?.email ?: (if (isZh) "同步分帳與雲端問答" else "Cloud sync & Q&A"),
-                                        onClick = {
-                                            if (user != null) onCloudSignOut() else onCloudSignIn()
-                                        },
-                                    )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Backup,
+                                    title = strings.tr("匯出 CSV（Excel 可開）", "Export CSV (Excel)", "CSV 書き出し"),
+                                    subtitle = csvMessage ?: strings.tr("所有交易，給會計或自己分析", "All entries for spreadsheets", "全取引を表計算用に"),
+                                    onClick = { csvLauncher.launch("ledgerly-${java.time.LocalDate.now()}.csv") },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Backup,
+                                    title = strings.tr("檔案備份", "File Backup", "ファイルバックアップ"),
+                                    subtitle = if (backupPwConfigured) {
+                                        strings.tr("已設定密碼", "Password set", "パスワード設定済み")
+                                    } else {
+                                        null
+                                    },
+                                    onClick = { showFileBackup = !showFileBackup },
+                                )
+                                if (showFileBackup) {
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Backup,
+                                    title = strings.tr("匯出加密備份 (.lgbak)", "Export Encrypted Backup", "暗号化バックアップを書き出す (.lgbak)"),
+                                    subtitle = strings.tr("AES-256 完整帳務匯出", "Full local encrypted snapshot", "AES-256 で全データを書き出し"),
+                                    onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Restore,
+                                    title = strings.tr("還原備份檔案", "Restore Backup", "バックアップから復元"),
+                                    subtitle = strings.tr("匯入 .lgbak 並保留還原前快照", "Import .lgbak snapshot", ".lgbak を読み込み、復元前の状態も保存"),
+                                    onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Password,
+                                    title = strings.tr("備份密碼", "Backup Password", "バックアップのパスワード"),
+                                    subtitle = if (backupPwConfigured) (strings.tr("已設定", "Configured", "設定済み")) else (strings.tr("未設定", "Not set", "未設定")),
+                                    onClick = { showBackupPwDialog = true },
+                                )
                                 }
                             }
                         }
                     }
                 }
 
-                // Tab 3: Security Vault (Purely App Security & Screen Protection)
+                // Tab 2: Security (Purely App Security & Screen Protection)
                 else -> {
                     item {
                         FrostedGlassCard(
@@ -1680,8 +1710,8 @@ fun SettingsScreen(
                             Column {
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.Fingerprint,
-                                    title = if (isZh) "生物辨識解鎖" else "Biometric Unlock",
-                                    subtitle = if (isZh) "指紋或臉部驗證進入" else "Fingerprint / Face unlock",
+                                    title = strings.tr("生物辨識解鎖", "Biometric Unlock", "生体認証でロック解除"),
+                                    subtitle = strings.tr("指紋或臉部驗證進入", "Fingerprint / Face unlock", "指紋または顔で解除"),
                                     checked = state.settings.biometric,
                                     onCheckedChange = { checked ->
                                         if (checked && activity != null && AppLockController.canUseBiometric(context)) {
@@ -1703,18 +1733,18 @@ fun SettingsScreen(
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Lock,
-                                    title = if (isZh) "PIN 密碼鎖" else "PIN Passcode",
-                                    subtitle = if (state.settings.passcodeOn) (if (isZh) "已啟用" else "Enabled") else (if (isZh) "未啟用" else "Disabled"),
+                                    title = strings.tr("PIN 密碼鎖", "PIN Passcode", "PIN ロック"),
+                                    subtitle = if (state.settings.passcodeOn) (strings.tr("已啟用", "Enabled", "有効")) else (strings.tr("未啟用", "Disabled", "無効")),
                                     onClick = { showPinDialog = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Security,
-                                    title = if (isZh) "自動上鎖時間" else "Auto-Lock Delay",
+                                    title = strings.tr("自動上鎖時間", "Auto-Lock Delay", "自動ロックまでの時間"),
                                     subtitle = when (state.settings.lockDelaySec) {
-                                        0 -> if (isZh) "立即上鎖" else "Immediately"
-                                        60 -> if (isZh) "1 分鐘" else "1 minute"
-                                        300 -> if (isZh) "5 分鐘" else "5 minutes"
+                                        0 -> strings.tr("立即上鎖", "Immediately", "すぐにロック")
+                                        60 -> strings.tr("1 分鐘", "1 minute", "1 分")
+                                        300 -> strings.tr("5 分鐘", "5 minutes", "5 分")
                                         else -> "${state.settings.lockDelaySec}s"
                                     },
                                     onClick = { showLockDelayDialog = true },
@@ -1722,8 +1752,8 @@ fun SettingsScreen(
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.PhonelinkLock,
-                                    title = if (isZh) "背景畫面保護" else "Screen Shield",
-                                    subtitle = if (isZh) "防止切換程式時預覽與截圖" else "Prevent recents preview & capture",
+                                    title = strings.tr("背景畫面保護", "Screen Shield", "画面の保護"),
+                                    subtitle = strings.tr("防止切換程式時預覽與截圖", "Prevent recents preview & capture", "アプリ切替時のプレビューとスクショを防止"),
                                     checked = screenShieldEnabled,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(screenProtect = checked) }
@@ -1752,17 +1782,17 @@ fun SettingsScreen(
         var pwInput by remember { mutableStateOf("") }
         GlassAlertDialog(
             onDismissRequest = { pendingRestoreUri = null },
-            title = { Text(if (isZh) "輸入備份解密密碼" else "Backup Password Required") },
+            title = { Text(strings.tr("輸入備份解密密碼", "Backup Password Required", "バックアップのパスワードを入力")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isZh) "這份 .lgbak 備份檔已加密，請輸入匯出時設定的密碼：" else "Enter the password used to encrypt this backup:",
+                        text = strings.tr("這份 .lgbak 備份檔已加密，請輸入匯出時設定的密碼：", "Enter the password used to encrypt this backup:", "この .lgbak は暗号化されています。書き出し時のパスワードを入力してください："),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = pwInput,
                         onValueChange = { pwInput = it },
-                        label = { Text(if (isZh) "備份密碼" else "Password") },
+                        label = { Text(strings.tr("備份密碼", "Password", "パスワード")) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                     )
@@ -1784,11 +1814,11 @@ fun SettingsScreen(
                             if (res.isSuccess) {
                                 pendingRestoreUri = null
                             } else {
-                                restoreError = res.exceptionOrNull()?.message ?: if (isZh) "密碼錯誤或檔案損毀" else "Invalid password or file"
+                                restoreError = res.exceptionOrNull()?.message ?: strings.tr("密碼錯誤或檔案損毀", "Invalid password or file", "パスワードが違うか、ファイルが壊れています")
                             }
                         }
                     },
-                ) { Text(if (isZh) "還原" else "Restore") }
+                ) { Text(strings.tr("還原", "Restore", "復元")) }
             },
         )
     }
@@ -1829,13 +1859,13 @@ fun SettingsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (isZh) "發現新版本" else "Update Available",
+                                text = strings.tr("發現新版本", "Update Available", "新しいバージョンがあります"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onSurface,
                             )
                             Text(
-                                text = if (isZh) "v${BuildConfig.VERSION_NAME} → ${info.display}" else "v${BuildConfig.VERSION_NAME} → ${info.display}",
+                                text = strings.tr("v${BuildConfig.VERSION_NAME} → ${info.display}", "v${BuildConfig.VERSION_NAME} → ${info.display}", "v${BuildConfig.VERSION_NAME} → ${info.display}"),
                                 style = MaterialTheme.typography.labelMedium.tabular,
                                 color = accentPrimary,
                             )
@@ -1870,12 +1900,12 @@ fun SettingsScreen(
                     ) {
                         val noteLines = remember(info.notes) {
                             info.notes.lines()
-                                .map { it.trim().removePrefix("- ").removePrefix("* ").removePrefix("• ").trim() }
+                                .map { it.trim().trimStart('-', '*', '•', '·', '・', ' ').trim() }
                                 .filter { it.isNotBlank() && !it.startsWith("#") }
                         }
                         if (noteLines.isEmpty()) {
                             Text(
-                                text = if (isZh) "包含效能與穩定性修正。" else "Includes performance and stability improvements.",
+                                text = strings.tr("包含效能與穩定性修正。", "Includes performance and stability improvements.", "パフォーマンスと安定性を改善しました。"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -1948,7 +1978,7 @@ fun SettingsScreen(
                                     updateProgress = null
                                     updateInfo = null
                                     res.exceptionOrNull()?.let { e ->
-                                        updateMessage = e.message ?: if (isZh) "更新失敗" else "Update failed"
+                                        updateMessage = e.message ?: strings.tr("更新失敗", "Update failed", "更新に失敗しました")
                                     }
                                 }
                             }
@@ -1962,9 +1992,9 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (Updater.canInstall(context)) {
-                                if (isZh) "下載並安裝" else "Download & Install"
+                                strings.tr("下載並安裝", "Download & Install", "ダウンロードしてインストール")
                             } else {
-                                if (isZh) "授權安裝" else "Allow Install"
+                                strings.tr("授權安裝", "Allow Install", "インストールを許可")
                             },
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -2005,7 +2035,7 @@ fun SettingsScreen(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = if (isZh) "版本更新檢查" else "Version Check",
+                            text = strings.tr("版本更新檢查", "Version Check", "バージョン確認"),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = colors.onSurface,
@@ -2041,26 +2071,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-
-    if (showAdbUnlockDialog) {
-        GlassAlertDialog(
-            onDismissRequest = { showAdbUnlockDialog = false },
-            title = { Text(if (isZh) "解除 Android 15 敏感通知隱藏" else "Android 15 Sensitive Notifications") },
-            text = {
-                Text(
-                    text = if (isZh) {
-                        "Android 15 會隱藏疑似含驗證碼的銀行推播內容。請於電腦連線 ADB 執行一次以下指令即可開放帳理讀取：\n\n${AdbUnlock.command(context.packageName)}"
-                    } else {
-                        "Run once via ADB to permit reading OTP-flagged payment alerts:\n\n${AdbUnlock.command(context.packageName)}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showAdbUnlockDialog = false }) { Text(strings.confirm) }
-            },
-        )
     }
 
     // Language Modal Sheet (10 common languages, decoupled from currency)
@@ -2101,7 +2111,7 @@ fun SettingsScreen(
                                     },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
@@ -2109,12 +2119,10 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
+                                        FitText(
                                             text = lang.nativeName,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (active) {
@@ -2139,7 +2147,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isZh) "關閉" else "Close")
+                    Text(strings.tr("關閉", "Close", "閉じる"))
                 }
             }
         }
@@ -2158,7 +2166,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isZh) "選擇顯示幣別" else "Select Currency",
+                    text = strings.tr("選擇顯示幣別", "Select Currency", "表示通貨を選択"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
@@ -2183,7 +2191,7 @@ fun SettingsScreen(
                                     },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
@@ -2191,12 +2199,10 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
+                                        FitText(
                                             text = cur.label,
                                             style = MaterialTheme.typography.bodyMedium.tabular,
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (active) {
@@ -2221,7 +2227,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isZh) "關閉" else "Close")
+                    Text(strings.tr("關閉", "Close", "閉じる"))
                 }
             }
         }
@@ -2230,10 +2236,10 @@ fun SettingsScreen(
     // Font Picker Modal Sheet (consistent bottom popup flow)
     if (showFontDialog) {
         val fontChoices = listOf(
-            "system" to (if (isZh) "系統預設" else "System Default"),
-            "noto_sans_tc" to (if (isZh) "思源黑體" else "Noto Sans"),
-            "clean" to (if (isZh) "俐落無襯線" else "Clean Sans"),
-            "serif" to (if (isZh) "襯線體" else "Serif"),
+            "system" to (strings.tr("系統預設", "System Default", "システム既定")),
+            "noto_sans_tc" to (strings.tr("思源黑體", "Noto Sans", "Noto Sans")),
+            "clean" to (strings.tr("俐落無襯線", "Clean Sans", "すっきりゴシック")),
+            "serif" to (strings.tr("襯線體", "Serif", "明朝体")),
         )
         GlassModalSheet(
             onDismissRequest = { showFontDialog = false },
@@ -2245,7 +2251,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isZh) "選擇介面字體" else "Choose Font Style",
+                    text = strings.tr("選擇介面字體", "Choose Font Style", "フォントを選択"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
@@ -2264,7 +2270,7 @@ fun SettingsScreen(
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (active) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -2295,7 +2301,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isZh) "關閉" else "Close")
+                    Text(strings.tr("關閉", "Close", "閉じる"))
                 }
             }
         }
@@ -2333,7 +2339,7 @@ fun SettingsScreen(
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (selected) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -2352,7 +2358,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isZh) "關閉" else "Close")
+                    Text(strings.tr("關閉", "Close", "閉じる"))
                 }
             }
         }
@@ -2368,7 +2374,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isZh) "設定 4 至 6 位數字 PIN 碼（以 PBKDF2 雜湊儲存）" else "Set a 4–6 digit PIN (PBKDF2 hashed)",
+                        text = strings.tr("設定 4 至 6 位數字 PIN 碼（以 PBKDF2 雜湊儲存）", "Set a 4–6 digit PIN (PBKDF2 hashed)", "4〜6 桁の PIN を設定（PBKDF2 で保存）"),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -2383,7 +2389,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = confirmInput,
                         onValueChange = { confirmInput = it.filter(Char::isDigit).take(6) },
-                        label = { Text(if (isZh) "再次輸入確認" else "Confirm PIN") },
+                        label = { Text(strings.tr("再次輸入確認", "Confirm PIN", "もう一度入力")) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
@@ -2400,7 +2406,7 @@ fun SettingsScreen(
                             showPinDialog = false
                         },
                     ) {
-                        Text(if (isZh) "移除 PIN" else "Remove PIN", color = colors.error)
+                        Text(strings.tr("移除 PIN", "Remove PIN", "PIN を解除"), color = colors.error)
                     }
                 } else {
                     TextButton(onClick = { showPinDialog = false }) { Text(strings.dismiss) }
@@ -2431,14 +2437,14 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isZh) "密文以 AndroidKeyStore 硬體金鑰加密保存於本機" else "Stored encrypted using AndroidKeyStore AES-GCM",
+                        text = strings.tr("密文以 AndroidKeyStore 硬體金鑰加密保存於本機", "Stored encrypted using AndroidKeyStore AES-GCM", "AndroidKeyStore で暗号化して端末に保存"),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = pwInput,
                         onValueChange = { pwInput = it },
-                        label = { Text(if (isZh) "備份解密密碼 (留空清除)" else "Backup password (blank clears)") },
+                        label = { Text(strings.tr("備份解密密碼 (留空清除)", "Backup password (blank clears)", "バックアップのパスワード（空欄で削除）")) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                     )
@@ -2460,169 +2466,6 @@ fun SettingsScreen(
         )
     }
 
-    // AI Keys Vault Dialog
-    if (showAiVaultDialog) {
-        var geminiInput by remember { mutableStateOf(state.settings.geminiKey) }
-        var groqInput by remember { mutableStateOf(state.settings.groqKey) }
-        GlassAlertDialog(
-            onDismissRequest = { showAiVaultDialog = false },
-            title = { Text(strings.aiVaultKeysTitle) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.aiVaultKeysSub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = geminiInput,
-                        onValueChange = { geminiInput = it.trim() },
-                        label = { Text("Gemini API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = groqInput,
-                        onValueChange = { groqInput = it.trim() },
-                        label = { Text("Groq API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiVaultDialog = false }) { Text(strings.dismiss) }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        onUpdateSettings {
-                            it.copy(
-                                geminiKey = geminiInput.trim(),
-                                groqKey = groqInput.trim(),
-                            )
-                        }
-                        showAiVaultDialog = false
-                    },
-                ) { Text(strings.saveLabel) }
-            },
-        )
-    }
-
-    // Mapbox & Google Places Keys Vault Dialog
-    if (showMapKeysDialog) {
-        var mapboxInput by remember { mutableStateOf(Mapbox.token) }
-        var gplacesInput by remember { mutableStateOf(GooglePlaces.key) }
-        GlassAlertDialog(
-            onDismissRequest = { showMapKeysDialog = false },
-            title = { Text(if (isZh) "地圖與地點搜尋金鑰" else "Mapbox & Google Places Keys") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isZh) {
-                            "填入自己的 Mapbox (`pk.`) 或 Google Places (`AIza`) 金鑰，即可啟用即時街道圖磚與精準店家搜尋。金鑰僅加密儲存在本機。"
-                        } else {
-                            "Enter your own Mapbox (pk.) or Google Places (AIza) keys for live street tiles and store lookup. Keys stay encrypted on-device."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = mapboxInput,
-                        onValueChange = { mapboxInput = it.trim() },
-                        label = { Text("Mapbox Public Token (pk.)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = mapboxTestMsg ?: if (Mapbox.enabled) {
-                                if (isZh) "Mapbox 已設定" else "Mapbox configured"
-                            } else {
-                                if (isZh) "目前預設使用 OpenStreetMap" else "Using OpenStreetMap fallback"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            enabled = !testingMapbox,
-                            onClick = {
-                                Mapbox.token = mapboxInput
-                                testingMapbox = true
-                                mapboxTestMsg = null
-                                scope.launch {
-                                    val err = Mapbox.test()
-                                    testingMapbox = false
-                                    mapboxTestMsg = err ?: if (isZh) "Mapbox 連線成功" else "Mapbox connected"
-                                }
-                            },
-                        ) {
-                            Text(if (testingMapbox) "..." else if (isZh) "測試連線" else "Test")
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = gplacesInput,
-                        onValueChange = { gplacesInput = it.trim() },
-                        label = { Text("Google Places API Key (AIza)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = gplacesTestMsg ?: if (isZh) {
-                                "今日用量 ${GooglePlaces.usedToday} 次 / 本月 ${GooglePlaces.usedThisMonth} 次"
-                            } else {
-                                "Used today ${GooglePlaces.usedToday} / Month ${GooglePlaces.usedThisMonth}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            enabled = !testingGplaces,
-                            onClick = {
-                                GooglePlaces.key = gplacesInput
-                                testingGplaces = true
-                                gplacesTestMsg = null
-                                scope.launch {
-                                    val err = GooglePlaces.test()
-                                    testingGplaces = false
-                                    gplacesTestMsg = err ?: if (isZh) "Google Places 連線成功" else "Google Places connected"
-                                }
-                            },
-                        ) {
-                            Text(if (testingGplaces) "..." else if (isZh) "測試連線" else "Test")
-                        }
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMapKeysDialog = false }) { Text(strings.dismiss) }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        Mapbox.token = mapboxInput
-                        GooglePlaces.key = gplacesInput
-                        showMapKeysDialog = false
-                    },
-                ) { Text(strings.saveLabel) }
-            },
-        )
-    }
-
     // Accounts Management Frosted Sheet (Shared with QuickAdd: Default badge only + Drag Reorder)
     if (showAccountsManager) {
         AccountsManagerModal(
@@ -2637,6 +2480,11 @@ fun SettingsScreen(
     }
 
     // Categories Management Frosted Sheet (Reorder, Add Main/Sub, Confirm & Multi-Select Delete)
+    if (showRecurring) {
+        com.enwei.ledgerly.ui.components.RecurringSheet(
+            accounts = state.accounts, categories = state.categories, onDismiss = { showRecurring = false },
+        )
+    }
     if (showCategoriesManager) {
         CategoryManagerModal(
             state = state,
@@ -2663,12 +2511,12 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = if (isZh) "自訂商家與地點" else "Custom Shops & Places",
+                    text = strings.tr("自訂商家與地點", "Custom Shops & Places", "店と場所の登録"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
                 Text(
-                    text = if (isZh) "在地圖搜尋找不到的小店，可用目前 GPS 座標直接建立" else "Pin small local shops using current GPS coordinates",
+                    text = strings.tr("在地圖搜尋找不到的小店，可用目前 GPS 座標直接建立", "Pin small local shops using current GPS coordinates", "地図で見つからない店は、現在地の GPS で登録できます"),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -2689,7 +2537,7 @@ fun SettingsScreen(
                     ) {
                         if (shopName.isEmpty()) {
                             Text(
-                                text = if (isZh) "輸入商家名稱（如：巷口麵攤）" else "Shop name…",
+                                text = strings.tr("輸入商家名稱（如：巷口麵攤）", "Shop name…", "店名を入力（例：近所のラーメン屋）"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.6f),
                             )
@@ -2726,7 +2574,7 @@ fun SettingsScreen(
                                         val fallback = PlaceHints.samples(context).lastOrNull()?.let { it.lat to it.lon }
                                             ?: (25.0330 to 121.5654)
                                         val (la, lo) = gps ?: fallback
-                                        PlaceHints.setMerchantPin(clean, la, lo, if (isZh) "自訂" else "Custom")
+                                        PlaceHints.setMerchantPin(clean, la, lo, strings.tr("自訂", "Custom", "カスタム"))
                                         shopName = ""
                                         pinRefreshTick++
                                     }
@@ -2739,7 +2587,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, tint = accentOnPrimary, modifier = Modifier.size(16.dp))
-                            Text(if (isZh) "釘選" else "Pin", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accentOnPrimary)
+                            Text(strings.tr("釘選", "Pin", "ピン留め"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accentOnPrimary)
                         }
                     }
                 }
@@ -2771,7 +2619,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = if (isZh) "刪除" else "Delete",
+                                    contentDescription = strings.tr("刪除", "Delete", "削除"),
                                 tint = colors.error,
                                 modifier = Modifier.size(17.dp),
                             )
@@ -2801,9 +2649,9 @@ fun SettingsScreen(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        0 to (if (isZh) "立即上鎖" else "Immediately"),
-                        60 to (if (isZh) "離開 1 分鐘後" else "After 1 minute"),
-                        300 to (if (isZh) "離開 5 分鐘後" else "After 5 minutes"),
+                        0 to (strings.tr("立即上鎖", "Immediately", "すぐにロック")),
+                        60 to (strings.tr("離開 1 分鐘後", "After 1 minute", "1 分後")),
+                        300 to (strings.tr("離開 5 分鐘後", "After 5 minutes", "5 分後")),
                     ).forEach { (sec, label) ->
                         val selected = state.settings.lockDelaySec == sec
                         Surface(
@@ -2814,7 +2662,7 @@ fun SettingsScreen(
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (selected) accentPrimary.copy(alpha = 0.58f) else Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.78f)),
+                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -2835,7 +2683,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isZh) "關閉" else "Close")
+                    Text(strings.tr("關閉", "Close", "閉じる"))
                 }
             }
         }
@@ -2873,10 +2721,7 @@ private fun ThemeModePreviewCard(
                 ),
             )
         } else {
-            BorderStroke(
-                0.75.dp,
-                if (ext.isDark) Color.White.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.28f),
-            )
+            null
         },
         modifier = modifier
             .graphicsLayer {
@@ -2986,13 +2831,11 @@ private fun ThemeModePreviewCard(
                     }
                 }
             }
-            Text(
+            FitText(
                 text = title,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -3025,10 +2868,7 @@ private fun HandModePreviewCard(
                 ),
             )
         } else {
-            BorderStroke(
-                0.75.dp,
-                if (ext.isDark) Color.White.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.28f),
-            )
+            null
         },
         modifier = modifier
             .pressableScale(
@@ -3050,7 +2890,9 @@ private fun HandModePreviewCard(
                 modifier = Modifier
                     .size(width = 30.dp, height = 38.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(colors.surfaceContainerHigh.copy(alpha = 0.85f))
+                    // 小手機外框要和卡片底色分得開：淡淡的反色底＋細框
+                    .background(colors.onSurface.copy(alpha = if (ext.isDark) 0.10f else 0.06f))
+                    .border(1.dp, colors.onSurface.copy(alpha = if (ext.isDark) 0.28f else 0.22f), RoundedCornerShape(9.dp))
                     .padding(4.dp),
                 contentAlignment = if (leftHand) Alignment.BottomStart else Alignment.BottomEnd,
             ) {
@@ -3062,20 +2904,16 @@ private fun HandModePreviewCard(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                FitText(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                FitText(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -3122,20 +2960,16 @@ private fun SettingsToggleRow(
                 modifier = Modifier.padding(end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
+                FitText(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(
+                    FitText(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -3195,20 +3029,16 @@ private fun SettingsNavRow(
                 modifier = Modifier.padding(end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
+                FitText(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(
+                    FitText(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -401,7 +402,7 @@ fun StockDetailScreen(
                                     ) {
                                         Icon(Icons.Rounded.Tune, null, tint = accentPrimary, modifier = Modifier.size(16.dp))
                                         Text(
-                                            text = if (isZh) "自訂均線週期" else "Customize MA",
+                                            text = strings.tr("自訂均線週期", "Customize MA", "移動平均の期間"),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = accentPrimary,
@@ -410,7 +411,7 @@ fun StockDetailScreen(
                                 }
                                 3 -> {
                                     listOf(
-                                        Triple(if (isZh) "成交量 VOL" else "Volume", showVolume) { showVolume = !showVolume },
+                                        Triple(strings.tr("成交量 VOL", "Volume", "出来高 VOL"), showVolume) { showVolume = !showVolume },
                                         Triple("RSI($rsiPeriod)", showRsi) { showRsi = !showRsi },
                                         Triple("MACD($macdFast/$macdSlow/$macdSignal)", showMacd) { showMacd = !showMacd },
                                     ).forEach { (label, checked, toggle) ->
@@ -449,7 +450,7 @@ fun StockDetailScreen(
                                     ) {
                                         Icon(Icons.Rounded.Tune, null, tint = accentPrimary, modifier = Modifier.size(16.dp))
                                         Text(
-                                            text = if (isZh) "自訂指標參數" else "Indicator Params",
+                                            text = strings.tr("自訂指標參數", "Indicator Params", "指標の設定"),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = accentPrimary,
@@ -527,7 +528,7 @@ fun StockDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
+                                        FitText(
                                             text = "${s.ticker}  ${s.name}",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = if (active) {
@@ -535,8 +536,6 @@ fun StockDetailScreen(
                                             } else {
                                                 colors.onSurface
                                             },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         if (s.price > 0.0) {
                                             Text(
@@ -740,7 +739,7 @@ fun StockDetailScreen(
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
-                                            text = if (isZh) "警示" else "Alert",
+                                            text = strings.tr("警示", "Alert", "アラート"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (stock.alertEnabled) accentOnPrimary else colors.onSurface,
                                         )
@@ -770,17 +769,17 @@ fun StockDetailScreen(
                                 ) {
                                     listOf(
                                         Triple(
-                                            if (isZh) "持股數" else "Shares",
-                                            if (isZh) "${stock.shares.toInt()} 股" else "${stock.shares.toInt()}",
+                                            strings.tr("持股數", "Shares", "保有株数"),
+                                            strings.tr("${stock.shares.toInt()} 股", "${stock.shares.toInt()}", "${stock.shares.toInt()} 株"),
                                             colors.onSurface,
                                         ),
                                         Triple(
-                                            if (isZh) "持有市值" else "Market Value",
+                                            strings.tr("持有市值", "Market Value", "評価額"),
                                             strings.money(stock.marketValue, masked = masked),
                                             colors.onSurface,
                                         ),
                                         Triple(
-                                            if (isZh) "未實現損益" else "Unrealized",
+                                            strings.tr("未實現損益", "Unrealized", "含み損益"),
                                             strings.money(stock.unrealized, signed = true, masked = masked),
                                             gainColor,
                                         ),
@@ -804,13 +803,11 @@ fun StockDetailScreen(
                                                     color = colors.onSurfaceVariant,
                                                     maxLines = 1,
                                                 )
-                                                Text(
+                                                FitText(
                                                     text = tileVal,
                                                     style = MaterialTheme.typography.labelMedium.tabular,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = tileColor,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
@@ -951,6 +948,23 @@ fun StockDetailScreen(
                         ) {
                             val activeGlobalIdx = scrubIndex.takeIf { it in candles.indices } ?: candles.lastIndex
                             val activeCandle = candles.getOrNull(activeGlobalIdx)
+                            // 這根 K 棒的日期（只有真實歷史資料才有）
+                            val activeDate = fetchedBars?.takeIf { it.close.size == candles.size }?.days?.getOrNull(activeGlobalIdx)?.let { d ->
+                                val ld = java.time.LocalDate.ofEpochDay(d)
+                                if (ld.year == java.time.LocalDate.now().year) "${ld.monthValue}/${ld.dayOfMonth}" else "${ld.year}/${ld.monthValue}/${ld.dayOfMonth}"
+                            }
+                            // 台股成交量以「張」（1000 股）表示，其他市場用「股」
+                            val isTwStock = com.enwei.ledgerly.core.marketOf(stock.ticker) == com.enwei.ledgerly.core.Market.TW
+                            fun volText(v: Float): String {
+                                val n = if (isTwStock) v / 1000f else v
+                                val unit = if (isTwStock) strings.tr("張", "lots", "枚") else strings.tr("股", "sh", "株")
+                                val num = when {
+                                    n >= 100_000_000f -> String.format("%.1f%s", n / 100_000_000f, strings.tr("億", "00M", "億"))
+                                    n >= 10_000f -> String.format("%.1f%s", n / 10_000f, strings.tr("萬", "0K", "万"))
+                                    else -> String.format("%,.0f", n)
+                                }
+                                return "$num $unit"
+                            }
 
                             // Header Row: Title + Compact Frosted Dropdown Triggers (Interval / MA / Sub-Indicator)
                             Row(
@@ -967,7 +981,7 @@ fun StockDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = if (isZh) "K線" else "K-Line",
+                                        text = strings.tr("K線", "K-Line", "ローソク足"),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = colors.onSurface,
                                     )
@@ -1063,7 +1077,7 @@ fun StockDetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             Text(
-                                                text = if (isZh) "指標" else "Ind",
+                                                text = strings.tr("指標", "Ind", "指標"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.onSurface,
@@ -1094,7 +1108,7 @@ fun StockDetailScreen(
                                 ) {
                                     Text(
                                         text = String.format(
-                                            if (isZh) "區間價差 %+.1f (%+.2f%%)  %d 根" else "Range %+.1f (%+.2f%%)  %d bars",
+                                            strings.tr("區間價差 %+.1f (%+.2f%%)  %d 根", "Range %+.1f (%+.2f%%)  %d bars", "区間差 %+.1f (%+.2f%%)  %d 本"),
                                             diff,
                                             diffPct,
                                             (i2 - i1 + 1),
@@ -1106,19 +1120,16 @@ fun StockDetailScreen(
                                     )
                                 }
                             } else if (activeCandle != null) {
-                                Text(
-                                    text = String.format(
-                                        if (isZh) "開 %.1f  高 %.1f  低 %.1f  收 %.1f  量 %.0f" else "O %.1f  H %.1f  L %.1f  C %.1f  V %.0f",
+                                FitText(
+                                    text = (activeDate?.let { "$it  " } ?: "") + String.format(
+                                        strings.tr("開 %.1f  高 %.1f  低 %.1f  收 %.1f", "O %.1f  H %.1f  L %.1f  C %.1f", "始 %.1f  高 %.1f  安 %.1f  終 %.1f"),
                                         activeCandle[0],
                                         activeCandle[1],
                                         activeCandle[2],
                                         activeCandle[3],
-                                        activeCandle[4],
-                                    ),
+                                    ) + "  " + strings.tr("量", "Vol", "出来高") + " " + volText(activeCandle[4]),
                                     style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp),
                                     color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
@@ -1143,7 +1154,7 @@ fun StockDetailScreen(
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    text = if (isZh) "雙指縮放 / 長按測價差" else "Pinch zoom / 2-finger diff",
+                                    text = strings.tr("雙指縮放 / 長按測價差", "Pinch zoom / 2-finger diff", "ピンチで拡大／長押しで区間差"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = colors.onSurfaceVariant.copy(alpha = 0.65f),
                                 )
@@ -1158,13 +1169,13 @@ fun StockDetailScreen(
                                 ) {
                                     if (barsLoading) {
                                         AppIconFlowLoader(
-                                            caption = if (isZh) "載入歷史 K 線走勢中…" else "Loading historical K-line…",
+                                            caption = strings.tr("載入歷史 K 線走勢中…", "Loading historical K-line…", "ローソク足を読み込み中…"),
                                             compact = true,
                                             modifier = Modifier.fillMaxWidth(0.8f),
                                         )
                                     } else {
                                         Text(
-                                            text = if (isZh) "尚無足夠歷史價位點，請先同步市場報價" else "Sync quotes for price history",
+                                            text = strings.tr("尚無足夠歷史價位點，請先同步市場報價", "Sync quotes for price history", "価格データが足りません。先に株価を同期してください"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
                                         )
@@ -1299,7 +1310,7 @@ fun StockDetailScreen(
                                                                     .coerceIn(0, curTotal - 1)
                                                                 if (measurePair != Pair(iA, iB)) {
                                                                     measurePair = Pair(iA, iB)
-                                                                    haptics.selection()
+                                                                    haptics.chartTick()
                                                                 }
                                                             }
                                                             pressed.forEach { it.consume() }
@@ -1315,7 +1326,7 @@ fun StockDetailScreen(
                                                                     val gIdx = latestSafeStart + localIdx
                                                                     if (gIdx != scrubIndex) {
                                                                         scrubIndex = gIdx
-                                                                        haptics.selection()
+                                                                        haptics.chartTick()
                                                                     }
                                                                 }
                                                                 ch.consume()
@@ -1496,12 +1507,9 @@ fun StockDetailScreen(
                                                 )
                                             }
                                         }
-                                        val volValStr = activeCandle?.let {
-                                            val v = it[4]
-                                            if (v >= 10000f) String.format("%.1f萬", v / 10000f) else String.format("%.0f", v)
-                                        }.orEmpty()
+                                        val volValStr = activeCandle?.let { volText(it[4]) }.orEmpty()
                                         Text(
-                                            text = if (isZh) "成交量 VOL  $volValStr" else "VOL  $volValStr",
+                                            text = strings.tr("成交量 VOL  $volValStr", "VOL  $volValStr", "出来高 VOL  $volValStr"),
                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.onSurfaceVariant,
@@ -1631,8 +1639,8 @@ fun StockDetailScreen(
                 // Detail Tabs (Unified Sliding Frosted Capsule)
                 item {
                     val tabs = listOf(
-                        if (isZh) "持股概況" else "Overview",
-                        if (isZh) "目標警示" else "Alerts",
+                        strings.tr("持股概況", "Overview", "保有状況"),
+                        strings.tr("目標警示", "Alerts", "目標アラート"),
                         strings.tabNews,
                     )
                     GlassSegmentedControl(
@@ -1654,11 +1662,11 @@ fun StockDetailScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     DetailStatRow(
-                                        if (isZh) "昨收價" else "Previous Close",
+                                        strings.tr("昨收價", "Previous Close", "前日終値"),
                                         if (stock.previousClose > 0.0) strings.price(stock.previousClose) else "—",
                                     )
                                     DetailStatRow(
-                                        if (isZh) "平均成本" else "Avg Cost",
+                                        strings.tr("平均成本", "Avg Cost", "平均取得単価"),
                                         if (stock.avgCost > 0.0) strings.price(stock.avgCost) else "—",
                                     )
                                     DetailStatRow(
@@ -1691,15 +1699,15 @@ fun StockDetailScreen(
                                     ) {
                                         Column {
                                             Text(
-                                                text = if (isZh) "價格到價提醒" else "Price Target Alerts",
+                                                text = strings.tr("價格到價提醒", "Price Target Alerts", "価格アラート"),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
                                             )
                                             Text(
                                                 text = if (stock.alertEnabled) {
-                                                    if (isZh) "已啟用推播提醒" else "Alerts Active"
+                                                    strings.tr("已啟用推播提醒", "Alerts Active", "通知アラート有効")
                                                 } else {
-                                                    if (isZh) "尚未設定到價通知" else "No active price triggers"
+                                                    strings.tr("尚未設定到價通知", "No active price triggers", "価格アラートは未設定です")
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onSurfaceVariant,
@@ -1718,11 +1726,11 @@ fun StockDetailScreen(
                                     if (stock.alertAbove > 0.0 || stock.alertBelow > 0.0) {
                                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                         DetailStatRow(
-                                            if (isZh) "突破目標價 (高於)" else "Target Above",
+                                            strings.tr("突破目標價 (高於)", "Target Above", "目標価格（以上）"),
                                             if (stock.alertAbove > 0.0) strings.price(stock.alertAbove) else "—",
                                         )
                                         DetailStatRow(
-                                            if (isZh) "跌破警示價 (低於)" else "Stop Below",
+                                            strings.tr("跌破警示價 (低於)", "Stop Below", "警戒価格（以下）"),
                                             if (stock.alertBelow > 0.0) strings.price(stock.alertBelow) else "—",
                                         )
                                     }
@@ -1802,7 +1810,7 @@ fun StockDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isZh) "自訂技術指標參數" else "Indicator Settings",
+                                text = strings.tr("自訂技術指標參數", "Indicator Settings", "テクニカル指標の設定"),
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             TextButton(
@@ -1811,7 +1819,7 @@ fun StockDetailScreen(
                                     rsiText = "14"; fastText = "12"; slowText = "26"; sigText = "9"
                                 },
                             ) {
-                                Text(if (isZh) "重設預設" else "Reset")
+                                Text(strings.tr("重設預設", "Reset", "既定に戻す"))
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1852,7 +1860,7 @@ fun StockDetailScreen(
                             OutlinedTextField(
                                 value = fastText,
                                 onValueChange = { fastText = it.filter { c -> c.isDigit() }.take(2) },
-                                label = { Text(if (isZh) "MACD 快" else "Fast") },
+                                label = { Text(strings.tr("MACD 快", "Fast", "MACD 短期")) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
@@ -1860,7 +1868,7 @@ fun StockDetailScreen(
                             OutlinedTextField(
                                 value = slowText,
                                 onValueChange = { slowText = it.filter { c -> c.isDigit() }.take(2) },
-                                label = { Text(if (isZh) "MACD 慢" else "Slow") },
+                                label = { Text(strings.tr("MACD 慢", "Slow", "MACD 長期")) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
@@ -1868,7 +1876,7 @@ fun StockDetailScreen(
                             OutlinedTextField(
                                 value = sigText,
                                 onValueChange = { sigText = it.filter { c -> c.isDigit() }.take(2) },
-                                label = { Text(if (isZh) "訊號" else "Signal") },
+                                label = { Text(strings.tr("訊號", "Signal", "シグナル")) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
@@ -1929,7 +1937,7 @@ fun StockDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${stock.ticker} ${if (isZh) "價格警示" else "Price Alert"}",
+                                text = "${stock.ticker} ${strings.tr("價格警示", "Price Alert", "価格アラート")}",
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             Switch(checked = enabled, onCheckedChange = { enabled = it })
@@ -1937,7 +1945,7 @@ fun StockDetailScreen(
                         OutlinedTextField(
                             value = aboveInput,
                             onValueChange = { aboveInput = it },
-                            label = { Text(if (isZh) "突破目標價 (NT$)" else "Target Above") },
+                            label = { Text(strings.tr("突破目標價 (NT$)", "Target Above", "目標価格 (NT$)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -1945,7 +1953,7 @@ fun StockDetailScreen(
                         OutlinedTextField(
                             value = belowInput,
                             onValueChange = { belowInput = it },
-                            label = { Text(if (isZh) "跌破停損價 (NT$)" else "Stop Below") },
+                            label = { Text(strings.tr("跌破停損價 (NT$)", "Stop Below", "損切り価格 (NT$)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),

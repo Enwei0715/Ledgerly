@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -110,6 +111,7 @@ fun FilterSearchScreen(
     var selectedType by remember { mutableStateOf("ALL") }
     var selectedTimeRange by remember { mutableStateOf("ALL") }
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory ?: "") }
+    var selectedSub by remember(selectedCategory) { mutableStateOf("") }
     var selectedAccount by remember { mutableStateOf("") }
     var drawerOpen by remember { mutableStateOf(!initialCategory.isNullOrBlank()) }
     var deepMatches by remember { mutableStateOf<List<UiTransaction>>(emptyList()) }
@@ -119,7 +121,8 @@ fun FilterSearchScreen(
     }
 
     val chartEntrance = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount) {
+        chartEntrance.snapTo(0f)
         chartEntrance.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
     }
 
@@ -146,10 +149,21 @@ fun FilterSearchScreen(
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
 
-    val filtered = remember(mergedSource, query, selectedType, selectedTimeRange, selectedCategory, selectedAccount, selectedYmPrefix) {
+    val filtered = remember(mergedSource, query, selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount, selectedYmPrefix) {
         val q = query.trim()
+        // 金額搜尋：「500」「500-1000」「500~1000」「>500」「<300」
+        val amountRule: ((Double) -> Boolean)? = run {
+            val t = q.replace(",", "").replace("，", "").replace(" ", "").replace("－", "-").replace("〜", "~")
+            Regex("^(\\d+(?:\\.\\d+)?)[-~](\\d+(?:\\.\\d+)?)$").find(t)?.let { m ->
+                val a = m.groupValues[1].toDouble(); val b = m.groupValues[2].toDouble()
+                val lo = minOf(a, b); val hi = maxOf(a, b); { v: Double -> v in lo..hi }
+            } ?: Regex("^([<>])=?(\\d+(?:\\.\\d+)?)$").find(t)?.let { m ->
+                val n = m.groupValues[2].toDouble()
+                if (m.groupValues[1] == ">") { v: Double -> v >= n } else { v: Double -> v <= n }
+            } ?: t.toDoubleOrNull()?.let { n -> { v: Double -> kotlin.math.abs(v - n) < 0.005 } }
+        }
         mergedSource.filter { tx ->
-            val matchQ = q.isBlank() ||
+            val matchQ = q.isBlank() || amountRule?.invoke(tx.amount) == true ||
                 tx.title.contains(q, ignoreCase = true) ||
                 tx.categoryMain.contains(q, ignoreCase = true) ||
                 tx.categorySub.contains(q, ignoreCase = true) ||
@@ -161,7 +175,8 @@ fun FilterSearchScreen(
                 "YEAR" -> tx.dateIso.startsWith(yearPrefix)
                 else -> true
             }
-            val matchCat = selectedCategory.isBlank() || tx.categoryMain == selectedCategory
+            val matchCat = (selectedCategory.isBlank() || tx.categoryMain == selectedCategory) &&
+                (selectedSub.isBlank() || tx.categorySub == selectedSub)
             val matchAcc = selectedAccount.isBlank() || tx.accountName == selectedAccount
             matchQ && matchType && matchTime && matchCat && matchAcc
         }
@@ -255,7 +270,7 @@ fun FilterSearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isZh) "符合條件：${filtered.size} 筆" else "${filtered.size} matching",
+                                text = strings.tr("符合條件：${filtered.size} 筆", "${filtered.size} matching", "該当 ${filtered.size} 件"),
                                 style = MaterialTheme.typography.labelMedium.tabular,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accentPrimary,
@@ -282,17 +297,14 @@ fun FilterSearchScreen(
                         // Type Filter Pills: full 5-item proportional single row without clipping
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (isZh) "交易類型" else "Type",
+                                text = strings.tr("交易類型", "Type", "種類"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 2.dp),
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            // 數字較長時寬度自動延伸、可左右滑（不再擠壓到超出膠囊邊框）
+                            com.enwei.ledgerly.ui.components.ScrollHintRow {
                                 val types = listOf(
                                     "ALL" to strings.allLabel,
                                     "EXPENSE" to strings.expense,
@@ -300,15 +312,13 @@ fun FilterSearchScreen(
                                     "TRANSFER" to strings.transfer,
                                     "IOU" to strings.iou,
                                 )
-                                types.forEach { (typeKey, label) ->
+                                items(types) { (typeKey, label) ->
                                     val cnt = if (typeKey == "ALL") mergedSource.size else mergedSource.count { it.kind == typeKey }
                                     GlassFilterPill(
                                         label = "$label $cnt",
                                         selected = selectedType == typeKey,
                                         onClick = { selectedType = typeKey },
-                                        horizontalPadding = 4.dp,
-                                        centerText = true,
-                                        modifier = Modifier.weight(1f),
+                                        horizontalPadding = 12.dp,
                                     )
                                 }
                             }
@@ -317,7 +327,7 @@ fun FilterSearchScreen(
                         // Time Range Pills: balanced 4-item proportional single row
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (isZh) "時段篩選" else "Time Period",
+                                text = strings.tr("時段篩選", "Time Period", "期間"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurfaceVariant,
@@ -329,10 +339,10 @@ fun FilterSearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val timeRanges = listOf(
-                                    "ALL" to (if (isZh) "全部" else "All"),
-                                    "MONTH" to (if (isZh) "本月" else "Month"),
-                                    "3M" to (if (isZh) "近3月" else "3M"),
-                                    "YEAR" to (if (isZh) "今年" else "Year"),
+                                    "ALL" to (strings.tr("全部", "All", "すべて")),
+                                    "MONTH" to (strings.tr("本月", "Month", "今月")),
+                                    "3M" to (strings.tr("近3月", "3M", "3か月")),
+                                    "YEAR" to (strings.tr("今年", "Year", "今年")),
                                 )
                                 timeRanges.forEach { (key, lbl) ->
                                     val cnt = when (key) {
@@ -362,12 +372,7 @@ fun FilterSearchScreen(
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 2.dp),
                                 )
-                                LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalEdgeFeather(rightFade = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
+                                com.enwei.ledgerly.ui.components.ScrollHintRow {
                                     items(availableCategories) { cat ->
                                         val cnt = mergedSource.count { it.categoryMain == cat }
                                         GlassFilterPill(
@@ -376,6 +381,24 @@ fun FilterSearchScreen(
                                             onClick = { selectedCategory = if (selectedCategory == cat) "" else cat },
                                             horizontalPadding = 11.dp,
                                         )
+                                    }
+                                }
+                                // 選了主分類：再列出它的子分類，可以篩到細項
+                                val subs = remember(mergedSource, selectedCategory) {
+                                    if (selectedCategory.isBlank()) emptyList()
+                                    else mergedSource.filter { it.categoryMain == selectedCategory && it.categorySub.isNotBlank() && it.categorySub != selectedCategory }
+                                        .groupingBy { it.categorySub }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+                                }
+                                if (subs.isNotEmpty()) {
+                                    com.enwei.ledgerly.ui.components.ScrollHintRow {
+                                        items(subs) { (sub, cnt) ->
+                                            GlassFilterPill(
+                                                label = "└ $sub $cnt",
+                                                selected = selectedSub == sub,
+                                                onClick = { selectedSub = if (selectedSub == sub) "" else sub },
+                                                horizontalPadding = 11.dp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -390,12 +413,7 @@ fun FilterSearchScreen(
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 2.dp),
                                 )
-                                LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalEdgeFeather(rightFade = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
+                                com.enwei.ledgerly.ui.components.ScrollHintRow {
                                     items(availableAccounts) { acc ->
                                         val cnt = mergedSource.count { it.accountName == acc }
                                         GlassFilterPill(
@@ -448,12 +466,10 @@ fun FilterSearchScreen(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (query.isEmpty()) {
-                            Text(
+                            FitText(
                                 text = strings.searchMerchantHint.trimEnd('.', '…'),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                 color = colors.onSurfaceVariant.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         BasicTextField(
@@ -473,7 +489,7 @@ fun FilterSearchScreen(
                         color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.11f),
                     ) {
                         Text(
-                            text = if (isZh) "${filtered.size} 筆" else "${filtered.size}",
+                            text = strings.tr("${filtered.size} 筆", "${filtered.size}", "${filtered.size} 件"),
                             style = MaterialTheme.typography.labelSmall.tabular,
                             fontWeight = FontWeight.SemiBold,
                             color = accentPrimary,
@@ -512,13 +528,13 @@ fun FilterSearchScreen(
                 contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-            // Fixed Summary Hero Donut (never disappears or bounces list when filter opens)
+            // 篩選結果摘要：支出、收入各一個分類圓餅圖（篩選條件改變時重新播放動畫）
             item {
-                val total = (sumIn + sumOut).coerceAtLeast(1.0)
-                val outFraction = (sumOut / total).toFloat().coerceIn(0f, 1f)
-                val donutBaseColor = accentPrimary
-                val donutOutColor = colors.secondary
-                val donutProgress = chartEntrance.value
+                val palette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
+                fun slicesOf(kind: String) = filtered.filter { it.kind == kind }.groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
+                    .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
+                val outSlices = remember(filtered) { slicesOf("EXPENSE") }
+                val inSlices = remember(filtered) { slicesOf("INCOME") }
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     tint = glassCardTint,
@@ -527,100 +543,18 @@ fun FilterSearchScreen(
                     shadowElevation = if (ext.isDark) 4.dp else 10.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = if (isZh) "${filtered.size} 筆符合條件" else "${filtered.size} matches",
-                                style = MaterialTheme.typography.labelMedium.tabular,
-                                color = colors.onSurfaceVariant,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${strings.expense}:",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                SpoilerMoneyText(
-                                    amount = sumOut,
-                                    masked = masked,
-                                    style = MaterialTheme.typography.titleMedium.tabular,
-                                    color = colors.onSurface,
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${strings.income}:",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                SpoilerMoneyText(
-                                    amount = sumIn,
-                                    masked = masked,
-                                    style = MaterialTheme.typography.labelLarge.tabular,
-                                    color = accentPrimary,
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .graphicsLayer {
-                                    val s = 0.84f + 0.16f * donutProgress
-                                    scaleX = s
-                                    scaleY = s
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val sw = 8.dp.toPx()
-                                val d = size.minDimension - sw
-                                val tl = Offset(sw / 2f, sw / 2f)
-                                val hasGap = outFraction in 0.02f..0.98f
-                                val gap = if (hasGap) 3.5f else 0f
-                                val expSweep = (outFraction * 360f * donutProgress - gap).coerceAtLeast(0f)
-                                val remStart = -90f + outFraction * 360f * donutProgress + gap / 2f
-                                val remSweep = ((1f - outFraction) * 360f * donutProgress - gap).coerceAtLeast(0f)
-                                if (remSweep > 0.5f) {
-                                    drawArc(
-                                        color = donutBaseColor,
-                                        startAngle = remStart,
-                                        sweepAngle = remSweep,
-                                        useCenter = false,
-                                        topLeft = tl,
-                                        size = Size(d, d),
-                                        style = Stroke(width = sw, cap = StrokeCap.Butt),
-                                    )
-                                }
-                                if (expSweep > 0.5f) {
-                                    drawArc(
-                                        color = donutOutColor,
-                                        startAngle = -90f + gap / 2f,
-                                        sweepAngle = expSweep,
-                                        useCenter = false,
-                                        topLeft = tl,
-                                        size = Size(d, d),
-                                        style = Stroke(width = sw, cap = StrokeCap.Butt),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${(outFraction * 100 * donutProgress).toInt()}%",
-                                style = MaterialTheme.typography.labelSmall.tabular,
-                                color = colors.onSurface,
-                            )
+                        Text(
+                            text = strings.tr("${filtered.size} 筆符合條件", "${filtered.size} matches", "${filtered.size} 件が該当"),
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FilterCategoryDonut(strings.expense, outSlices, sumOut, palette, chartEntrance.value, masked, Modifier.weight(1f))
+                            FilterCategoryDonut(strings.income, inSlices, sumIn, palette, chartEntrance.value, masked, Modifier.weight(1f))
                         }
                     }
                 }
@@ -675,6 +609,59 @@ fun FilterSearchScreen(
                 }
             }
             } // end LazyColumn
+        }
+    }
+}
+
+
+/** 篩選頁的分類圓餅圖：環形依比例畫出，中間是總額，下方列出前三大分類 */
+@Composable
+private fun FilterCategoryDonut(
+    title: String,
+    slices: List<Pair<String, Double>>,
+    total: Double,
+    palette: List<Color>,
+    progress: Float,
+    masked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val sw = 12.dp.toPx()
+                val d = size.minDimension - sw
+                val tl = Offset((size.width - d) / 2f, (size.height - d) / 2f)
+                drawArc(colors.onSurface.copy(alpha = 0.07f), 0f, 360f, false, tl, Size(d, d), style = Stroke(sw))
+                if (total > 0) {
+                    val gap = if (slices.size > 1) 2.5f else 0f
+                    var start = -90f
+                    val end = -90f + 360f * progress
+                    slices.forEachIndexed { i, (_, v) ->
+                        val sweep = (v / total * 360f).toFloat()
+                        val visible = (minOf(start + sweep, end) - start - gap).coerceAtLeast(0f)
+                        if (visible > 0.3f) drawArc(palette[i % palette.size], start + gap / 2f, visible, false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Butt))
+                        start += sweep
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                SpoilerMoneyText(amount = total, masked = masked, compact = total >= 100_000.0, style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurface)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+            if (slices.isEmpty()) {
+                Text("—", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+            slices.take(3).forEachIndexed { i, (name, v) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(7.dp).background(palette[i % palette.size], CircleShape))
+                    Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurface, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(if (total > 0) "${(v / total * 100).toInt()}%" else "", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                }
+            }
         }
     }
 }

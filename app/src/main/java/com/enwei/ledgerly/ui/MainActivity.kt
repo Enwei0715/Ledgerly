@@ -91,6 +91,11 @@ import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalModalBlurCoordinator
 import com.enwei.ledgerly.ui.effects.ModalBlurCoordinator
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -288,8 +293,13 @@ class MainActivity : FragmentActivity() {
                     alphaJob.join()
                 }
             }
-            val scaledDensity = remember(baseDensity, animatedUiScale) {
-                Density(baseDensity.density, fontScale = baseDensity.fontScale * animatedUiScale)
+            // 介面大小：整個版面一起縮放（原本只放大字，按鈕、間距、卡片不變，所以調了也像沒調）。
+            // 解析度高、系統「顯示大小」偏小的手機（寬度超過約 430dp）再自動放大一點，避免整個介面看起來很小
+            val screenWdp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+            val autoFit = if (screenWdp in 431..599) (screenWdp / 400f).coerceAtMost(1.25f) else 1f
+            val scaledDensity = remember(baseDensity, animatedUiScale, autoFit) {
+                val k = animatedUiScale * autoFit
+                Density(baseDensity.density * k, fontScale = baseDensity.fontScale)
             }
 
             LedgerlyTheme(
@@ -433,7 +443,7 @@ class MainActivity : FragmentActivity() {
             r == "split" || r == "loans" -> Routes.SPLIT
             r == "calendar" -> Routes.CALENDAR
             r == "search" || r == "filter" -> Routes.FILTER
-            r.startsWith("txn/") -> Routes.LEDGER
+            r.startsWith("txn/") -> r // 小工具快捷鍵：直接開記一筆並帶入類型
             else -> Routes.LEDGER
         }
     }
@@ -466,6 +476,8 @@ private fun MainRoot(
     var quickAddOpenedTick by remember { mutableIntStateOf(0) }
     var quickAddClosedTick by remember { mutableIntStateOf(0) }
     var popupOpenedTick by remember { mutableIntStateOf(0) }
+    var mapGestureTick by remember { mutableIntStateOf(0) }
+    var assetsAddOpen by remember { mutableStateOf(false) }
 
     val driveState by viewModel.driveState.collectAsState()
     val driveBusy by viewModel.driveBusy.collectAsState()
@@ -572,7 +584,12 @@ private fun MainRoot(
                 Routes.ASSETS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0))
                 Routes.STOCKS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0))
                 Routes.SETTINGS -> pushPopup(SheetPopup.Settings)
-                else -> pagerState.animateScrollToPage(0)
+                else -> if (pendingRoute.startsWith("txn/")) {
+                    val q = pendingRoute.substringAfter('?', "").split('&').mapNotNull { p -> p.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+                    val mode = when (q["type"]) { "income" -> "Income"; "transfer" -> "Transfer"; else -> "Expense" }
+                    val accName = q["account"]?.toLongOrNull()?.let { id -> state.accounts.firstOrNull { it.id == id }?.name }.orEmpty()
+                    openQuickAdd(mode = mode, accountName = accName)
+                } else pagerState.animateScrollToPage(0)
             }
             onConsumePendingRoute()
         }
@@ -600,6 +617,8 @@ private fun MainRoot(
 
     val isShowingOnboarding = (state.isLoaded && !state.settings.onboarded) || showReplayOnboarding
     var showWalkthrough by remember { mutableStateOf(false) }
+    // 每次開始導覽都用新的進度（放在毛玻璃容器外，彈窗開關不會重設）
+    val walkthroughProgress = remember(showWalkthrough) { com.enwei.ledgerly.ui.components.WalkthroughProgress() }
     var showWelcomeSplash by remember { mutableStateOf(false) }
     var splashPhase by remember { mutableIntStateOf(0) }
     var splashShouldStartWalkthrough by remember { mutableStateOf(false) }
@@ -673,6 +692,9 @@ private fun MainRoot(
 
             val safeBackdrop = backdropProgress.coerceIn(0f, 1f)
             val safeRadialBlur = radialBlurProgress.coerceIn(0f, 1f)
+            // 導覽列與「＋」永遠拿「頁面內容」當霧化來源：外層的來源只在彈窗開著時才有，
+            // 以前導覽列讀到外層，關掉待審核等彈窗後外層停用，霧化就不見了
+            val pageGlassCtx = remember { mutableStateOf<com.enwei.ledgerly.ui.effects.LiquidGlassContext?>(null) }
             LiquidGlassBackdrop(
                 modifier = Modifier.fillMaxSize(),
                 active = popupStack.isNotEmpty() || safeBackdrop > 0.01f,
@@ -695,6 +717,8 @@ private fun MainRoot(
                         )
                         .gestureFocusBlur(safeBackdrop, maxBlur = 18.dp, minScale = 1f),
                 ) { backdropSourceModifier ->
+                    val innerCtx = com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext.current
+                    SideEffect { pageGlassCtx.value = innerCtx }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -772,6 +796,9 @@ private fun MainRoot(
                                 onSplitAnchorBounds = { rect ->
                                     walkthroughAnchors["home_split"] = rect
                                 },
+                                onReviewAnchorBounds = { rect ->
+                                    walkthroughAnchors["home_review"] = rect
+                                },
                                 onSaveMonthlyBudget = { cap ->
                                     viewModel.updateSettings { st ->
                                         st.copy(budgets = st.budgets + (0L to cap * 100L))
@@ -794,6 +821,31 @@ private fun MainRoot(
                                         }
                                     }
                                 },
+                                onDeleteMany = { list ->
+                                    val zh = state.settings.language != 2
+                                    viewModel.deleteTransactions(list.map { it.id }) { gone ->
+                                        scope.launch {
+                                            val res = snackbarHostState.showSnackbar(
+                                                message = if (zh) "已刪除 ${gone.size} 筆" else "Deleted ${gone.size}",
+                                                actionLabel = if (zh) "復原" else "Undo",
+                                                duration = SnackbarDuration.Long,
+                                            )
+                                            if (res == SnackbarResult.ActionPerformed) viewModel.restoreTransactions(gone)
+                                        }
+                                    }
+                                },
+                                onSetCategoryMany = { ids, c -> viewModel.setCategoryFor(ids, c) },
+                                onMakeRecurring = { tx ->
+                                    viewModel.makeRecurringFrom(tx.id) { next ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (state.settings.language != 2) "已設為每月固定，下次 ${next.monthValue}/${next.dayOfMonth} 自動記"
+                                                else "Repeats monthly, next ${next.monthValue}/${next.dayOfMonth}",
+                                            )
+                                        }
+                                    }
+                                },
+                                onSetAccountMany = { ids, a -> viewModel.setAccountFor(ids, a) },
                             )
 
                             PrimaryTab.ASSETS -> AssetsScreen(
@@ -817,6 +869,11 @@ private fun MainRoot(
                                 onAddAccountAnchorBounds = { rect ->
                                     walkthroughAnchors["assets_add_account"] = rect
                                 },
+                                addSheetHint = if (showWalkthrough) walkthroughProgress.pageHint else null,
+                                onAddSheetVisible = { open ->
+                                    if (open && !assetsAddOpen) popupOpenedTick++
+                                    assetsAddOpen = open
+                                },
                             )
 
                             PrimaryTab.STOCKS -> StocksScreen(
@@ -828,10 +885,12 @@ private fun MainRoot(
                                     pushPopup(SheetPopup.StockDetail(ticker))
                                 },
                                 onOpenAiReport = { pushPopup(SheetPopup.AiReport) },
-                                onAddHolding = { t, shares, avg -> viewModel.addHolding(t, shares, avg) },
+                                onAddHolding = { d -> viewModel.addTrade(d) },
                                 onToggleWatchlist = { t -> viewModel.toggleWatchlist(t) },
                                 onSyncNews = { viewModel.refreshMarketAndNews() },
+                                onSetNewsTopics = { t -> viewModel.updateSettings { it.copy(newsTopics = t) } },
                                 onAutoRefreshQuotes = { viewModel.refreshMarketAndNews(silent = true) },
+                                onImportCsv = { uri, done -> viewModel.importBrokerCsv(uri, done) },
                                 onSaveFeeSettings = { discount, minFee, oddMinFee ->
                                     viewModel.updateSettings {
                                         it.copy(
@@ -864,51 +923,58 @@ private fun MainRoot(
                     )
                 }
 
-                // Liquid Glass Snackbar above dock (QuickAdd-matched translucent frost)
+                // 提示列（含「復原」）：小膠囊、緊貼在導覽列上方；導覽列收起時（彈窗開著）就貼近螢幕底部
+                val snackBottom by androidx.compose.animation.core.animateDpAsState(
+                    if (popupStack.isEmpty()) 86.dp else 14.dp, label = "snack_bottom",
+                )
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 104.dp, start = 16.dp, end = 16.dp),
+                        .padding(bottom = snackBottom, start = 24.dp, end = 24.dp),
                 ) { data ->
                     val ext = LedgerlyTheme.colors
                     val colors = MaterialTheme.colorScheme
                     val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+                    val onAccent = if (ext.isDark) ext.brandForest else Color.White
                     LiquidGlassSurface(
                         shape = CircleShape,
-                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.54f) else Color(0xFFF3F6F3).copy(alpha = 0.66f),
+                        tint = if (ext.isDark) Color(0xFF1A1C1F).copy(alpha = 0.82f) else Color(0xFFFFFFFF).copy(alpha = 0.86f),
                         blurRadius = 26.dp,
                         borderOverride = androidx.compose.foundation.BorderStroke(
                             0.75.dp,
-                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.74f),
                         ),
-                        shadowElevation = 10.dp,
+                        shadowElevation = 8.dp,
                         showGlossyHighlight = false,
+                        modifier = Modifier.widthIn(max = 420.dp),
                     ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .heightIn(min = 44.dp)
+                                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = data.visuals.message,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurface,
-                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             data.visuals.actionLabel?.let { actLabel ->
-                                TextButton(
+                                // 復原：主題色實心小膠囊，一眼就看得到
+                                Surface(
                                     onClick = { data.performAction() },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    shape = CircleShape,
+                                    color = accent,
+                                    modifier = Modifier.height(34.dp),
                                 ) {
-                                    Text(
-                                        text = actLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = accent,
-                                    )
+                                    Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                                        Text(actLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = onAccent)
+                                    }
                                 }
                             }
                         }
@@ -940,6 +1006,10 @@ private fun MainRoot(
                     exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
+                    CompositionLocalProvider(
+                        com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext provides
+                            (pageGlassCtx.value ?: com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext.current),
+                    ) {
                     FloatingNavDock(
                         currentTab = activeTab,
                         isLeftHandMode = state.settings.leftHanded,
@@ -972,6 +1042,7 @@ private fun MainRoot(
                             radialHovered = idx
                         },
                     )
+                    }
                 }
 
                 // Subtle depth dim so frosted popups still refract rich blurred color behind them
@@ -1043,7 +1114,19 @@ private fun MainRoot(
                         state = state,
                         onConfirmItem = { viewModel.confirmPendingItem(it) },
                         onDismissItem = { viewModel.dismissPendingItem(it) },
+                        onMarkPromo = { item ->
+                            viewModel.markPendingAsPromo(item) { words ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (words.isEmpty()) "已移除，之後類似的推播會略過"
+                                        else "已記住「${words.take(3).joinToString("、")}」，之後這類推播不會記帳",
+                                    )
+                                }
+                            }
+                        },
                         onConfirmAll = { viewModel.confirmAllPending() },
+                        onConfirmIds = { viewModel.confirmPendingIds(it) },
+                        onDismissIds = { viewModel.dismissPendingIds(it) },
                         onEditItem = { item ->
                             popPopup()
                             openQuickAdd(
@@ -1118,6 +1201,9 @@ private fun MainRoot(
                             openQuickAdd(mode = "Transfer", merchant = "$accName 轉帳")
                         },
                         onClose = popPopup,
+                        onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
+                        onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+                        onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
                     )
 
                     is SheetPopup.StockDetail -> StockDetailScreen(
@@ -1132,8 +1218,7 @@ private fun MainRoot(
 
                     SheetPopup.SplitLedger -> SplitLedgerScreen(
                         state = state,
-                        onAddSplit = { friend, title, total -> viewModel.addSplit(friend, title, total) },
-                        onSettleAll = { viewModel.settleAllSplits() },
+                        onAddSplit = { title, totalMinor, shares -> viewModel.addSplit(title, totalMinor, shares) },
                         onClose = popPopup,
                         onRefreshFriends = { viewModel.refreshFriends() },
                         onAddFriendByCode = { code -> viewModel.addFriendByCode(code) },
@@ -1235,6 +1320,8 @@ private fun MainRoot(
                 if (q != null) {
                     QuickAddScreen(
                         state = state,
+                        onMapAnchorBounds = { rect -> walkthroughAnchors["quickadd_map"] = rect },
+                        onMapGesture = { mapGestureTick++ },
                         initialMode = q.mode,
                         initialMerchant = q.merchant,
                         initialAmount = q.amount,
@@ -1300,8 +1387,17 @@ private fun MainRoot(
                     quickAddOpenedSignal = quickAddOpenedTick,
                     quickAddClosedSignal = quickAddClosedTick,
                     popupOpenedSignal = popupOpenedTick,
+                    mapGestureSignal = mapGestureTick,
+                    currentTabKey = when (visibleTabs.getOrNull(pagerState.currentPage)) {
+                        PrimaryTab.STOCKS -> "stocks"
+                        PrimaryTab.ASSETS -> "assets"
+                        else -> "ledger"
+                    },
+                    hostPopupOpen = assetsAddOpen || popupStack.any { it !is SheetPopup.QuickAdd },
+                    radialOpen = radialActive && popupStack.isEmpty(),
+                    progress = walkthroughProgress,
                     onStepTargetTab = { anchorKey ->
-                        if (anchorKey == "quickadd_map") {
+                        if (anchorKey.startsWith("quickadd")) {
                             if (popupStack.none { it is SheetPopup.QuickAdd }) {
                                 popupStack = listOf(SheetPopup.QuickAdd())
                             }
@@ -1311,7 +1407,8 @@ private fun MainRoot(
                             }
                             val targetPage = when (anchorKey) {
                                 "dock_assets", "assets_add_account" -> visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0)
-                                "dock_stocks" -> visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0)
+                                // 股市那步要使用者自己點，留在原頁
+                                "dock_stocks" -> pagerState.currentPage
                                 else -> 0
                             }
                             if (pagerState.currentPage != targetPage) {
@@ -1321,7 +1418,6 @@ private fun MainRoot(
                     },
                     onFinish = {
                         popupStack = emptyList()
-                        scope.launch { pagerState.scrollToPage(0) }
                         showWalkthrough = false
                     },
                 )
@@ -1417,6 +1513,82 @@ private fun MainRoot(
                     }
                 }
             }
+        }
+
+        // Android 15+：問一次要不要解除通知隱藏；選「不需要」也不再自動跳出，之後在設定裡找得到
+        var showUnhideSheet by remember { mutableStateOf(false) }
+        val ctxUnhide = androidx.compose.ui.platform.LocalContext.current
+        val askUnhide = remember(state.settings.unhidePromptSeen, state.settings.featureNotif, state.settings.onboarded) {
+            com.enwei.ledgerly.ui.components.needsUnhide && state.settings.onboarded && state.settings.featureNotif &&
+                !state.settings.unhidePromptSeen && com.enwei.ledgerly.notify.TxnNotificationListener.isEnabled(ctxUnhide) &&
+                !com.enwei.ledgerly.net.AdbUnlock.granted(ctxUnhide)
+        }
+        if (askUnhide && pendingDriveRestorePrompt == null) {
+            val s = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+            GlassAlertDialog(
+                onDismissRequest = { viewModel.updateSettings { it.copy(unhidePromptSeen = true) } },
+                title = { Text(s.tr("有些付款通知可能讀不到", "Some payment notices may be hidden", "一部の支払い通知が読めない可能性")) },
+                text = {
+                    Text(s.tr(
+                        "你的手機是 Android 15 以上，系統可能會把部分銀行通知的內容藏起來，帳理就沒辦法自動記帳。要現在花一分鐘設定嗎？全程只在手機上進行，不需要電腦或其他 App。",
+                        "On Android 15+, the system may hide some bank notification text, so Ledgerly can't log it. Set it up now? It takes a minute, entirely on your phone.",
+                        "Android 15 以降、一部の銀行通知の内容が隠されることがあります。今設定しますか？端末だけで完了します。",
+                    ))
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(onClick = {
+                        viewModel.updateSettings { it.copy(unhidePromptSeen = true) }
+                        showUnhideSheet = true
+                    }) { Text(s.tr("現在設定", "Set up now", "今すぐ設定")) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        viewModel.updateSettings { it.copy(unhidePromptSeen = true) }
+                        android.widget.Toast.makeText(ctxUnhide, s.tr("之後可以在「設定 › 記帳與資料」找到", "You can find it later in Settings", "後から設定で変更できます"), android.widget.Toast.LENGTH_LONG).show()
+                    }) { Text(s.tr("不需要", "Not now", "不要")) }
+                },
+            )
+        }
+        if (showUnhideSheet) com.enwei.ledgerly.ui.components.UnhideNotificationsSheet(onDismiss = { showUnhideSheet = false })
+
+        // 人在國外、那國的商店地圖還沒下載：問一次（說明大小、用途、流量），說「不用了」就不再問那一國
+        var abroadOffer by remember { mutableStateOf<com.enwei.ledgerly.core.places.StoreMapIndex?>(null) }
+        LaunchedEffect(state.settings.onboarded) {
+            if (state.settings.onboarded && com.enwei.ledgerly.data.PlaceHints.hasPermission(ctxUnhide)) {
+                abroadOffer = runCatching {
+                    com.enwei.ledgerly.ui.components.storeMapCountryToOffer(ctxUnhide, state.settings.storeMapDeclined)
+                }.getOrNull()
+            }
+        }
+        val abroadScope = rememberCoroutineScope()
+        abroadOffer?.takeIf { !askUnhide && pendingDriveRestorePrompt == null }?.let { c ->
+            val s = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+            val name = com.enwei.ledgerly.ui.components.storeMapCountryName(c.cc)
+            com.enwei.ledgerly.ui.components.StoreMapDownloadDialog(
+                country = c,
+                intro = s.tr("看起來你人在$name。", "Looks like you're in $name.", "${name}にいるようです。"),
+                onConfirm = { metered ->
+                    abroadOffer = null
+                    abroadScope.launch {
+                        val err = com.enwei.ledgerly.net.StoreMapClient.downloadCountry(ctxUnhide, c.cc, allowMetered = metered)
+                        if (err != null && !metered) com.enwei.ledgerly.work.PlacesWorker.queueCountry(ctxUnhide, c.cc)
+                        android.widget.Toast.makeText(
+                            ctxUnhide,
+                            when {
+                                err == null -> s.tr("${name}的商店地圖已下載", "$name store map downloaded", "${name}の地図を保存しました")
+                                !metered -> s.tr("連上 Wi-Fi 後會自動下載", "It will download on Wi-Fi", "Wi-Fi 接続時にダウンロードします")
+                                else -> err
+                            },
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                onDecline = {
+                    abroadOffer = null
+                    viewModel.updateSettings { it.copy(storeMapDeclined = it.storeMapDeclined + c.cc) }
+                    android.widget.Toast.makeText(ctxUnhide, s.tr("之後可以在「設定 › 國外商店地圖」下載", "You can download it later in Settings", "後から設定でダウンロードできます"), android.widget.Toast.LENGTH_LONG).show()
+                },
+            )
         }
 
         when (val prompt = pendingDriveRestorePrompt) {

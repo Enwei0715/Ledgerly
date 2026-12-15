@@ -7,6 +7,18 @@ object HiddenNotice {
     /** 補記項目的說明文字（也用來辨認哪些待確認是被隱藏的通知） */
     const val NOTE = "通知內容被系統隱藏"
 
+    /**
+     * 內容被隱藏時只剩標題可看。只有標題本身像一筆交易（消費、扣款、入帳…）才建立待補金額的項目；
+     * 行銷推播或看不出來的一律不記，避免一堆 0 元「消費」。
+     */
+    private val txnTitle = Regex("消費|刷卡|交易|扣款|扣繳|付款|支付|入帳|轉帳|轉入|轉出|匯款|匯入|提款|授權|儲值|退款|收款|payment|purchase|transaction|charged|received", RegexOption.IGNORE_CASE)
+    fun worthRecording(title: String?): Boolean {
+        val t = NotificationParser.clean(title.orEmpty())
+        if (t.isBlank()) return false
+        if (NotificationParser.isPromo(t) || NotificationParser.shouldIgnore(t)) return false
+        return txnTitle.containsMatchIn(t)
+    }
+
     /** 金額還是 0、說明是 [NOTE]：等使用者補上金額的項目 */
     fun isHidden(amountMinor: Long, note: String?): Boolean = amountMinor == 0L && note == NOTE
 

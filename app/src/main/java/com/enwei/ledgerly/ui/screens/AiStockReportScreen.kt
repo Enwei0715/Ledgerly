@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.FitText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,14 @@ fun AiStockReportScreen(
     val haptics = LocalLedgerlyHaptics.current
     val masked = state.settings.privacyMask
     val isZh = strings.locale == AppLocale.ZH_TW_TWD
+    var pendingAskAfterLogin by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.cloudUser) {
+        val q = pendingAskAfterLogin
+        if (state.cloudUser != null && !q.isNullOrBlank()) {
+            pendingAskAfterLogin = null
+            onAskStockAi(q)
+        }
+    }
 
     val report = state.newsData.report
     val themes = remember(state.newsData.items) {
@@ -143,7 +153,7 @@ fun AiStockReportScreen(
                     )
                 }
                 Text(
-                    text = if (isZh) "同步" else "Sync",
+                    text = strings.tr("同步", "Sync", "同期"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
@@ -262,37 +272,9 @@ fun AiStockReportScreen(
 
                             if (report.themes.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = if (isZh) "關注重點" else "Focus Themes",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Text(
-                                                text = if (isZh) "左右滑動" else "Swipe",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                            )
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-                                    LazyRow(
+                                    com.enwei.ledgerly.ui.components.ScrollHintRow(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalEdgeFeather(rightFade = 20.dp),
+                                            .fillMaxWidth(),
                                         contentPadding = PaddingValues(end = 18.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -351,27 +333,10 @@ fun AiStockReportScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.onSurface,
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = if (isZh) "左右滑動" else "Swipe",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
                             }
-                            LazyRow(
+                            com.enwei.ledgerly.ui.components.ScrollHintRow(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalEdgeFeather(rightFade = 20.dp),
+                                    .fillMaxWidth(),
                                 contentPadding = PaddingValues(end = 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -432,7 +397,7 @@ fun AiStockReportScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isZh) "AI 投資問答" else "Ask Stock AI",
+                                text = strings.tr("AI 投資問答", "Ask Stock AI", "株式 AI に質問"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.onSurface,
                             )
@@ -469,7 +434,7 @@ fun AiStockReportScreen(
                                     }
                                     Text(
                                         text = state.cloudUser?.name?.takeIf { it.isNotBlank() }
-                                            ?: if (isZh) "登入帳號" else "Sign in",
+                                            ?: strings.tr("登入帳號", "Sign in", "ログイン"),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (state.cloudUser == null) FontWeight.SemiBold else FontWeight.Medium,
                                         color = accentPrimary,
@@ -494,12 +459,14 @@ fun AiStockReportScreen(
                                 contentAlignment = Alignment.CenterStart,
                             ) {
                                 if (askInput.isEmpty()) {
-                                    Text(
-                                        text = if (isZh) "輸入個股或問題，如 2330" else "Ask ticker or news, e.g. 2330",
+                                    FitText(
+                                        text = if (state.cloudUser == null) {
+                                            strings.tr("登入後即可提問", "Sign in to ask", "ログインして質問")
+                                        } else {
+                                            strings.tr("問個股或新聞，如 2330", "Ask a ticker, e.g. 2330", "銘柄を質問 例：2330")
+                                        },
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                                         color = colors.onSurfaceVariant.copy(alpha = 0.6f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 BasicTextField(
@@ -522,7 +489,13 @@ fun AiStockReportScreen(
                                         haptic = HapticStyle.LIGHT_IMPACT,
                                         onClick = {
                                             if (askInput.isNotBlank() && !state.aiChat.isLoading) {
-                                                onAskStockAi(askInput)
+                                                if (state.cloudUser == null) {
+                                                    // 未登入：先登入，登入完成後自動送出這個問題
+                                                    pendingAskAfterLogin = askInput
+                                                    onRequestLogin()
+                                                } else {
+                                                    onAskStockAi(askInput)
+                                                }
                                             }
                                         },
                                     ),
@@ -540,18 +513,52 @@ fun AiStockReportScreen(
 
                         if (state.aiChat.isLoading) {
                             AppIconFlowLoader(
-                                caption = if (isZh) "AI 正在結合即時新聞分析推演中…" else "Analyzing news & holdings context…",
+                                caption = strings.tr("分析中", "Analyzing", "分析中"),
                                 compact = true,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             )
                         }
 
                         state.aiChat.error?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val lastQ = state.aiChat.question
+                                if (lastQ.isNotBlank()) {
+                                    Surface(
+                                        onClick = {
+                                            if (state.cloudUser == null) {
+                                                pendingAskAfterLogin = lastQ
+                                                onRequestLogin()
+                                            } else {
+                                                onAskStockAi(lastQ)
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        color = glassPillTint,
+                                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.55f)),
+                                    ) {
+                                        Text(
+                                            text = if (state.cloudUser == null) {
+                                                strings.tr("登入", "Sign in", "ログイン")
+                                            } else {
+                                                strings.tr("重試", "Retry", "再試行")
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = accentPrimary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         state.aiChat.answer?.let { ans ->
@@ -579,7 +586,7 @@ fun AiStockReportScreen(
                                     }
                                     if (ans.newsIds.isNotEmpty() && Cloud.configured) {
                                         Text(
-                                            text = if (isZh) "引用 ${ans.newsIds.size} 則精選新聞" else "${ans.newsIds.size} cited articles",
+                                            text = strings.tr("引用 ${ans.newsIds.size} 則精選新聞", "${ans.newsIds.size} cited articles", "ニュース ${ans.newsIds.size} 件を引用"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.secondary,
                                         )
@@ -600,10 +607,9 @@ fun AiStockReportScreen(
                         color = colors.onSurface,
                     )
                     if (themes.isNotEmpty()) {
-                        LazyRow(
+                        com.enwei.ledgerly.ui.components.ScrollHintRow(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalEdgeFeather(rightFade = 24.dp),
+                                .fillMaxWidth(),
                             contentPadding = PaddingValues(end = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -629,7 +635,7 @@ fun AiStockReportScreen(
             if (!state.isLoaded || (state.isSyncing && visibleNews.isEmpty())) {
                 item {
                     FrostedFlowLoadingCard(
-                        caption = if (isZh) "同步即時市場報告與新聞中…" else "Syncing market report & news…",
+                        caption = strings.tr("同步即時市場報告與新聞中…", "Syncing market report & news…", "市場レポートとニュースを同期中…"),
                     )
                 }
             } else if (visibleNews.isEmpty()) {

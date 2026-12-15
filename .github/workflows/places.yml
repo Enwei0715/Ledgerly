@@ -1,7 +1,10 @@
 name: Store map
 
-# 每月由 Geofabrik 的台灣 OpenStreetMap 資料產生商店地圖（places/tw.tsv.gz + places/index.json），上傳 R2。
-# 手機整份下載後在本機查詢，位置不會送到伺服器。資料來源：© OpenStreetMap 貢獻者（ODbL）。
+# 每月由 Geofabrik 的 OpenStreetMap 各國資料產生商店地圖，上傳 R2：
+#   places/<cc>.tsv.gz、places/<cc>.json（每國一份），places/countries.json（國家清單、大小、範圍）
+#   台灣另外更新 places/tw.tsv.gz + places/index.json，給舊版 App 用。
+# 手機在使用者同意後才下載整份檔案，之後在本機查詢，位置不會送到伺服器。資料來源：© OpenStreetMap 貢獻者（ODbL）。
+# 新增國家：在 matrix 加一列（Geofabrik 路徑、最少店家數），App 會從 countries.json 自動列出。
 on:
   schedule:
     - cron: "23 3 2 * *"
@@ -14,7 +17,18 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cc: tw, path: asia/taiwan, min: 50000 }
+          - { cc: jp, path: asia/japan, min: 50000 }
+          - { cc: kr, path: asia/south-korea, min: 20000 }
+          - { cc: th, path: asia/thailand, min: 20000 }
+          - { cc: vn, path: asia/vietnam, min: 10000 }
+          - { cc: ph, path: asia/philippines, min: 10000 }
+          - { cc: my-sg, path: asia/malaysia-singapore-brunei, min: 20000 }
     defaults:
       run:
         working-directory: server
@@ -30,25 +44,75 @@ jobs:
       - run: npm ci
       - name: Install osmium
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
-      - name: Download Taiwan extract
-        run: curl -fsSL -o "$RUNNER_TEMP/taiwan.osm.pbf" https://download.geofabrik.de/asia/taiwan-latest.osm.pbf
+      - name: Download extract
+        run: curl -fsSL -o "$RUNNER_TEMP/src.osm.pbf" "https://download.geofabrik.de/${{ matrix.path }}-latest.osm.pbf"
       - name: Keep shops and amenities
         run: |
-          osmium tags-filter "$RUNNER_TEMP/taiwan.osm.pbf" nwr/shop nwr/amenity -o "$RUNNER_TEMP/filtered.pbf" --overwrite
+          osmium tags-filter "$RUNNER_TEMP/src.osm.pbf" nwr/shop nwr/amenity -o "$RUNNER_TEMP/filtered.pbf" --overwrite
+          rm "$RUNNER_TEMP/src.osm.pbf"
           osmium export "$RUNNER_TEMP/filtered.pbf" -f geojsonseq -o "$RUNNER_TEMP/places.geojsonseq" --overwrite
       - name: Build store map
-        run: npx vite-node scripts/places.ts -- "$RUNNER_TEMP/places.geojsonseq" "$RUNNER_TEMP/places"
+        run: npx vite-node scripts/places.ts -- "$RUNNER_TEMP/places.geojsonseq" "$RUNNER_TEMP/places" "${{ matrix.cc }}" "${{ matrix.min }}"
       - name: Upload to R2
         if: env.HAS_CF_TOKEN == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          # 先傳地圖、最後傳 index.json：手機看到新的 index 時，地圖已經在線上
-          npx wrangler r2 object put ledgerly-public/places/tw.tsv.gz --remote --file "$RUNNER_TEMP/places/tw.tsv.gz" \
-            --content-type application/gzip --cache-control "public, max-age=86400"
-          npx wrangler r2 object put ledgerly-public/places/index.json --remote --file "$RUNNER_TEMP/places/index.json" \
-            --content-type application/json --cache-control "public, max-age=86400"
+          put() { npx wrangler r2 object put "ledgerly-public/places/$1" --remote --file "$RUNNER_TEMP/places/$1" --content-type "$2" --cache-control "public, max-age=86400"; }
+          # 先傳地圖、再傳說明檔：手機看到新的說明時，地圖已經在線上
+          put "${{ matrix.cc }}.tsv.gz" application/gzip
+          put "${{ matrix.cc }}.json" application/json
+          if [ "${{ matrix.cc }}" = "tw" ]; then put index.json application/json; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: places-${{ matrix.cc }}
+          path: ${{ runner.temp }}/places/${{ matrix.cc }}.json
+
+  catalog:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      HAS_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/meta
+          pattern: places-*
+      # 某國這個月失敗時沿用上個月的說明檔（地圖檔也還在線上）
+      - name: Fill in countries that failed this month
+        if: env.HAS_CF_TOKEN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          for cc in tw jp kr th vn ph my-sg; do
+            if ! ls "$RUNNER_TEMP"/meta/*/"$cc.json" >/dev/null 2>&1; then
+              mkdir -p "$RUNNER_TEMP/meta/old-$cc"
+              npx wrangler r2 object get "ledgerly-public/places/$cc.json" --remote --file "$RUNNER_TEMP/meta/old-$cc/$cc.json" || true
+            fi
+          done
+      - name: Build catalog
+        run: npx vite-node scripts/places-catalog.ts -- "$RUNNER_TEMP/meta" "$RUNNER_TEMP/countries.json"
+      - name: Upload catalog
+        if: env.HAS_CF_TOKEN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 object put ledgerly-public/places/countries.json --remote --file "$RUNNER_TEMP/countries.json" \
+            --content-type application/json --cache-control "public, max-age=3600"
       - name: Skip upload without token
         if: env.HAS_CF_TOKEN != 'true'
-        run: echo "::notice::CLOUDFLARE_API_TOKEN not set; store map built but not uploaded"
+        run: echo "::notice::CLOUDFLARE_API_TOKEN not set; store maps built but not uploaded"

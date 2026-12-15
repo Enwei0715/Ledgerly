@@ -1,5 +1,9 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
+import androidx.compose.ui.graphics.SolidColor
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -171,13 +175,10 @@ fun PrimaryScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            FitText(
                 text = title,
                 style = if (isCompactWidth) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
                 color = colors.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             titleBadge?.invoke()
@@ -229,14 +230,11 @@ fun HeaderTagPill(
                         .background(resolvedDot),
                 )
             }
-            Text(
+            FitText(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.tabular,
                 fontWeight = FontWeight.SemiBold,
                 color = resolvedFg,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -806,16 +804,13 @@ fun SheetScaffold(
                                             )
                                             .padding(vertical = 4.dp),
                                     ) {
-                                        Text(
+                                        FitText(
                                             text = title,
                                             style = MaterialTheme.typography.headlineLarge.copy(
                                                 fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
                                                 lineHeight = if (isCompact) 26.sp else 30.sp,
                                             ),
                                             color = colors.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Icon(
@@ -828,16 +823,13 @@ fun SheetScaffold(
                                         )
                                     }
                                 } else {
-                                    Text(
+                                    FitText(
                                         text = title,
                                         style = MaterialTheme.typography.headlineLarge.copy(
                                             fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
                                             lineHeight = if (isCompact) 26.sp else 30.sp,
                                         ),
                                         color = colors.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                 }
@@ -929,7 +921,7 @@ fun GlassModalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
     val resolvedContainer = containerColor ?: if (ext.isDark) {
-        Color(0xFF0E1611).copy(alpha = 0.56f)
+        Color(0xFF15171A).copy(alpha = 0.62f) // 中性深灰，不帶綠
     } else {
         Color(0xFFF3F6F3).copy(alpha = 0.72f)
     }
@@ -953,6 +945,8 @@ fun GlassModalSheet(
         containerColor = resolvedContainer,
         contentColor = resolvedContent,
         scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.42f else 0.24f),
+        // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets.statusBars },
     ) {
         val modalView = LocalView.current
         val isDismissing = sheetState.targetValue == SheetValue.Hidden
@@ -1001,10 +995,14 @@ fun GlassModalSheet(
                 .heightIn(max = maxSheetHeight)
                 .border(0.95.dp, curvedRimBrush, sheetShape),
         ) {
+            val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+                .asPaddingValues().calculateBottomPadding()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 12.dp, bottom = navBottom + 4.dp)
+                    // 已經在這裡留過導覽列的空間：裡面各頁再寫 navigationBarsPadding() 不會再加一次
+                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars),
             ) {
                 CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
                     content()
@@ -1039,7 +1037,7 @@ fun GlassFilterPill(
         border = if (selected) {
             BorderStroke(0.75.dp, if (ext.isDark) ext.brandLime.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f))
         } else {
-            BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.58f))
+            BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark))
         },
         modifier = modifier.pressableScale(
             pressedScale = 0.94f,
@@ -1246,7 +1244,7 @@ fun GlassSegmentedControl(
                     .background(if (ext.isDark) colors.surfaceContainerHigh else Color.White)
                     .border(
                         width = 0.6.dp,
-                        color = if (ext.isDark) Color.White.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.18f),
+                        brush = glassEdgeBrush(ext.isDark),
                         shape = CircleShape,
                     ),
             )
@@ -1266,14 +1264,11 @@ fun GlassSegmentedControl(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        FitText(
                             text = label,
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (active) colors.onSurface else colors.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

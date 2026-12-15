@@ -184,7 +184,8 @@ fun FloatingNavDock(
 
         Row(
             modifier = Modifier
-                .widthIn(max = if (tabs.size <= 2) 340.dp else 440.dp)
+                // 分頁少時也撐滿寬度：加號貼齊右側，和上方卡片的左右邊界對齊
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .padding(horizontal = hPad + 8.dp, vertical = if (compact) 8.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
@@ -194,7 +195,7 @@ fun FloatingNavDock(
             val dockGlassTint = if (isPureGlass) {
                 Color.White.copy(alpha = if (ext.isDark) 0.11f else 0.58f)
             } else if (ext.isDark) {
-                Color(0xFF1F2421).copy(alpha = 0.44f)
+                Color.White.copy(alpha = 0.08f)
             } else {
                 Color(0xFFF6F8F6).copy(alpha = 0.56f)
             }
@@ -216,12 +217,8 @@ fun FloatingNavDock(
                 }
             }
             val innerTopSheen = remember(ext.isDark) {
-                Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (ext.isDark) 0.025f else 0.10f),
-                    0.07f to Color.Transparent,
-                    0.86f to Color.Transparent,
-                    1.00f to Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.24f),
-                )
+                // 不再用上下直線漸層（在圓形上會變成一條水平光帶），亮邊交給沿形狀的切邊光
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
             }
 
             if (isLeftHandMode) {
@@ -241,7 +238,7 @@ fun FloatingNavDock(
                 shape = CircleShape,
                 tint = dockGlassTint,
                 blurRadius = 26.dp,
-                borderOverride = BorderStroke(0.8.dp, dockRimBrush),
+                borderOverride = null, // 用沿形狀的玻璃切邊，不用直線漸層描邊
                 shadowElevation = 10.dp,
                 showGlossyHighlight = false,
                 modifier = Modifier
@@ -394,7 +391,7 @@ private fun DockNavItem(
             tint = contentColor,
             modifier = Modifier.size(19.dp),
         )
-        Text(
+        FitText(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.5.sp,
@@ -402,8 +399,6 @@ private fun DockNavItem(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -476,7 +471,7 @@ private fun QuickAddSquircleFab(
         tint = dockGlassTint,
         blurRadius = 26.dp,
         shadowElevation = 10.dp,
-        borderOverride = BorderStroke(1.dp, dockRimBrush),
+        borderOverride = null, // 圓形加號：邊緣光沿著圓弧走
         showGlossyHighlight = false,
         modifier = modifier
             .size(52.dp)
