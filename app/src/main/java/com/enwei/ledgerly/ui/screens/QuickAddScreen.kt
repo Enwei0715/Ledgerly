@@ -226,6 +226,8 @@ fun QuickAddScreen(
     initialDateIso: String = "",
     initialTimeText: String = "",
     initialNote: String = "",
+    initialContact: String = "",
+    initialLent: Boolean = true,
     recentMerchants: List<String> = listOf("7-ELEVEN", "全聯福利中心", "星巴克", "台北捷運"),
     onAddCategory: (isIncome: Boolean, mainName: String, subName: String) -> Unit = { _, _, _ -> },
     onDeleteCategory: (isIncome: Boolean, subName: String) -> Unit = { _, _ -> },
@@ -361,7 +363,7 @@ fun QuickAddScreen(
             .map { it.key }
             .toList()
     }
-    var iouLent by remember { mutableStateOf(true) }
+    var iouLent by remember { mutableStateOf(initialLent) }
     // 分帳：支出時可勾選一起分攤的好友，由我先付全額，其餘自動記成好友欠款
     var splitOn by remember { mutableStateOf(false) }
     var splitFriends by remember { mutableStateOf(listOf<String>()) }
@@ -416,8 +418,8 @@ fun QuickAddScreen(
         val rate = if (totalEntered > 0.0) totalTwd / totalEntered else 1.0
         return shares.joinToString("\u001F") { (n, m) -> n + "\u001E" + kotlin.math.round(m * rate).toLong() }
     }
-    var iouContact by remember(state.friends) {
-        mutableStateOf(state.friends.firstOrNull()?.name ?: "好友")
+    var iouContact by remember(state.friends, initialContact) {
+        mutableStateOf(initialContact.ifBlank { state.friends.firstOrNull()?.name ?: "好友" })
     }
     var iouAccount by remember(accountNames, initialAccount) {
         mutableStateOf(initialAccount.takeIf { it.isNotBlank() && it in accountNames } ?: accountNames.first())

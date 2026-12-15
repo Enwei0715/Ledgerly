@@ -173,6 +173,9 @@ private sealed interface SheetPopup {
         val dateIso: String = "",
         val timeText: String = "",
         val note: String = "",
+        /** 編輯借貸時：原本的對象與方向 */
+        val contact: String = "",
+        val lent: Boolean = true,
     ) : SheetPopup
 
     data object PendingReview : SheetPopup
@@ -544,6 +547,8 @@ private fun MainRoot(
         dateIso: String = "",
         timeText: String = "",
         note: String = "",
+        contact: String = "",
+        lent: Boolean = true,
     ) {
         quickAddOpenedTick++
         pushPopup(
@@ -558,6 +563,8 @@ private fun MainRoot(
                 dateIso = dateIso,
                 timeText = timeText,
                 note = note,
+                contact = contact,
+                lent = lent,
             ),
         )
     }
@@ -677,6 +684,8 @@ private fun MainRoot(
                                         dateIso = tx.dateIso,
                                         timeText = tx.timeText,
                                         note = tx.note,
+                                        contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
+                                        lent = tx.isOwedToYou,
                                     )
     }
     CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator, com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn) {
@@ -814,6 +823,8 @@ private fun MainRoot(
                                         dateIso = tx.dateIso,
                                         timeText = tx.timeText,
                                         note = tx.note,
+                                        contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
+                                        lent = tx.isOwedToYou,
                                     )
                                 },
                                 onHeroAnchorBounds = { rect ->
@@ -839,11 +850,12 @@ private fun MainRoot(
                                         (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
                                     viewModel.deleteTransaction(uiTx.id) { deletedEntity ->
                                         scope.launch {
-                                            val res = snackbarHostState.showSnackbar(
+                                            // 復原固定留 8 秒，不受系統無障礙設定縮短
+                                            val res = kotlinx.coroutines.withTimeoutOrNull(8000) { snackbarHostState.showSnackbar(
                                                 message = if (isSnackZh) "已刪除 ${uiTx.title}" else "Deleted ${uiTx.title}",
                                                 actionLabel = if (isSnackZh) "復原" else "Undo",
-                                                duration = SnackbarDuration.Short,
-                                            )
+                                                duration = SnackbarDuration.Indefinite,
+                                            ) }
                                             if (res == SnackbarResult.ActionPerformed) {
                                                 viewModel.restoreTransaction(deletedEntity)
                                             }
@@ -854,11 +866,12 @@ private fun MainRoot(
                                     val zh = state.settings.language != 2
                                     viewModel.deleteTransactions(list.map { it.id }) { gone ->
                                         scope.launch {
-                                            val res = snackbarHostState.showSnackbar(
+                                            // 復原固定留 8 秒，不受系統無障礙設定縮短
+                                            val res = kotlinx.coroutines.withTimeoutOrNull(8000) { snackbarHostState.showSnackbar(
                                                 message = if (zh) "已刪除 ${gone.size} 筆" else "Deleted ${gone.size}",
                                                 actionLabel = if (zh) "復原" else "Undo",
-                                                duration = SnackbarDuration.Long,
-                                            )
+                                                duration = SnackbarDuration.Indefinite,
+                                            ) }
                                             if (res == SnackbarResult.ActionPerformed) viewModel.restoreTransactions(gone)
                                         }
                                     }
@@ -1205,6 +1218,8 @@ private fun MainRoot(
                                 dateIso = tx.dateIso,
                                 timeText = tx.timeText,
                                 note = tx.note,
+                                contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
+                                lent = tx.isOwedToYou,
                             )
                         },
                         onClose = popPopup,
@@ -1362,6 +1377,8 @@ private fun MainRoot(
                         initialDateIso = q.dateIso,
                         initialTimeText = q.timeText,
                         initialNote = q.note,
+                        initialContact = q.contact,
+                        initialLent = q.lent,
                         recentMerchants = viewModel.recentMerchantPresets(),
                         onAddCategory = { isIncome, mainName, subName ->
                             viewModel.addCustomCategory(isIncome, mainName, subName)
