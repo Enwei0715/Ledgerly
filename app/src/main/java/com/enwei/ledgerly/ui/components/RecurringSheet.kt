@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.LedgerlyApp
 import com.enwei.ledgerly.core.Frequency
 import com.enwei.ledgerly.core.Money
@@ -81,9 +82,9 @@ fun RecurringSheet(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(tr("固定收支"), style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+            Text(tr("固定收支"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
             Text(
                 tr("房租、訂閱、薪水這類每期都一樣的收支，到了日子會自動記一筆，不用每次手動輸入。"),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

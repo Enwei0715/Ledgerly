@@ -1273,11 +1273,11 @@ fun LedgerHomeScreen(
                     }
                 } else state.accounts.filter { !it.raw.archived }.map { Opt(it.id, it.name, "", Icons.Rounded.AccountBalanceWallet) }
                 GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
                             if (batchPick == 1) strings.tr("改成哪個分類？", "Move to which category?", "どの分類に変更しますか？")
                             else strings.tr("改成哪個帳戶？", "Move to which account?", "どの口座に変更しますか？"),
-                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface,
                         )
                         Text(
                             strings.tr("會套用到已選的 ${selectedIds.size} 筆", "Applies to ${selectedIds.size} selected", "選択した ${selectedIds.size} 件に適用"),
@@ -1286,7 +1286,7 @@ fun LedgerHomeScreen(
                         )
                         Column(
                             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             options.chunked(2).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1349,7 +1349,7 @@ fun LedgerHomeScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1357,7 +1357,7 @@ fun LedgerHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tx.title, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+                        Text(tx.title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
                         // 日期一行、分類與帳戶一行：金額很長時也不會把「現金」拆成兩行
                         Text(
                             text = "${tx.dateIso} ${tx.timeText}",
@@ -1472,12 +1472,12 @@ fun LedgerHomeScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
                     text = if (isBudgetZh) "編輯本月預算 (${state.settings.baseCurrency})" else "Edit Monthly Budget (${state.settings.baseCurrency})",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
                 BudgetWheelPicker(

@@ -83,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.enwei.ledgerly.data.CategoryEntity
 import com.enwei.ledgerly.data.TxnType
@@ -195,8 +196,8 @@ fun CategoryManagerModal(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Header matching QuickAdd's Category Sheet ("類別管理" + Main Add + Edit/Done toggle)
             Row(
@@ -210,7 +211,7 @@ fun CategoryManagerModal(
                     } else {
                         if (editMode) "Edit Categories" else "Categories"
                     },
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
                 Row(
@@ -802,12 +803,12 @@ fun CategoryManagerModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
                     text = strings.tr("確認刪除類別？", "Delete Categories?", "分類を削除しますか？"),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
                 Text(

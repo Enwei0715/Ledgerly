@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.net.AdbUnlock
 import com.enwei.ledgerly.net.AdbUnlock.UnlockState
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
@@ -71,12 +72,12 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
 
     GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
                 strings.tr("讓帳理讀得到被隱藏的付款通知", "Let Ledgerly read hidden payment notifications", "非表示の支払い通知を読めるようにする"),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface,
             )
             Text(
                 strings.tr(

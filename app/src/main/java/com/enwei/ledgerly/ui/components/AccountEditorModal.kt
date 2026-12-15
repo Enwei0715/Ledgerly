@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.core.Money
 import com.enwei.ledgerly.data.AccountEntity
 import com.enwei.ledgerly.data.AccountType
@@ -164,7 +165,7 @@ fun AccountEditorModal(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 22.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             topHint?.invoke()
@@ -175,7 +176,7 @@ fun AccountEditorModal(
             ) {
                 Text(
                     text = if (isEditMode) (strings.tr("編輯帳戶資訊", "Edit Account", "口座を編集")) else strings.addAccount,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
                 )

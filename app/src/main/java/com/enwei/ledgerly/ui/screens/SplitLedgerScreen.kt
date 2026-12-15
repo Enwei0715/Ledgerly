@@ -880,12 +880,12 @@ fun SplitLedgerScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
                     text = strings.tr("新增分帳", "New Split", "割り勘を追加"),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
                 SplitFrostedField(
@@ -1034,7 +1034,7 @@ fun SplitLedgerScreen(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                         participants.forEachIndexed { idx, name ->
                             // 點整列就能輸入，不必準準點到數字上
                             val fr = remember(name) { androidx.compose.ui.focus.FocusRequester() }
@@ -1182,8 +1182,8 @@ fun SplitLedgerScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1192,7 +1192,7 @@ fun SplitLedgerScreen(
                 ) {
                     Text(
                         text = strings.tr("雲端好友與 QR Code", "Cloud Friends & QR", "クラウドの友だちと QR"),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                         color = colors.onSurface,
                     )
                     if (state.friendSyncBusy) {

@@ -1438,7 +1438,7 @@ fun StocksScreen(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1650,8 +1650,8 @@ fun StocksScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1661,7 +1661,7 @@ fun StocksScreen(
                     Column {
                         Text(
                             text = strings.tr("券商手續費設定", "Broker Fee Settings", "証券手数料の設定"),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             color = colors.onSurface,
                         )
                         Text(
@@ -2318,10 +2318,10 @@ private fun StockAddSheet(
     GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(strings.tr("新增交易", "Add trade", "取引を追加"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface, modifier = Modifier.weight(1f))
+                Text(strings.tr("新增交易", "Add trade", "取引を追加"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface, modifier = Modifier.weight(1f))
                 androidx.compose.material3.TextButton(onClick = { showImportHelp = true }) {
                     Text(strings.tr("匯入", "Import", "取込"), color = colors.onSurfaceVariant)
                 }

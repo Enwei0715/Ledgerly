@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -1087,6 +1088,84 @@ fun GlassFilterPill(
                 .padding(horizontal = horizontalPadding, vertical = 7.dp),
         )
     }
+}
+
+/** 彈出介面的標題列，和待審核一樣：大標題靠左，右邊可放膠囊或按鈕，下方可加一行說明 */
+@Composable
+fun SheetTitle(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            trailing()
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+/** 彈出介面裡的一組內容：上面一個小標，下面一張和待審核一樣的玻璃卡片，內距寬鬆 */
+@Composable
+fun SheetSection(
+    label: String? = null,
+    modifier: Modifier = Modifier,
+    spacing: androidx.compose.ui.unit.Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val ext = LedgerlyTheme.colors
+    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        com.enwei.ledgerly.ui.effects.FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                content = content,
+            )
+        }
+    }
+}
+
+/** 彈出介面的內文：左右 20dp、區塊間 16dp、內容太長可以捲動 */
+@Composable
+fun ColumnScope.SheetBody(
+    modifier: Modifier = Modifier,
+    scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(scroll)
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
+    )
 }
 
 /** 刪除前的確認：標題寫要刪的東西，說明寫刪掉後的影響 */

@@ -1801,8 +1801,8 @@ fun StockDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1811,7 +1811,7 @@ fun StockDetailScreen(
                         ) {
                             Text(
                                 text = strings.tr("自訂技術指標參數", "Indicator Settings", "テクニカル指標の設定"),
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             )
                             TextButton(
                                 onClick = {
@@ -1928,8 +1928,8 @@ fun StockDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1938,7 +1938,7 @@ fun StockDetailScreen(
                         ) {
                             Text(
                                 text = "${stock.ticker} ${strings.tr("價格警示", "Price Alert", "価格アラート")}",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             )
                             Switch(checked = enabled, onCheckedChange = { enabled = it })
                         }

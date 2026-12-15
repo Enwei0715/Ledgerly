@@ -341,9 +341,10 @@ fun AccountDetailScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
+                            var showAdjust by remember { mutableStateOf(false) }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -367,7 +368,6 @@ fun AccountDetailScreen(
                                     )
                                 }
 
-                                var showAdjust by remember { mutableStateOf(false) }
                                 if (showAdjust) {
                                     var actual by remember { mutableStateOf("") }
                                     com.enwei.ledgerly.ui.components.GlassAlertDialog(
@@ -398,39 +398,54 @@ fun AccountDetailScreen(
                                         dismissButton = { androidx.compose.material3.TextButton(onClick = { showAdjust = false }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } },
                                     )
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SlimActionPill(
+                            }
+
+                            // 信用卡：顯示用了多少額度、還能刷多少
+                            val limitMinor = selectedAcc.raw.creditLimit
+                            if (selectedAcc.raw.type == com.enwei.ledgerly.data.AccountType.CREDIT_CARD && limitMinor > 0) {
+                                val limit = com.enwei.ledgerly.core.Money.fromMinor(limitMinor).toDouble()
+                                val used = kotlin.math.abs(minOf(selectedAcc.balance, 0.0))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            strings.tr("可用額度 ", "Available ", "利用可能 ") + if (masked) "••••" else strings.money(limit - used),
+                                            style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurface,
+                                        )
+                                        Text(
+                                            strings.tr("額度 ", "Limit ", "限度額 ") + if (masked) "••••" else strings.compact(limit),
+                                            style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { (used / limit).toFloat().coerceIn(0f, 1f) },
+                                        color = accentPrimary,
+                                        trackColor = colors.onSurface.copy(alpha = 0.10f),
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                                    )
+                                }
+                            }
+
+                            // 兩個動作並排、一樣大：次要的調整餘額在左，主要的轉帳在右
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.OutlinedButton(
                                     onClick = { showAdjust = true },
-                                    containerColor = colors.onSurface.copy(alpha = 0.08f),
-                                    horizontalPadding = 11.dp,
-                                    verticalPadding = 6.dp,
+                                    shape = CircleShape,
+                                    border = BorderStroke(0.8.dp, colors.onSurface.copy(alpha = 0.22f)),
+                                    modifier = Modifier.weight(1f).height(42.dp),
                                 ) {
-                                    Text(
-                                        text = strings.tr("調整餘額", "Adjust", "残高調整"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onSurface,
-                                    )
+                                    Icon(Icons.Rounded.Edit, null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
                                 }
-                                SlimActionPill(
+                                androidx.compose.material3.Button(
                                     onClick = { onTransferFromAccount(selectedAcc.name) },
-                                    containerColor = accentPrimary,
-                                    horizontalPadding = 11.dp,
-                                    verticalPadding = 6.dp,
+                                    shape = CircleShape,
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accentPrimary, contentColor = accentOnPrimary),
+                                    modifier = Modifier.weight(1f).height(42.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SwapHoriz,
-                                        contentDescription = null,
-                                        tint = accentOnPrimary,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Text(
-                                        text = strings.transfer,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accentOnPrimary,
-                                    )
-                                }
+                                    Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.transfer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                 }
                             }
 

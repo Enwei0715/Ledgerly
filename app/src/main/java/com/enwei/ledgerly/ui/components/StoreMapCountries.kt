@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.core.places.StoreMapFile
 import com.enwei.ledgerly.core.places.StoreMapIndex
 import com.enwei.ledgerly.net.FeedClient
@@ -143,8 +144,8 @@ fun StoreMapCountriesSheet(onDismiss: () -> Unit) {
         if (c == null) failed = true else catalog = c.countries
     }
     GlassModalSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(s.tr("商店地圖", "Store maps", "店舗マップ"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(s.tr("商店地圖", "Store maps", "店舗マップ"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp))
             Text(
                 s.tr(
                     "出國時下載當地的地圖，記帳時就能在手機上找到附近店名，不需要連網查詢，位置也不會上傳。台灣的地圖會自動在 Wi-Fi 下更新。",
