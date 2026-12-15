@@ -769,7 +769,7 @@ fun StatisticsMapScreen(
                                     Canvas(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .pointerInput(slices) {
+                                            .pointerInput(slices, pickedSubs) {
                                                 detectTapGestures { offset ->
                                                     val cx = size.width / 2f
                                                     val cy = size.height / 2f

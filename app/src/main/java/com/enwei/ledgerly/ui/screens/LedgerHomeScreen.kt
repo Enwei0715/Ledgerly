@@ -317,12 +317,16 @@ fun LedgerHomeScreen(
                         if (isPageActive) listState.scrollToItem(0)
                     }
                     // 新增一筆後：捲到那一天，讓新的那筆出現在畫面上，並短暫亮一下
+                    // 只在「剛從記一筆回來」的幾秒內才這樣做：切換月份、背景自動記帳進來時不會把清單拉走
                     val newestId = remember(state.monthTransactions) { state.monthTransactions.maxOfOrNull { it.id } }
-                    var lastNewest by remember { mutableStateOf<Long?>(null) }
-                    LaunchedEffect(newestId) {
+                    var lastNewest by remember(state.selectedPeriodLabel) { mutableStateOf<Long?>(null) }
+                    var backFromPopupAt by remember { mutableStateOf(0L) }
+                    LaunchedEffect(isForeground) { if (isForeground) backFromPopupAt = android.os.SystemClock.uptimeMillis() }
+                    LaunchedEffect(newestId, state.selectedPeriodLabel) {
                         val prev = lastNewest
                         lastNewest = newestId
-                        if (prev != null && newestId != null && newestId > prev) {
+                        val justAdded = !isForeground || android.os.SystemClock.uptimeMillis() - backFromPopupAt < 4000
+                        if (justAdded && prev != null && newestId != null && newestId > prev) {
                             val tx = state.monthTransactions.firstOrNull { it.id == newestId } ?: return@LaunchedEffect
                             val g = groupedByDate.indexOfFirst { it.key == tx.dateIso }
                             if (g >= 0) {
