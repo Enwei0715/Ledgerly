@@ -1496,6 +1496,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** App 開著時定時檢查好友的共用帳（不顯示訊息）：對方記的分帳幾秒內就會出現 */
+    suspend fun pollFriendsQuietly() {
+        if (Cloud.user.value == null || !Cloud.configured || friendSyncBusyState.value) return
+        withContext(Dispatchers.IO) { runCatching { Friends.sync() } }
+    }
+
     fun refreshFriends() {
         if (friendSyncBusyState.value) return
         viewModelScope.launch {

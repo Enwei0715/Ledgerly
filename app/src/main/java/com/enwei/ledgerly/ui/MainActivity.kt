@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -699,6 +700,16 @@ private fun MainRoot(
                                         contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
                                         lent = tx.isOwedToYou,
                                     )
+    }
+    // App 在前景時每 15 秒同步一次好友共用帳，對方記的分帳不用等背景排程（最快 15 分鐘）
+    val friendPollOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(friendPollOwner) {
+        friendPollOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.pollFriendsQuietly()
+                kotlinx.coroutines.delay(15_000)
+            }
+        }
     }
     CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator, com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn) {
     Box(

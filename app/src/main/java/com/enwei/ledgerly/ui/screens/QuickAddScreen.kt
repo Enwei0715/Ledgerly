@@ -95,6 +95,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -374,6 +376,8 @@ fun QuickAddScreen(
     // 分帳：支出時可勾選一起分攤的好友，由我先付全額，其餘自動記成好友欠款
     var splitOn by remember { mutableStateOf(false) }
     var splitFriends by remember { mutableStateOf(listOf<String>()) }
+    // 改了 App 好友對應後，用來重新讀取對應關係
+    var friendLinkTick by remember { mutableIntStateOf(0) }
     // 自訂金額：好友名字 → 輸入的金額字串（與畫面輸入的幣別相同）；沒填的人平分剩下的錢
     var splitCustom by remember { mutableStateOf(mapOf<String, String>()) }
 
@@ -1568,8 +1572,10 @@ fun QuickAddScreen(
 
                                                 if ((mode == "Expense" || mode == "Income") && splitOn) {
                                                     // 分帳開啟：第二列換成好友多選，由先前選好的帳戶付全額
-                                                    val splitPool = remember(state.friends, splitFriends) {
-                                                        val base = state.friends.map { it.name }.ifEmpty { listOf("好友", "同學", "同事", "家人") }
+                                                    val splitPool = remember(state.friends, splitFriends, state.cloudFriends, friendLinkTick) {
+                                                        // 已對應 App 好友的排前面（分帳會同步給對方）
+                                                        val base = state.friends.sortedBy { if (com.enwei.ledgerly.data.Friends.uidOf(it.accountId) != null) 0 else 1 }
+                                                            .map { it.name }.ifEmpty { listOf("好友", "同學", "同事", "家人") }
                                                         (splitFriends.filter { it !in base } + base).distinct()
                                                     }
                                                     QuickPickRow(
@@ -2676,6 +2682,76 @@ fun QuickAddScreen(
                                 }
                             }
                             repeat(4 - rowNames.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    // App 好友對應：選好友之後，這位往來對象的分帳會同步到對方手機
+                    val appFriends = state.cloudFriends.filter { it.accepted }
+                    if (multi && appFriends.isNotEmpty()) {
+                        Text(
+                            text = strings.tr("App 好友對應（分帳會同步到對方手機）", "App friends (splits sync to their phone)", "アプリの友達（割り勘が相手に同期されます）"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sheetSubtle,
+                            modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                        )
+                        appFriends.forEach { f ->
+                            val linkedId = remember(f.uid, friendLinkTick) { com.enwei.ledgerly.data.Friends.personOf(f.uid) }
+                            val linkedName = state.friends.firstOrNull { it.accountId == linkedId }?.name
+                            var menuOpen by remember(f.uid) { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Cloud, null, tint = accentPrimary, modifier = Modifier.size(16.dp))
+                                Text(f.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = sheetFg, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("→", color = sheetSubtle)
+                                Box {
+                                    Surface(
+                                        onClick = { haptics.tap(); menuOpen = true },
+                                        modifier = Modifier.height(36.dp),
+                                        shape = CircleShape,
+                                        color = glassPillTint,
+                                        border = BorderStroke(0.6.dp, pillGlassRim),
+                                    ) {
+                                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(linkedName ?: strings.tr("選擇對象", "Choose", "選択"), style = MaterialTheme.typography.labelMedium, color = sheetFg, maxLines = 1)
+                                            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = sheetSubtle, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        state.friends.forEach { person ->
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = { Text(person.name) },
+                                                onClick = {
+                                                    haptics.tap()
+                                                    com.enwei.ledgerly.data.Friends.link(person.accountId, f.uid)
+                                                    friendLinkTick++
+                                                    menuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                // 一鍵加入分帳
+                                if (linkedName != null) {
+                                    val inSplit = linkedName in splitFriends
+                                    Surface(
+                                        onClick = {
+                                            haptics.tap()
+                                            splitFriends = if (inSplit) splitFriends - linkedName else splitFriends + linkedName
+                                        },
+                                        modifier = Modifier.height(36.dp),
+                                        shape = CircleShape,
+                                        color = if (inSplit) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
+                                        border = if (inSplit) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
+                                    ) {
+                                        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                            Text(if (inSplit) strings.tr("已加入", "Added", "追加済み") else strings.tr("加入", "Add", "追加"), style = MaterialTheme.typography.labelMedium, color = sheetFg)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (multi && splitFriends.isNotEmpty()) {
