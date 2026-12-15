@@ -259,15 +259,22 @@ fun AccountEditorModal(
                 }
             }
 
+            // 和待審核一樣：每一段各自一張玻璃卡片
+            val nameField: @Composable () -> Unit = {
+                AccountFormField(
+                    label = strings.tr("帳戶名稱", "Account Name", "口座名"),
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = strings.tr("輸入帳戶名稱", "Enter account name", "口座名を入力"),
+                    isDark = ext.isDark,
+                )
+            }
             val formScroll = rememberScrollState()
-            com.enwei.ledgerly.ui.effects.FrostedGlassCard(
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, top = 18.dp, bottom = 6.dp)
+                    .weight(1f, fill = false)
+                    .padding(top = 2.dp, bottom = 6.dp)
                     .verticalEdgeFeather(
                         topFade = 18.dp,
                         bottomFade = 44.dp,
@@ -277,29 +284,20 @@ fun AccountEditorModal(
                     .verticalScrollbar(formScroll, endInset = 0.dp)
                     .verticalScroll(formScroll)
                     // 右邊留一條給捲軸，欄位不會被它壓到
-                    .padding(end = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AccountSectionLabel(
-                    title = strings.tr("基本資訊", "Basic Info", "基本情報"),
-                    accentColor = accentPrimary,
-                )
-                AccountFormField(
-                    label = strings.tr("帳戶名稱", "Account Name", "口座名"),
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = strings.tr("輸入帳戶名稱", "Enter account name", "口座名を入力"),
-                    isDark = ext.isDark,
-                )
 
                 AnimatedContent(
                     targetState = selectedType,
                     transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
                     label = "account_editor_fields",
                 ) { curType ->
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (curType) {
                             AccountType.CREDIT_CARD -> {
+                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 // 發卡銀行：點一下帶入名稱
                                 ScrollHintRow {
                                     items(CARD_ISSUERS) { bank ->
@@ -330,14 +328,8 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                HorizontalDivider(
-                                    thickness = 0.6.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                )
-                                AccountSectionLabel(
-                                    title = strings.tr("額度與帳期", "Credit Limit & Cycle", "限度額と締め日"),
-                                    accentColor = accentPrimary,
-                                )
+                                }
+                                SheetSection(strings.tr("額度與帳期", "Credit Limit & Cycle", "限度額と締め日")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
                                         label = strings.tr("信用額度", "Credit Limit", "利用限度額"),
@@ -380,18 +372,11 @@ fun AccountEditorModal(
                                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                                     )
                                 }
+                                }
                                 val autopayOptions = remember(state.cashAndBankAccounts, editing?.id) {
                                     state.cashAndBankAccounts.filter { it.id != editing?.id }
                                 }
-                                if (autopayOptions.isNotEmpty()) {
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                    )
-                                    AccountSectionLabel(
-                                        title = strings.tr("自動扣繳", "Auto-Pay", "自動引き落とし"),
-                                        accentColor = accentPrimary,
-                                    )
+                                if (autopayOptions.isNotEmpty()) SheetSection(strings.tr("自動扣繳", "Auto-Pay", "自動引き落とし")) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -445,6 +430,8 @@ fun AccountEditorModal(
                             }
 
                             AccountType.BANK, AccountType.BROKERAGE -> {
+                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
                                         label = strings.tr("期初餘額 ($currencyCode)", "Initial Balance ($currencyCode)", "初期残高 ($currencyCode)"),
@@ -465,15 +452,8 @@ fun AccountEditorModal(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                if (curType == AccountType.BROKERAGE) {
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                                    )
-                                    AccountSectionLabel(
-                                        title = strings.tr("證券費率", "Brokerage Fee", "証券手数料"),
-                                        accentColor = accentPrimary,
-                                    )
+                                }
+                                if (curType == AccountType.BROKERAGE) SheetSection(strings.tr("證券費率", "Brokerage Fee", "証券手数料")) {
                                     ScrollHintRow {
                                         items(BROKER_PRESETS) { b ->
                                             GlassFilterPill(
@@ -497,7 +477,8 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> {
+                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
                                         label = strings.tr("期初儲值餘額 ($currencyCode)", "Initial Balance", "初期チャージ残高 ($currencyCode)"),
@@ -520,7 +501,8 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.LOAN -> {
+                            AccountType.LOAN -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     listOf(
                                         true to strings.tr("別人欠我", "Owed to Me", "貸している"),
@@ -561,7 +543,8 @@ fun AccountEditorModal(
                                 )
                             }
 
-                            AccountType.CASH, AccountType.OTHER -> {
+                            AccountType.CASH, AccountType.OTHER -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                nameField()
                                 AccountFormField(
                                     label = strings.tr("期初金額 ($currencyCode)", "Initial Amount ($currencyCode)", "初期金額 ($currencyCode)"),
                                     value = balanceStr,
@@ -572,15 +555,7 @@ fun AccountEditorModal(
                                 )
                             }
                         }
-
-                        HorizontalDivider(
-                            thickness = 0.6.dp,
-                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.38f),
-                        )
-                        AccountSectionLabel(
-                            title = strings.tr("補充說明與設定", "Notes & Preferences", "メモと設定"),
-                            accentColor = accentPrimary,
-                        )
+                        SheetSection(strings.tr("補充說明與設定", "Notes & Preferences", "メモと設定")) {
                         AccountFormField(
                             label = strings.tr("說明 / 銀行與備註", "Description / Notes", "説明／銀行とメモ"),
                             value = description,
@@ -626,10 +601,10 @@ fun AccountEditorModal(
                             }
 
                         }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                 }
-            }
             }
 
             // 表單比畫面長（例如信用卡）：提示下面還有欄位，點一下直接捲下去
