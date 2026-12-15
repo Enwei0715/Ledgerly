@@ -812,8 +812,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 }.filter { it.first.isNotBlank() }.distinctBy { it.first }
                 if (named.isNotEmpty()) {
                     val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
-                    val wanted = named.map { (n, m) -> n to (m ?: equalEach) }
-                    if (wanted.sumOf { it.second } <= minor) {
+                    // 換算外幣時每人四捨五入，加總可能比總額多幾塊：依序夾回總額內，不要因此整筆變成沒分帳
+                    var room = minor
+                    val wanted = named.map { (n, m) -> val v = (m ?: equalEach).coerceIn(0L, room); room -= v; n to v }
+                    if (wanted.any { it.second > 0 }) {
                         val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
                         val type = if (income) TxnType.INCOME else TxnType.EXPENSE
                         val catId = resolveOrCreateCategory(type, catMain, catSub)
@@ -1099,8 +1101,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             }.filter { it.first.isNotBlank() }.distinctBy { it.first }
             if (named.isEmpty()) return@launch
             val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(minor, named.size).first
-            val wanted = named.map { (n, m) -> n to (m ?: equalEach) }
-            if (wanted.sumOf { it.second } > minor) return@launch
+            var room = minor
+            val wanted = named.map { (n, m) -> val v = (m ?: equalEach).coerceIn(0L, room); room -= v; n to v }
             val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
             val type = if (kind == "SPLIT_IN") TxnType.INCOME else TxnType.EXPENSE
             val allAccs = repo.db.accounts().all().filter { !it.archived }

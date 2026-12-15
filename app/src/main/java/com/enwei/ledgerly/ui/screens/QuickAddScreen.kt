@@ -1580,7 +1580,7 @@ fun QuickAddScreen(
                                                         rim = pillGlassRim,
                                                         textColor = colors.onSurface,
                                                         subtleColor = colors.onSurfaceVariant,
-                                                        allLabel = strings.tr("分攤方式", "Split by", "分担方法"),
+                                                        allLabel = strings.tr("分攤", "Split", "分担"),
                                                         allTag = "split_friends_all",
                                                         onPick = { name ->
                                                             haptics.tap()
