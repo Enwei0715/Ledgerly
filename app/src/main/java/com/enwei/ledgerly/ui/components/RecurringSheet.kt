@@ -112,7 +112,14 @@ fun RecurringSheet(
                                     onCheckedChange = { on -> scope.launch { repo.saveRecurring(r.copy(enabled = on)) } },
                                     colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = onAccent),
                                 )
-                                IconButton(onClick = { scope.launch { repo.deleteRecurring(r.id) } }) {
+                                var askDelete by remember(r.id) { mutableStateOf(false) }
+                                if (askDelete) ConfirmDeleteDialog(
+                                    title = tr("刪除「") + r.name + tr("」？"),
+                                    message = tr("之後不會再自動記這筆，已經記下的交易會保留。"),
+                                    onConfirm = { scope.launch { repo.deleteRecurring(r.id) } },
+                                    onDismiss = { askDelete = false },
+                                )
+                                IconButton(onClick = { askDelete = true }) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = tr("刪除"), tint = colors.onSurfaceVariant)
                                 }
                             }

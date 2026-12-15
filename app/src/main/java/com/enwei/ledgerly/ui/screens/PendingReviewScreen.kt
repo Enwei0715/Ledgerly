@@ -270,11 +270,7 @@ fun PendingReviewScreen(
                                 shape = CircleShape,
                                 haptic = HapticStyle.NONE,
                                 onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
+                                    com.enwei.ledgerly.notify.TxnNotificationListener.openSettings(context)
                                 },
                             ),
                         ) {
@@ -425,11 +421,7 @@ fun PendingReviewScreen(
                                 actionLabel = if (notifListenerGranted) null else strings.openNotifAccess,
                                 onAction = if (notifListenerGranted) null else {
                                     {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                            )
-                                        }
+                                        com.enwei.ledgerly.notify.TxnNotificationListener.openSettings(context)
                                     }
                                 },
                             )

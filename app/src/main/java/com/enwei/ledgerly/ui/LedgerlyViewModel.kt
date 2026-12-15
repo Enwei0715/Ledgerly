@@ -1896,21 +1896,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         return if (fromTx.isNotEmpty()) fromTx else listOf("7-ELEVEN", "全聯福利中心", "星巴克", "台北捷運")
     }
 
-    private fun iconKeyForCategory(sub: String, kind: String): String {
-        val s = sub.lowercase(Locale.ROOT)
-        return when {
-            kind == "TRANSFER" -> "swap_horiz"
-            kind == "IOU" -> "group"
-            kind == "INCOME" -> "payments"
-            "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
-            "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
-            "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
-            "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
-            "娛" in s || "電影" in s || "leisure" in s -> "movie"
-            "居" in s || "房租" in s || "水電" in s -> "home"
-            else -> "payments"
-        }
-    }
+    private fun iconKeyForCategory(sub: String, kind: String): String = categoryIconKey(sub, kind)
 
     private fun formatTimeAgo(diffMs: Long): String {
         val mins = (diffMs / 60_000L).coerceAtLeast(1L)
@@ -1994,5 +1980,22 @@ internal fun stockCurrencySymbol(sym: String): String {
         u.endsWith(".KS") || u.endsWith(".KQ") -> "₩"
         u.endsWith(".HK") -> "HK$"
         else -> "US$"
+    }
+}
+
+/** 分類名稱對應的圖示（交易列和選分類用同一套） */
+fun categoryIconKey(sub: String, kind: String): String {
+    val s = sub.lowercase(Locale.ROOT)
+    return when {
+        kind == "TRANSFER" -> "swap_horiz"
+        kind == "IOU" -> "group"
+        kind == "INCOME" -> "payments"
+        "咖啡" in s || "coffee" in s || "飲" in s -> "local_cafe"
+        "交通" in s || "捷運" in s || "commute" in s || "公車" in s -> "directions_subway"
+        "日用" in s || "購物" in s || "grocer" in s || "便利" in s -> "shopping_bag"
+        "餐" in s || "食" in s || "午" in s || "晚" in s || "早" in s || "food" in s -> "restaurant"
+        "娛" in s || "電影" in s || "leisure" in s -> "movie"
+        "居" in s || "房租" in s || "水電" in s -> "home"
+        else -> "payments"
     }
 }

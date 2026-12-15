@@ -167,8 +167,28 @@ class TxnNotificationListener : NotificationListenerService() {
             return flat.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
+        /** 直接開到帳理自己的開關；舊系統開清單並把帳理那一列標亮 */
         fun openSettings(context: Context) {
-            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val me = ComponentName(context, TxnNotificationListener::class.java)
+            val direct = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, me.flattenToString())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.isSuccess else false
+            if (!direct) runCatching {
+                context.startActivity(highlight(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), me.flattenToString()))
+            }
+        }
+
+        /** 系統設定頁打開後，把指定的那一項捲到畫面中並短暫標亮（Pixel 與多數 AOSP 系統支援） */
+        fun highlight(intent: Intent, key: String): Intent {
+            val args = android.os.Bundle().apply { putString(":settings:fragment_args_key", key) }
+            return intent
+                .putExtra(":settings:fragment_args_key", key)
+                .putExtra(":settings:show_fragment_args", args)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 }

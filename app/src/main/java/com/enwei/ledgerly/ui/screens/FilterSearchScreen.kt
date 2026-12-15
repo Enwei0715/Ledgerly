@@ -243,7 +243,7 @@ fun FilterSearchScreen(
             ) {
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
-                    tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.54f) else Color(0xFFF3F6F3).copy(alpha = 0.68f),
+                    tint = com.enwei.ledgerly.ui.components.themedPanel(0.54f, 0.68f),
                     blurRadius = 26.dp,
                     borderHighlightAlpha = glassBorderAlpha,
                     shadowElevation = 12.dp,

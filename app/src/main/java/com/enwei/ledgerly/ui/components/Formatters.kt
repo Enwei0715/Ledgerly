@@ -292,11 +292,11 @@ fun formatNt(
     currencySymbol: String = "NT$",
 ): String {
     if (masked) return "$currencySymbol ••••••"
-    val rounded = amount.roundToLong()
-    val formatted = intFormatter.format(abs(rounded))
+    val cents = Math.round(amount * 100.0)
+    val formatted = amountText(cents)
     return when {
-        rounded < 0 -> "-$currencySymbol $formatted"
-        signed && rounded > 0 -> "+$currencySymbol $formatted"
+        cents < 0 -> "-$currencySymbol $formatted"
+        signed && cents > 0 -> "+$currencySymbol $formatted"
         else -> "$currencySymbol $formatted"
     }
 }
@@ -306,12 +306,24 @@ fun formatNtPrice(amount: Double, currencySymbol: String = "NT$"): String {
 }
 
 fun formatPlainNumber(amount: Double, signed: Boolean = false): String {
-    val rounded = amount.roundToLong()
-    val formatted = intFormatter.format(abs(rounded))
+    val cents = Math.round(amount * 100.0)
+    val formatted = amountText(cents)
     return when {
-        rounded < 0 -> "-$formatted"
-        signed && rounded > 0 -> "+$formatted"
+        cents < 0 -> "-$formatted"
+        signed && cents > 0 -> "+$formatted"
         else -> formatted
+    }
+}
+
+/** 整數金額照舊不帶小數；有小數（如 12.5、0.99）才顯示，最多兩位 */
+private fun amountText(cents: Long): String {
+    val a = abs(cents)
+    val whole = intFormatter.format(a / 100)
+    val frac = a % 100
+    return when {
+        frac == 0L -> whole
+        frac % 10 == 0L -> "$whole.${frac / 10}"
+        else -> "$whole.${frac.toString().padStart(2, '0')}"
     }
 }
 

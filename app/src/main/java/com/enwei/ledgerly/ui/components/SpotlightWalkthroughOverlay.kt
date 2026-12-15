@@ -157,7 +157,7 @@ fun WalkthroughPageHint(title: String, desc: String, modifier: Modifier = Modifi
     LiquidGlassSurface(
         shape = RoundedCornerShape(20.dp),
         blurRadius = 20.dp,
-        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.94f) else Color(0xFFF3F6F3).copy(alpha = 0.95f),
+        tint = com.enwei.ledgerly.ui.components.themedPanel(0.94f, 0.95f),
         borderOverride = BorderStroke(0.85.dp, accent.copy(alpha = 0.55f)),
         shadowElevation = 10.dp,
         showGlossyHighlight = false,
@@ -729,7 +729,7 @@ fun SpotlightWalkthroughOverlay(
             LiquidGlassSurface(
                 shape = RoundedCornerShape(24.dp),
                 blurRadius = 26.dp,
-                tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.94f) else Color(0xFFF3F6F3).copy(alpha = 0.95f),
+                tint = com.enwei.ledgerly.ui.components.themedPanel(0.94f, 0.95f),
                 borderOverride = BorderStroke(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.76f)),
                 shadowElevation = 12.dp,
                 showGlossyHighlight = false,

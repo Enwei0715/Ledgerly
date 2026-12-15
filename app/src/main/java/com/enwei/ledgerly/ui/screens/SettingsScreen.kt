@@ -2521,12 +2521,12 @@ fun SettingsScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = if (ext.isDark) Color(0xFF17191C) else Color(0xFFF6F8F6),
+                    color = com.enwei.ledgerly.ui.components.themedPanel(1f, 1f),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(pinName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                        Text(strings.tr("拖動地圖，讓中間的圖釘對準店家", "Drag the map so the centre pin sits on the shop", "地図を動かして中央のピンを店に合わせてください"),
+                        Text(strings.tr("可縮放、拖曳地圖，點一下店家的位置放上圖釘", "Zoom or drag the map, then tap the shop's spot", "地図を拡大・移動して、店の位置をタップしてください"),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(18.dp))) {
                             com.enwei.ledgerly.ui.components.LedgerlyTileMap(
@@ -2535,12 +2535,10 @@ fun SettingsScreen(
                                 fallbackCenter = lat0 to lon0,
                                 fallbackZoom = 17.0,
                                 showControls = true,
-                                onCenterChanged = { la, lo -> center = la to lo },
+                                onTapLocation = { la, lo -> haptics.tap(); center = la to lo },
+                                marker = center,
+                                markerColor = accentPrimary,
                                 modifier = Modifier.fillMaxSize(),
-                            )
-                            Icon(
-                                Icons.Rounded.LocationOn, contentDescription = null, tint = accentPrimary,
-                                modifier = Modifier.align(Alignment.Center).padding(bottom = 34.dp).size(36.dp),
                             )
                         }
                         Text("%.5f, %.5f".format(center.first, center.second), style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
@@ -2679,11 +2677,17 @@ fun SettingsScreen(
                                 color = colors.onSurfaceVariant,
                             )
                         }
+                        var askDelete by remember(name) { mutableStateOf(false) }
+                        if (askDelete) com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+                            title = strings.tr("刪除「$name」？", "Delete \"$name\"?", "「$name」を削除しますか？"),
+                            message = strings.tr("之後在這附近記帳時，就不會自動帶入這間店。", "This shop won't be suggested nearby any more.", "この店は候補に出なくなります。"),
+                            onConfirm = { PlaceHints.clearMerchantPin(name); pinRefreshTick++ },
+                            onDismiss = { askDelete = false },
+                        )
                         IconButton(
                             onClick = {
                                 haptics.tap()
-                                PlaceHints.clearMerchantPin(name)
-                                pinRefreshTick++
+                                askDelete = true
                             },
                             modifier = Modifier.size(28.dp),
                         ) {

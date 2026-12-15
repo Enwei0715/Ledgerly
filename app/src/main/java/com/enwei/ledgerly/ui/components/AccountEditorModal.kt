@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
@@ -163,8 +164,8 @@ fun AccountEditorModal(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 22.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             topHint?.invoke()
             Row(
@@ -258,10 +259,14 @@ fun AccountEditorModal(
             }
 
             val formScroll = rememberScrollState()
+            com.enwei.ledgerly.ui.effects.FrostedGlassCard(
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
+                    .padding(start = 18.dp, top = 18.dp, bottom = 6.dp)
                     .verticalEdgeFeather(
                         topFade = 18.dp,
                         bottomFade = 44.dp,
@@ -271,8 +276,8 @@ fun AccountEditorModal(
                     .verticalScrollbar(formScroll, endInset = 0.dp)
                     .verticalScroll(formScroll)
                     // 右邊留一條給捲軸，欄位不會被它壓到
-                    .padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(end = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 AccountSectionLabel(
                     title = strings.tr("基本資訊", "Basic Info", "基本情報"),
@@ -618,33 +623,12 @@ fun AccountEditorModal(
                                     }
                                 })
                             }
-                            if (state.accounts.size > 1) {
-                                HorizontalDivider(
-                                    thickness = 0.75.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.35f else 0.45f),
-                                )
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            haptics.warning()
-                                            confirmDelete = true
-                                        },
-                                    ) {
-                                        Text(
-                                            text = strings.tr("刪除此帳戶", "Delete Account", "この口座を削除"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.error.copy(alpha = 0.85f),
-                                        )
-                                    }
-                                }
-                            }
+
                         }
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+            }
             }
 
             // 表單比畫面長（例如信用卡）：提示下面還有欄位，點一下直接捲下去
@@ -745,7 +729,19 @@ fun AccountEditorModal(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            if (isEditMode && state.accounts.size > 1) {
+                Text(
+                    text = strings.tr("刪除此帳戶", "Delete account", "この口座を削除"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.error.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .clip(CircleShape)
+                        .clickable { haptics.warning(); confirmDelete = true }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
         }
     }
 

@@ -428,7 +428,7 @@ fun StatisticsMapScreen(
                 ) {
                     LiquidGlassSurface(
                         shape = RoundedCornerShape(22.dp),
-                        tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+                        tint = com.enwei.ledgerly.ui.components.themedPanel(0.50f, 0.64f),
                         blurRadius = 26.dp,
                         borderOverride = BorderStroke(
                             0.8.dp,
@@ -1941,7 +1941,7 @@ private fun SliceBelowPanel(
     ) {
         Surface(
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            color = if (ext.isDark) Color(0xFF17191C).copy(alpha = 0.97f) else Color(0xFFF6F8F6).copy(alpha = 0.98f),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.97f, 0.98f),
             shadowElevation = 16.dp,
             border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
             modifier = Modifier.fillMaxWidth().heightIn(max = maxH),

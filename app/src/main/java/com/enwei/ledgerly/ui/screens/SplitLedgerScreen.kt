@@ -285,7 +285,7 @@ fun SplitLedgerScreen(
             ) {
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
-                    tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+                    tint = com.enwei.ledgerly.ui.components.themedPanel(0.50f, 0.64f),
                     blurRadius = 26.dp,
                     borderOverride = BorderStroke(
                         0.8.dp,
@@ -1488,10 +1488,18 @@ fun SplitLedgerScreen(
                                                 color = if (friend.accepted) accentPrimary else colors.onSurfaceVariant,
                                             )
                                         }
+                                        var askRemove by remember(friend) { mutableStateOf(false) }
+                                        if (askRemove) com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+                                            title = strings.tr("移除好友「${friend.name}」？", "Remove ${friend.name}?", "${friend.name} を削除しますか？"),
+                                            message = strings.tr("之後不會再同步彼此的分帳，已記下的紀錄會保留。", "Shared splits stop syncing; existing entries stay.", "同期は止まりますが記録は残ります。"),
+                                            confirmLabel = strings.tr("移除", "Remove", "削除"),
+                                            onConfirm = { onRemoveFriendRequest(friend) },
+                                            onDismiss = { askRemove = false },
+                                        )
                                         SlimActionPill(
                                             onClick = {
                                                 haptics.selection()
-                                                onRemoveFriendRequest(friend)
+                                                askRemove = true
                                             },
                                             containerColor = glassPillTint,
                                             horizontalPadding = 10.dp,

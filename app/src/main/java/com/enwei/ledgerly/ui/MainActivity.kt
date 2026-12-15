@@ -416,6 +416,11 @@ class MainActivity : FragmentActivity() {
                 isUnlocked = false
             }
         }
+        // 離開超過 10 分鐘再回來：回到這個月（短暫切去選照片等不會跳）
+        if (lastBackgroundMs > 0L && System.currentTimeMillis() - lastBackgroundMs > 10 * 60_000L) {
+            val now = java.time.LocalDate.now()
+            viewModel.setPeriod(now.year, now.monthValue)
+        }
         lastBackgroundMs = 0L
     }
 
@@ -767,6 +772,11 @@ private fun MainRoot(
                         HorizontalPager(
                         state = pagerState,
                         beyondViewportPageCount = 1,
+                        // 放開後順順地停到下一頁，不會彈一下
+                        flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+                            state = pagerState,
+                            snapAnimationSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                        ),
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
@@ -775,17 +785,15 @@ private fun MainRoot(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                // 兩頁邊貼著邊一起滑（不縮小、不留縫），只讓離開的那頁稍微變淡
                                 .graphicsLayer {
-                                    val s = 1f - absOff * 0.055f
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = 1f - absOff * 0.24f
-                                    translationX = pageOffset * (-18.dp.toPx())
+                                    alpha = 1f - absOff * 0.10f
                                 },
                         ) {
                             when (visibleTabs.getOrElse(pageIndex) { PrimaryTab.LEDGER }) {
                             PrimaryTab.LEDGER -> LedgerHomeScreen(
                                 state = state,
+                                isForeground = popupStack.isEmpty() && pagerState.currentPage == pageIndex,
                                 onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
                                 onTogglePrivacyMask = {
                                     viewModel.togglePrivacyMask()
@@ -982,7 +990,7 @@ private fun MainRoot(
                     val onAccent = if (ext.isDark) ext.brandForest else Color.White
                     LiquidGlassSurface(
                         shape = CircleShape,
-                        tint = if (ext.isDark) Color(0xFF1A1C1F).copy(alpha = 0.82f) else Color(0xFFFFFFFF).copy(alpha = 0.86f),
+                        tint = com.enwei.ledgerly.ui.components.themedPanel(0.92f, 0.94f),
                         blurRadius = 26.dp,
                         borderOverride = androidx.compose.foundation.BorderStroke(
                             0.75.dp,
@@ -1062,6 +1070,11 @@ private fun MainRoot(
                         onSelectTab = { tab ->
                             val targetIdx = visibleTabs.indexOf(tab)
                             val cur = pagerState.currentPage
+                            // 已經在帳本再點一次：回到這個月
+                            if (targetIdx == cur && tab == PrimaryTab.LEDGER) {
+                                val now = java.time.LocalDate.now()
+                                viewModel.setPeriod(now.year, now.monthValue)
+                            }
                             if (targetIdx >= 0 && targetIdx != cur) {
                                 scope.launch {
                                     if (abs(targetIdx - cur) > 1) {

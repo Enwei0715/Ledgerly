@@ -3,6 +3,10 @@ package com.enwei.ledgerly.ui.screens
 import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.material.icons.rounded.Close
+import com.enwei.ledgerly.ui.components.iconForKey
+import com.enwei.ledgerly.ui.components.themedPanel
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Category
 
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
@@ -97,6 +101,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -153,6 +158,8 @@ import kotlin.math.roundToInt
 @Composable
 fun LedgerHomeScreen(
     state: LedgerlyUiState,
+    /** 帳本是目前看到的頁面、上面沒有開其他畫面 */
+    isForeground: Boolean = true,
     onSelectPeriod: (Int, Int) -> Unit,
     onTogglePrivacyMask: () -> Unit,
     onQuickAdd: () -> Unit,
@@ -188,6 +195,8 @@ fun LedgerHomeScreen(
     // 多選：長按一筆進入，之後點選切換；上方出現操作列
     val selectedIds = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
     val selecting = selectedIds.isNotEmpty()
+    // 換頁或打開其他畫面時結束選取，選取列不會蓋在別的畫面上
+    LaunchedEffect(isForeground) { if (!isForeground) selectedIds.clear() }
     var batchPick by remember { mutableStateOf(0) } // 1 選分類、2 選帳戶、3 確認刪除
     var showBudgetSheet by remember { mutableStateOf(false) }
 
@@ -575,18 +584,17 @@ fun LedgerHomeScreen(
                                         )
                                         // 本月還能花多少：有設預算、看的是這個月才顯示，一行小字不佔版面
                                         val today = java.time.LocalDate.now()
-                                        if (budgetCap > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
+                                        if (budgetCap > 0.0 && budgetRemaining > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
                                             val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
                                             Text(
-                                                text = if (budgetRemaining > 0.0) {
-                                                    strings.tr(
-                                                        "本月還能花 ${strings.compact(budgetRemaining, false)}，接下來 $daysLeft 天每天約 ${strings.compact(budgetRemaining / daysLeft, false)}",
-                                                        "${strings.compact(budgetRemaining, false)} left · about ${strings.compact(budgetRemaining / daysLeft, false)}/day for $daysLeft days",
-                                                        "残り ${strings.compact(budgetRemaining, false)}・1日あたり約 ${strings.compact(budgetRemaining / daysLeft, false)}",
-                                                    )
-                                                } else strings.tr("本月預算已用完，剩下 $daysLeft 天可以省一點", "Budget used up for this month", "今月の予算を使い切りました"),
+                                                // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
+                                                text = strings.tr(
+                                                    "每天約可花 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                    "About ${strings.compact(budgetRemaining / daysLeft, false)} a day",
+                                                    "1日あたり約 ${strings.compact(budgetRemaining / daysLeft, false)}",
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
-                                                color = if (budgetRemaining > 0.0) colors.onSurfaceVariant else colors.error,
+                                                color = colors.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(top = 0.dp, bottom = 2.dp),
@@ -1200,44 +1208,50 @@ fun LedgerHomeScreen(
     if (selecting) {
         androidx.activity.compose.BackHandler { selectedIds.clear() }
         val picked = state.monthTransactions.filter { it.id in selectedIds }
-        androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+        // 選取列放在底部（蓋住導覽列的位置），用主題色，一眼就看得到
+        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = if (ext.isDark) Color(0xFF1C1E21) else Color.White,
-                shadowElevation = 10.dp,
-                border = BorderStroke(0.8.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(28.dp),
+                color = themedPanel(1f, 1f).compositeOver(colors.background),
+                shadowElevation = 14.dp,
+                border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.55f)),
                 modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
                     .fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     IconButton(onClick = { selectedIds.clear() }) {
-                        Icon(Icons.Rounded.Close, contentDescription = strings.tr("取消選取", "Cancel", "キャンセル"), tint = colors.onSurface)
+                        Icon(Icons.Rounded.Close, contentDescription = strings.tr("取消選取", "Cancel", "キャンセル"), tint = colors.onSurfaceVariant)
                     }
-                    Text(
-                        strings.tr("已選 ${selectedIds.size} 筆", "${selectedIds.size} selected", "${selectedIds.size} 件選択"),
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            strings.tr("已選 ${selectedIds.size} 筆", "${selectedIds.size} selected", "${selectedIds.size} 件選択"),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary,
+                        )
+                        Text(
+                            strings.tr("可再點選其他筆", "Tap to add more", "続けて選択できます"),
+                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1,
+                        )
+                    }
                     listOf(
-                        strings.tr("分類", "Category", "分類") to 1,
-                        strings.tr("帳戶", "Account", "口座") to 2,
-                        strings.tr("刪除", "Delete", "削除") to 3,
-                    ).forEach { (label, k) ->
-                        Surface(
-                            onClick = { haptics.tap(); batchPick = k },
-                            shape = CircleShape,
-                            color = if (k == 3) colors.error.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.08f),
-                            modifier = Modifier.height(36.dp),
+                        Triple(strings.tr("分類", "Category", "分類"), Icons.Rounded.Category, 1),
+                        Triple(strings.tr("帳戶", "Account", "口座"), Icons.Rounded.AccountBalanceWallet, 2),
+                        Triple(strings.tr("刪除", "Delete", "削除"), Icons.Rounded.DeleteOutline, 3),
+                    ).forEach { (label, icon, k) ->
+                        val tint = if (k == 3) colors.error else accentPrimary
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { haptics.tap(); batchPick = k }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
-                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text(label, style = MaterialTheme.typography.labelLarge, color = if (k == 3) colors.error else colors.onSurface)
-                            }
+                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
                         }
                     }
                 }
@@ -1245,51 +1259,81 @@ fun LedgerHomeScreen(
         }
         when (batchPick) {
             1, 2 -> {
-                val options: List<Pair<Long, String>> = if (batchPick == 1) {
+                // 和待審核一樣的彈出卡片：標題、說明、兩欄可點的選項
+                data class Opt(val id: Long, val name: String, val parent: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+                val options: List<Opt> = if (batchPick == 1) {
                     val kinds = picked.map { it.raw.type }.toSet()
-                    state.categories.filter { !it.archived && it.kind in kinds }
-                        .map { c -> c.id to (c.parentId?.let { p -> state.categories.firstOrNull { it.id == p }?.name?.let { com.enwei.ledgerly.ui.tr(it) + "／" } } ?: "") + com.enwei.ledgerly.ui.tr(c.name) }
-                } else state.accounts.filter { !it.raw.archived }.map { it.id to it.name }
-                com.enwei.ledgerly.ui.components.GlassAlertDialog(
-                    onDismissRequest = { batchPick = 0 },
-                    title = { Text(if (batchPick == 1) strings.tr("改成哪個分類？", "Move to category", "分類を変更") else strings.tr("改成哪個帳戶？", "Move to account", "口座を変更")) },
-                    text = {
-                        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                            options.forEach { (id, name) ->
-                                Text(
-                                    name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            val ids = selectedIds.toList()
-                                            if (batchPick == 1) onSetCategoryMany(ids, id) else onSetAccountMany(ids, id)
-                                            batchPick = 0
-                                            selectedIds.clear()
+                    state.categories.filter { !it.archived && it.kind in kinds }.map { c ->
+                        Opt(
+                            c.id,
+                            com.enwei.ledgerly.ui.tr(c.name),
+                            c.parentId?.let { p -> state.categories.firstOrNull { it.id == p }?.name?.let { com.enwei.ledgerly.ui.tr(it) } } ?: "",
+                            iconForKey(com.enwei.ledgerly.ui.categoryIconKey(c.name, if (c.kind == com.enwei.ledgerly.data.TxnType.INCOME) "INCOME" else "EXPENSE")),
+                        )
+                    }
+                } else state.accounts.filter { !it.raw.archived }.map { Opt(it.id, it.name, "", Icons.Rounded.AccountBalanceWallet) }
+                GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                        Text(
+                            if (batchPick == 1) strings.tr("改成哪個分類？", "Move to which category?", "どの分類に変更しますか？")
+                            else strings.tr("改成哪個帳戶？", "Move to which account?", "どの口座に変更しますか？"),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                        )
+                        Text(
+                            strings.tr("會套用到已選的 ${selectedIds.size} 筆", "Applies to ${selectedIds.size} selected", "選択した ${selectedIds.size} 件に適用"),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                        )
+                        Column(
+                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            options.chunked(2).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { o ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(colors.onSurface.copy(alpha = if (ext.isDark) 0.06f else 0.05f))
+                                                .border(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark), RoundedCornerShape(16.dp))
+                                                .clickable {
+                                                    haptics.tap()
+                                                    val ids = selectedIds.toList()
+                                                    if (batchPick == 1) onSetCategoryMany(ids, o.id) else onSetAccountMany(ids, o.id)
+                                                    batchPick = 0
+                                                    selectedIds.clear()
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(32.dp).clip(CircleShape).background(accentPrimary.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) { Icon(o.icon, null, tint = accentPrimary, modifier = Modifier.size(18.dp)) }
+                                            Column(Modifier.weight(1f)) {
+                                                Text(o.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                if (o.parent.isNotBlank()) Text(o.parent, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+                                            }
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 12.dp),
-                                )
+                                    }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
-                    },
-                    confirmButton = {},
-                    dismissButton = { TextButton(onClick = { batchPick = 0 }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } },
-                )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
             }
-            3 -> com.enwei.ledgerly.ui.components.GlassAlertDialog(
-                onDismissRequest = { batchPick = 0 },
-                title = { Text(strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？")) },
-                text = { Text(strings.tr("刪除後幾秒內可以按「復原」救回來。", "You can undo for a few seconds.", "数秒以内なら元に戻せます。")) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        onDeleteMany(picked)
-                        batchPick = 0
-                        selectedIds.clear()
-                    }) { Text(strings.tr("刪除", "Delete", "削除"), color = colors.error) }
+            3 -> com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+                title = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
+                message = strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。"),
+                onConfirm = {
+                    onDeleteMany(picked)
+                    selectedIds.clear()
                 },
-                dismissButton = { TextButton(onClick = { batchPick = 0 }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } },
+                onDismiss = { batchPick = 0 },
             )
         }
     }

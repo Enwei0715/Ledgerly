@@ -988,7 +988,7 @@ fun QuickAddScreen(
                                     }
                                 },
                             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                            tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.42f) else Color(0xFFF3F6F3).copy(alpha = 0.52f),
+                            tint = com.enwei.ledgerly.ui.components.themedPanel(0.42f, 0.52f),
                             blurRadius = 26.dp,
                             borderOverride = BorderStroke(
                                 0.75.dp,
@@ -3779,7 +3779,7 @@ private fun QuickAddGlassOverlay(
                         onClick = {},
                     ),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                tint = if (isDark) Color(0xFF0E1611).copy(alpha = 0.52f) else Color(0xFFF3F6F3).copy(alpha = 0.62f),
+                tint = com.enwei.ledgerly.ui.components.themedPanel(0.52f, 0.62f),
                 blurRadius = 26.dp,
                 borderOverride = BorderStroke(
                     0.75.dp,

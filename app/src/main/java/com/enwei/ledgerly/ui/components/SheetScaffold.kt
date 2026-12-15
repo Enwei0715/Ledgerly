@@ -889,7 +889,7 @@ fun SheetScaffold(
             LiquidGlassSurface(
                 modifier = sheetContainerModifier,
                 shape = sheetShape,
-                tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.48f) else Color(0xFFF3F6F3).copy(alpha = 0.58f),
+                tint = com.enwei.ledgerly.ui.components.themedPanel(0.48f, 0.58f),
                 blurRadius = 26.dp,
                 borderOverride = BorderStroke(
                     0.75.dp,
@@ -921,11 +921,8 @@ fun GlassModalSheet(
     val ext = LedgerlyTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
-    val resolvedContainer = containerColor ?: if (ext.isDark) {
-        Color(0xFF15171A).copy(alpha = 0.62f) // 中性深灰，不帶綠
-    } else {
-        Color(0xFFF3F6F3).copy(alpha = 0.72f)
-    }
+    // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
+    val resolvedContainer = containerColor ?: themedPanel(0.70f, 0.76f)
     val resolvedContent = contentColor ?: colors.onSurface
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val curvedRimBrush = remember(ext.isDark) {
@@ -1006,10 +1003,32 @@ fun GlassModalSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = navBottom + 4.dp)
+                    .padding(top = 8.dp, bottom = navBottom + 4.dp)
                     // 已經在這裡留過導覽列的空間：裡面各頁再寫 navigationBarsPadding() 不會再加一次
                     .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars),
             ) {
+                // 和待審核一樣：平常不顯示字，往下拉的時候才浮出「向下滑動關閉／放開即可關閉」
+                val density = LocalDensity.current
+                var restOffset by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                val curOffset = runCatching { sheetState.requireOffset() }.getOrNull()
+                if (curOffset != null && curOffset < restOffset) restOffset = curOffset
+                val pulled = if (curOffset != null && restOffset != Float.MAX_VALUE) curOffset - restOffset else 0f
+                val showPull = pulled > with(density) { 16.dp.toPx() } && !isDismissing
+                val pastClose = pulled > with(density) { 110.dp.toPx() }
+                Box(Modifier.fillMaxWidth().height(if (showPull) 30.dp else 6.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.animation.AnimatedVisibility(showPull, enter = fadeIn(), exit = fadeOut()) {
+                        Surface(shape = CircleShape, color = if (pastClose) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f)) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (pastClose) ext.brandLime else colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                Text(
+                                    if (pastClose) LedgerlyStringsCurrent.releaseToClose else LedgerlyStringsCurrent.pullToClose,
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                                    color = if (pastClose) ext.brandLime else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
                 CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
                     content()
                 }
@@ -1068,6 +1087,38 @@ fun GlassFilterPill(
                 .padding(horizontal = horizontalPadding, vertical = 7.dp),
         )
     }
+}
+
+/** 刪除前的確認：標題寫要刪的東西，說明寫刪掉後的影響 */
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = com.enwei.ledgerly.ui.tr("刪除"),
+) {
+    val colors = MaterialTheme.colorScheme
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onConfirm(); onDismiss() }) {
+                Text(confirmLabel, color = colors.error, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(com.enwei.ledgerly.ui.tr("取消"), color = colors.onSurface) }
+        },
+    )
+}
+
+/** 彈出視窗、面板的底色：跟著目前主題色調（深色用主題的 surfaceContainer，淺色用 surfaceContainerLow） */
+@Composable
+fun themedPanel(darkAlpha: Float, lightAlpha: Float): Color {
+    val c = MaterialTheme.colorScheme
+    return if (LedgerlyTheme.colors.isDark) c.surfaceContainer.copy(alpha = darkAlpha) else c.surfaceContainerLow.copy(alpha = lightAlpha)
 }
 
 /**
@@ -1146,7 +1197,7 @@ fun GlassAlertDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 420.dp),
             shape = shape,
-            color = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.62f) else Color(0xFFF3F6F3).copy(alpha = 0.72f),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.62f, 0.72f),
             border = BorderStroke(
                 0.95.dp,
                 rimBrush,

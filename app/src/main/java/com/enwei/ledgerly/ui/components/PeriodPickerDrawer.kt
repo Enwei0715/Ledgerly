@@ -85,7 +85,7 @@ fun PeriodPickerDrawer(
     ) {
         LiquidGlassSurface(
             shape = RoundedCornerShape(22.dp),
-            tint = if (ext.isDark) Color(0xFF0E1611).copy(alpha = 0.50f) else Color(0xFFF3F6F3).copy(alpha = 0.64f),
+            tint = com.enwei.ledgerly.ui.components.themedPanel(0.50f, 0.64f),
             blurRadius = 26.dp,
             borderOverride = BorderStroke(
                 0.8.dp,

@@ -62,7 +62,11 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
         UnlockState.READY_TO_PAIR, UnlockState.PAIRED -> 2
         UnlockState.DONE -> 3
     }
-    fun open(action: String) = runCatching { ctx.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    // 打開系統設定時把要按的那一項標亮，使用者不用自己找
+    fun open(action: String, key: String? = null) = runCatching {
+        val i = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(if (key != null) com.enwei.ledgerly.notify.TxnNotificationListener.highlight(i, key) else i)
+    }
     val accent = if (ext.isDark) ext.brandLime else ext.brandForest
 
     GlassModalSheet(onDismissRequest = onDismiss) {
@@ -85,12 +89,12 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
 
             UnhideStep(1, strings.tr("開啟「開發人員選項」", "Turn on Developer options", "開発者向けオプションをオン"), step > 0, step == 0, accent,
                 strings.tr("到「關於手機」連點「版本號碼」7 次。", "In About phone, tap Build number 7 times.", "端末情報でビルド番号を7回タップ。")) {
-                OutlinedButton(onClick = { open(Settings.ACTION_DEVICE_INFO_SETTINGS) }) { Text(strings.tr("開啟關於手機", "Open About phone", "端末情報を開く")) }
+                OutlinedButton(onClick = { open(Settings.ACTION_DEVICE_INFO_SETTINGS, "build_number") }) { Text(strings.tr("開啟關於手機", "Open About phone", "端末情報を開く")) }
             }
             UnhideStep(2, strings.tr("連上 Wi-Fi，開啟「無線偵錯」", "Connect Wi-Fi and turn on Wireless debugging", "Wi-Fi に接続しワイヤレスデバッグをオン"), step > 1, step == 1, accent,
                 if (state == UnlockState.WIFI_OFF) strings.tr("目前沒有連上 Wi-Fi。", "Not on Wi-Fi yet.", "Wi-Fi 未接続です。")
                 else strings.tr("在開發人員選項裡找到「無線偵錯」並打開。", "Find Wireless debugging in Developer options and turn it on.", "開発者向けオプションでワイヤレスデバッグをオン。")) {
-                OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) { Text(strings.tr("開啟開發人員選項", "Open Developer options", "開発者向けオプションを開く")) }
+                OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless") }) { Text(strings.tr("開啟開發人員選項", "Open Developer options", "開発者向けオプションを開く")) }
             }
             UnhideStep(3, strings.tr("用配對碼配對", "Pair with a code", "ペアリングコードでペア設定"), step > 2, step == 2, accent,
                 strings.tr(
@@ -100,7 +104,7 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
                 )) {
                 Button(onClick = {
                     AdbUnlock.askCode(ctx)
-                    open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless")
                 }) { Text(strings.tr("開始配對", "Start pairing", "ペア設定を開始")) }
             }
 
