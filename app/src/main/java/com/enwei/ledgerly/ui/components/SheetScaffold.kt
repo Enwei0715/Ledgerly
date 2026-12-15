@@ -923,7 +923,15 @@ fun GlassModalSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 表單類：手指放在卡片上（或剛放開）時不准變成收起；點外面、按返回照常關閉
+    val touchState = remember { LongArray(2) } // [0] 按著的手指數，[1] 最後放開的時間
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            dragToClose || target != SheetValue.Hidden ||
+                (touchState[0] == 0L && android.os.SystemClock.uptimeMillis() - touchState[1] > 400)
+        },
+    )
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
     // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
     val resolvedContainer = containerColor ?: themedPanel(0.50f, 0.60f)
@@ -1004,6 +1012,15 @@ fun GlassModalSheet(
                 // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
                 .then(
                     if (!dragToClose) Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val down = ev.changes.count { it.pressed }.toLong()
+                                if (touchState[0] > 0 && down == 0L) touchState[1] = android.os.SystemClock.uptimeMillis()
+                                touchState[0] = down
+                            }
+                        }
+                    }.pointerInput(Unit) {
                         detectVerticalDragGestures { change, _ -> change.consume() }
                     } else Modifier,
                 ),

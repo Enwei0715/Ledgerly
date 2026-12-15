@@ -225,13 +225,19 @@ fun LedgerHomeScreen(
     val spentPct = if (income > 0) ((expense / income) * 100.0).roundToInt().coerceIn(0, 100) else if (expense > 0) 100 else 0
     val savedPct = if (hasFlowData) (100 - spentPct).coerceIn(0, 100) else 0
 
+    // 兩段長度加起來固定 100：其中一段很小時至少給 30，文字才放得下、左右有空間
+    val barSpentShare = when {
+        spentPct in 1..29 && savedPct > 0 -> 30
+        savedPct in 1..29 && spentPct > 0 -> 70
+        else -> spentPct.coerceAtLeast(1)
+    }
     val animatedSpentWeight by animateFloatAsState(
-        targetValue = if (spentPct in 1..23) 24f else spentPct.toFloat().coerceAtLeast(1f),
+        targetValue = barSpentShare.toFloat(),
         animationSpec = tween(durationMillis = 420),
         label = "spent_bar_weight",
     )
     val animatedSavedWeight by animateFloatAsState(
-        targetValue = if (savedPct in 1..23) 24f else savedPct.toFloat().coerceAtLeast(1f),
+        targetValue = (100 - barSpentShare).toFloat().coerceAtLeast(1f),
         animationSpec = tween(durationMillis = 420),
         label = "saved_bar_weight",
     )
@@ -662,6 +668,7 @@ fun LedgerHomeScreen(
                                                             color = if (ext.isDark) colors.onError else Color.White,
                                                             maxLines = 1,
                                                             softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                         )
                                                     }
                                                 }
