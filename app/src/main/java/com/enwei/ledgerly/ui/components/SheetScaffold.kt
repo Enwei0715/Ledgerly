@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -925,11 +926,13 @@ fun GlassModalSheet(
     val ext = LedgerlyTheme.colors
     // 表單類：手指放在卡片上（或剛放開）時不准變成收起；點外面、按返回照常關閉
     val touchState = remember { LongArray(2) } // [0] 按著的手指數，[1] 最後放開的時間
+    // 和待審核一樣：手指拉過門檻再放開才關閉，沒過門檻就彈回去（不看甩動速度）
+    val pastCloseRef = remember { BooleanArray(1) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { target ->
-            dragToClose || target != SheetValue.Hidden ||
-                (touchState[0] == 0L && android.os.SystemClock.uptimeMillis() - touchState[1] > 400)
+            val byFinger = touchState[0] > 0L || android.os.SystemClock.uptimeMillis() - touchState[1] < 400
+            target != SheetValue.Hidden || !byFinger || (dragToClose && pastCloseRef[0])
         },
     )
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
@@ -1027,17 +1030,18 @@ fun GlassModalSheet(
                 .gestureFocusBlur(blurFraction = coverBlur, maxBlur = 14.dp, minScale = 1f)
                 .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f), sheetShape)
                 // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val down = ev.changes.count { it.pressed }.toLong()
+                            if (touchState[0] > 0 && down == 0L) touchState[1] = android.os.SystemClock.uptimeMillis()
+                            touchState[0] = down
+                        }
+                    }
+                }
                 .then(
                     if (!dragToClose) Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                val down = ev.changes.count { it.pressed }.toLong()
-                                if (touchState[0] > 0 && down == 0L) touchState[1] = android.os.SystemClock.uptimeMillis()
-                                touchState[0] = down
-                            }
-                        }
-                    }.pointerInput(Unit) {
                         detectVerticalDragGestures { change, _ -> change.consume() }
                     } else Modifier,
                 ),
@@ -1058,17 +1062,37 @@ fun GlassModalSheet(
                 val curOffset = runCatching { sheetState.requireOffset() }.getOrNull()
                 if (curOffset != null && curOffset < restOffset) restOffset = curOffset
                 val pulled = if (curOffset != null && restOffset != Float.MAX_VALUE) curOffset - restOffset else 0f
-                val showPull = pulled > with(density) { 16.dp.toPx() } && !isDismissing
-                val pastClose = pulled > with(density) { 110.dp.toPx() }
-                Box(Modifier.fillMaxWidth().height(if (showPull) 30.dp else 6.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.animation.AnimatedVisibility(showPull, enter = fadeIn(), exit = fadeOut()) {
-                        Surface(shape = CircleShape, color = if (pastClose) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f)) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (pastClose) ext.brandLime else colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                val showPull = dragToClose && pulled > with(density) { 24.dp.toPx() } && !isDismissing
+                val pastClose = dragToClose && pulled > with(density) { 124.dp.toPx() }
+                SideEffect { pastCloseRef[0] = pastClose }
+                val sheetHaptics = com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics.current
+                LaunchedEffect(pastClose) { if (pastClose) sheetHaptics.threshold() }
+                // 提示浮在上面、不佔高度（佔高度會讓拉動距離跟著變，在門檻來回抖動）；樣式和待審核相同
+                Box(Modifier.fillMaxWidth().height(6.dp).zIndex(2f), contentAlignment = Alignment.TopCenter) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        showPull,
+                        enter = fadeIn(tween(110)) + androidx.compose.animation.scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
+                        exit = fadeOut(tween(110)) + androidx.compose.animation.scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+                        modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true).padding(top = 4.dp),
+                    ) {
+                        val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+                        val onAccent = if (ext.isDark) ext.brandForest else Color.White
+                        Surface(
+                            shape = CircleShape,
+                            color = if (pastClose) accent else (if (ext.isDark) colors.surfaceContainerHigh.copy(alpha = 0.96f) else colors.background.copy(alpha = 0.97f)),
+                            border = BorderStroke(0.65.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (ext.isDark) 0.20f else 0.72f), Color.Transparent))),
+                            shadowElevation = 8.dp,
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (pastClose) onAccent else colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 Text(
                                     if (pastClose) LedgerlyStringsCurrent.releaseToClose else LedgerlyStringsCurrent.pullToClose,
-                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                                    color = if (pastClose) ext.brandLime else colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                                    color = if (pastClose) onAccent else colors.onSurfaceVariant,
                                 )
                             }
                         }
