@@ -465,10 +465,11 @@ fun LedgerHomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                        // 卡片內容的實際高度和收合程度無關（不受外框高度限制）：隨時記下最新的。
+                                        // 原本只在完全展開時記錄：切到股市再回來、卡片從收起狀態展開途中多了一行（每天約可花）時沒記到，
+                                        // 外框還是舊的高度，下面「最近紀錄」那列就蓋住卡片底部
                                         .onSizeChanged { sz ->
-                                            if (collapseProgress < 0.04f && sz.height > 0) {
-                                                expandedHeroHeightPx = sz.height
-                                            }
+                                            if (sz.height > 0) expandedHeroHeightPx = sz.height
                                         }
                                         .graphicsLayer {
                                             scaleY = 1f - heroOutT * 0.24f

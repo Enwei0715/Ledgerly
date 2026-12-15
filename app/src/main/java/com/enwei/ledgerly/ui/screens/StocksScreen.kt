@@ -480,7 +480,7 @@ fun StocksScreen(
                                 .fillMaxWidth()
                                 .wrapContentHeight(unbounded = true, align = Alignment.Top)
                                 .onSizeChanged { sz ->
-                                    if (collapseProgress < 0.04f && sz.height > 0) {
+                                    if (sz.height > 0) { // 內容高度與收合無關：隨時記下最新的，展開途中內容變高也跟得上
                                         expandedHeroHeightPx = sz.height
                                     }
                                 }
