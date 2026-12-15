@@ -626,7 +626,7 @@ fun StocksScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
                                 color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
-                                border = BorderStroke(0.55.dp, Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.62f)),
+                                border = BorderStroke(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -654,7 +654,7 @@ fun StocksScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
                                 color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
-                                border = BorderStroke(0.55.dp, Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.62f)),
+                                border = BorderStroke(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -761,7 +761,7 @@ fun StocksScreen(
                                     // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
                                     .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
                                                         // 空的軌道也有一圈細框，淺色背景上才看得出來
-                                                        .border(0.75.dp, ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.10f else 0.12f), CircleShape),
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                             )
                             }
                         } else {
@@ -772,7 +772,7 @@ fun StocksScreen(
                                     .clip(CircleShape)
                                     // 沒有資料：和資產頁一樣的淡淡軌道底色，不畫空框
                                     .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
-                                    .border(0.75.dp, ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.10f else 0.12f), CircleShape),
+                                    .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                             )
                         }
                     }
@@ -1805,7 +1805,7 @@ fun StocksScreen(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(14.dp),
                                     color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
-                                    border = BorderStroke(0.55.dp, Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.62f)),
+                                    border = BorderStroke(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
                                 ) {
                                     Row(
                                         modifier = Modifier

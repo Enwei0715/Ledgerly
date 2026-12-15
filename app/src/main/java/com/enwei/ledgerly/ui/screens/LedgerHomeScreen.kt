@@ -687,7 +687,7 @@ fun LedgerHomeScreen(
                                                         // 沒有資料：淡淡的軌道底色，而不是一圈空框
                                                         .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
                                                         // 空的軌道也有一圈細框，淺色背景上才看得出來
-                                                        .border(0.75.dp, ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.10f else 0.12f), CircleShape),
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                                                 )
                                             }
                                             if (hasFlowData && spentPct > 0) {

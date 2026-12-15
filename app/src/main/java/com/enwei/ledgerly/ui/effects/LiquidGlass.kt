@@ -631,9 +631,9 @@ private fun Modifier.softGlassEdge(shape: Shape, isDark: Boolean): Modifier = th
         shader = android.graphics.LinearGradient(
             0f, 0f, 0f, size.height,
             intArrayOf(
-                Color.Black.copy(alpha = 0.07f).toArgb(),
-                Color.Black.copy(alpha = 0.06f).toArgb(),
                 Color.Black.copy(alpha = 0.10f).toArgb(),
+                Color.Black.copy(alpha = 0.08f).toArgb(),
+                Color.Black.copy(alpha = 0.13f).toArgb(),
             ),
             floatArrayOf(0f, 0.5f, 1f),
             android.graphics.Shader.TileMode.CLAMP,
