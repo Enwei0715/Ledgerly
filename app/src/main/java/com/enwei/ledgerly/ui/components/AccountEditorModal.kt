@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -159,7 +160,7 @@ fun AccountEditorModal(
         )
     }
 
-    GlassModalSheet(onDismissRequest = onDismiss) {
+    GlassModalSheet(onDismissRequest = onDismiss, dragToClose = false) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -372,19 +373,18 @@ fun AccountEditorModal(
                                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                                     )
                                 }
-                                }
                                 val autopayOptions = remember(state.cashAndBankAccounts, editing?.id) {
                                     state.cashAndBankAccounts.filter { it.id != editing?.id }
                                 }
-                                if (autopayOptions.isNotEmpty()) SheetSection(strings.tr("自動扣繳", "Auto-Pay", "自動引き落とし")) {
+                                if (autopayOptions.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = strings.tr("週期自動扣繳", "Auto-Pay Billing", "定期自動引き落とし"),
-                                            style = MaterialTheme.typography.bodySmall,
+                                            text = strings.tr("自動扣繳", "Auto-pay", "自動引き落とし"),
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = colors.onSurface,
                                         )
                                         Switch(checked = autopayEnabled, onCheckedChange = { autopayEnabled = it })
@@ -426,6 +426,7 @@ fun AccountEditorModal(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
 
@@ -605,12 +606,29 @@ fun AccountEditorModal(
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+                // 刪除放在表單最底、灰色小字：要捲到最下面才看得到，不會誤按
+                if (isEditMode && state.accounts.size > 1) {
+                    Text(
+                        text = strings.tr("刪除這個帳戶", "Delete this account", "この口座を削除"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(CircleShape)
+                            .clickable { haptics.warning(); confirmDelete = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             // 表單比畫面長（例如信用卡）：提示下面還有欄位，點一下直接捲下去
             val moreScope = androidx.compose.runtime.rememberCoroutineScope()
-            AnimatedVisibility(visible = formScroll.canScrollForward && formScroll.value < 40) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // 提示只淡出、不收起：位置一直保留，捲動時整個介面不會忽高忽低
+            val moreAlpha by androidx.compose.animation.core.animateFloatAsState(
+                if (formScroll.canScrollForward && formScroll.value < 40) 1f else 0f, label = "more_hint",
+            )
+            if (formScroll.maxValue > 0) {
+                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = moreAlpha }, contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape,
                         color = glassPillTint,
@@ -705,18 +723,6 @@ fun AccountEditorModal(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            if (isEditMode && state.accounts.size > 1) {
-                Text(
-                    text = strings.tr("刪除此帳戶", "Delete account", "この口座を削除"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.error.copy(alpha = 0.8f),
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .clip(CircleShape)
-                        .clickable { haptics.warning(); confirmDelete = true }
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
             Spacer(Modifier.height(2.dp))
         }
     }
@@ -780,10 +786,10 @@ internal fun AccountFormField(
     val rimColor = if (isDark) Color.White.copy(alpha = 0.16f) else colors.outline.copy(alpha = 0.22f)
 
     // 欄位高度跟著字的大小走（系統字體放大時不會擠），文字與外框比例一致
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FitText(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
         Box(

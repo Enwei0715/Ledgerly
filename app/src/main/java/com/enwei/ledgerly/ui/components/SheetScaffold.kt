@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -809,8 +810,8 @@ fun SheetScaffold(
                                         FitText(
                                             text = title,
                                             style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
-                                                lineHeight = if (isCompact) 26.sp else 30.sp,
+                                                fontSize = 24.sp,
+                                                lineHeight = 30.sp,
                                             ),
                                             color = colors.onSurface,
                                             modifier = Modifier.weight(1f, fill = false),
@@ -828,8 +829,8 @@ fun SheetScaffold(
                                     FitText(
                                         text = title,
                                         style = MaterialTheme.typography.headlineLarge.copy(
-                                            fontSize = if (isCompact) 21.sp else if (showBackButton) 22.sp else 26.sp,
-                                            lineHeight = if (isCompact) 26.sp else 30.sp,
+                                            fontSize = 24.sp,
+                                            lineHeight = 30.sp,
                                         ),
                                         color = colors.onSurface,
                                         modifier = Modifier.weight(1f, fill = false),
@@ -916,6 +917,8 @@ fun GlassModalSheet(
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    /** 表單類（例如帳戶編輯）設 false：只能按返回或點外面關閉，填寫時滑動不會誤關 */
+    dragToClose: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -923,7 +926,7 @@ fun GlassModalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
     // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
-    val resolvedContainer = containerColor ?: themedPanel(0.70f, 0.76f)
+    val resolvedContainer = containerColor ?: themedPanel(0.50f, 0.60f)
     val resolvedContent = contentColor ?: colors.onSurface
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val curvedRimBrush = remember(ext.isDark) {
@@ -943,7 +946,7 @@ fun GlassModalSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = resolvedContent,
-        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.42f else 0.24f),
+        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f),
         // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
         // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
         contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
@@ -997,7 +1000,13 @@ fun GlassModalSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = fitHeight)
-                .border(0.95.dp, curvedRimBrush, sheetShape),
+                .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f), sheetShape)
+                // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
+                .then(
+                    if (!dragToClose) Modifier.pointerInput(Unit) {
+                        detectVerticalDragGestures { change, _ -> change.consume() }
+                    } else Modifier,
+                ),
         ) {
             val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
                 .asPaddingValues().calculateBottomPadding()
@@ -1006,7 +1015,16 @@ fun GlassModalSheet(
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = navBottom + 4.dp)
                     // 已經在這裡留過導覽列的空間：裡面各頁再寫 navigationBarsPadding() 不會再加一次
-                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars),
+                    .consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+                    // 內容捲到頂後繼續往下滑，不要把整個介面拉下來關掉（要關請拉標題區或點外面）
+                    .nestedScroll(remember {
+                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset =
+                                if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
+                            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity =
+                                if (available.y > 0f) androidx.compose.ui.unit.Velocity(0f, available.y) else androidx.compose.ui.unit.Velocity.Zero
+                        }
+                    }),
             ) {
                 // 和待審核一樣：平常不顯示字，往下拉的時候才浮出「向下滑動關閉／放開即可關閉」
                 val density = LocalDensity.current

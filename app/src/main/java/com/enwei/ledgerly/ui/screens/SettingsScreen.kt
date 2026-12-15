@@ -1428,7 +1428,7 @@ fun SettingsScreen(
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Refresh,
                                     title = strings.tr("固定收支", "Recurring", "定期の収支"),
-                                    subtitle = strings.tr("房租、訂閱、薪水到日子自動記", "Rent, subscriptions, salary", "家賃・サブスク・給料を自動記録"),
+                                    subtitle = strings.tr("週期收支自動記帳", "Auto-log repeating entries", "定期的な収支を自動記録"),
                                     onClick = { showRecurring = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
@@ -1458,49 +1458,29 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column {
-                                SettingsToggleRow(
+                                // 有權限就等於開啟：不另外放開關，只放一顆授權按鈕（已授權時顯示狀態）
+                                LaunchedEffect(notifConnected) {
+                                    if (notifConnected && !state.settings.featureNotif) onUpdateSettings { it.copy(featureNotif = true) }
+                                }
+                                SettingsPermissionRow(
                                     icon = Icons.Rounded.NotificationsActive,
                                     title = strings.notificationAutoLog,
-                                    subtitle = when {
-                                        !state.settings.featureNotif -> strings.tr("已關閉，不會讀取通知", "Off — notifications aren't read", "オフ")
-                                        notifConnected -> strings.tr("系統通知存取已連線", "Listener active", "通知アクセス接続済み")
-                                        else -> strings.tr("還需要允許讀取通知", "Notification access needed", "通知アクセスの許可が必要です")
-                                    },
-                                    checked = state.settings.featureNotif,
-                                    onCheckedChange = { checked ->
-                                        onUpdateSettings { it.copy(featureNotif = checked) }
-                                        if (checked && !notifConnected) {
-                                            TxnNotificationListener.openSettings(context)
-                                        }
-                                    },
+                                    subtitle = if (notifConnected) strings.tr("收到付款通知時自動記帳", "Payment notices are logged automatically", "支払い通知を自動で記録")
+                                    else strings.tr("授權後即可自動記帳", "Allow access to auto-log", "許可すると自動記録"),
+                                    granted = notifConnected,
+                                    onClick = { haptics.tap(); TxnNotificationListener.openSettings(context) },
                                 )
-                                // 關掉自動記帳就不再要求權限；需要時給一顆和文字對齊的小按鈕
-                                if (!notifConnected && state.settings.featureNotif) {
-                                    Surface(
-                                        onClick = {
-                                            haptics.tap()
-                                            TxnNotificationListener.openSettings(context)
-                                        },
-                                        shape = CircleShape,
-                                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.45f)),
-                                        modifier = Modifier.padding(start = 66.dp, bottom = 12.dp).height(32.dp),
-                                    ) {
-                                        Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                            Text(strings.tr("前往授權", "Grant access", "許可する"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary)
-                                        }
-                                    }
-                                }
                                 // Android 15 以上才需要：讓帳理讀得到被系統隱藏內容的付款通知
-                                if (com.enwei.ledgerly.ui.components.needsUnhide && state.settings.featureNotif) {
+                                if (com.enwei.ledgerly.ui.components.needsUnhide && notifConnected) {
                                     val unhidden = remember(showUnhide, selectedTab) { com.enwei.ledgerly.net.AdbUnlock.granted(context) }
-                                    SettingsToggleRow(
+                                    SettingsPermissionRow(
                                         icon = Icons.Rounded.NotificationsActive,
                                         title = strings.tr("解除通知隱藏", "Unhide notifications", "通知の非表示を解除"),
-                                        subtitle = if (unhidden) strings.tr("已完成，隱藏的付款通知也能記帳", "Done — hidden payment notices can be logged", "完了")
-                                        else strings.tr("Android 15 會隱藏部分銀行通知，設定一次即可", "Android 15 hides some bank notices; set up once", "Android 15 は一部の通知を隠します"),
-                                        checked = unhidden,
-                                        onCheckedChange = { haptics.tap(); showUnhide = true },
+                                        subtitle = if (unhidden) strings.tr("隱藏的付款通知也能記帳", "Hidden payment notices can be logged", "非表示の通知も記録できます")
+                                        else strings.tr("Android 15 會隱藏部分銀行通知", "Android 15 hides some bank notices", "Android 15 は一部の通知を隠します"),
+                                        granted = unhidden,
+                                        actionLabel = strings.tr("設定", "Set up", "設定"),
+                                        onClick = { haptics.tap(); showUnhide = true },
                                     )
                                 }
                             }
@@ -2990,6 +2970,52 @@ private fun HandModePreviewCard(
                     color = colors.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** 權限列：左邊圖示和說明，右邊未授權時是「開啟權限」按鈕、已授權時是「已開啟」狀態 */
+@Composable
+private fun SettingsPermissionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onClick: () -> Unit,
+    actionLabel: String = LedgerlyStringsCurrent.tr("開啟權限", "Allow", "許可する"),
+) {
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerHigh.copy(alpha = 0.72f),
+            modifier = Modifier.size(32.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(16.dp)) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            FitText(text = title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 2)
+        }
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (granted) Color.Transparent else accent.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+            border = BorderStroke(0.6.dp, if (granted) colors.onSurface.copy(alpha = 0.18f) else accent.copy(alpha = 0.45f)),
+        ) {
+            Text(
+                if (granted) LedgerlyStringsCurrent.tr("已開啟", "On", "オン") else actionLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (granted) colors.onSurfaceVariant else accent,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
     }
 }

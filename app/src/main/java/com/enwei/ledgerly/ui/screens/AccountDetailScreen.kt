@@ -350,13 +350,26 @@ fun AccountDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = if (isZh) selectedAcc.raw.type.label else selectedAcc.category,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accentPrimary,
                                     )
+                                // 兩個小膠囊放在類型那一行的右邊，餘額獨佔一整行不會被擠
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        SlimActionPill(
+                                            onClick = { showAdjust = true },
+                                            containerColor = colors.onSurface.copy(alpha = 0.08f),
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 7.dp,
+                                        ) {
+                                            Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                        }
+                                    }
+                                    }
                                     SpoilerMoneyText(
                                         amount = selectedAcc.balance,
                                         masked = masked,
@@ -422,30 +435,6 @@ fun AccountDetailScreen(
                                         trackColor = colors.onSurface.copy(alpha = 0.10f),
                                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                                     )
-                                }
-                            }
-
-                            // 兩個動作並排、一樣大：次要的調整餘額在左，主要的轉帳在右
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                androidx.compose.material3.OutlinedButton(
-                                    onClick = { showAdjust = true },
-                                    shape = CircleShape,
-                                    border = BorderStroke(0.8.dp, colors.onSurface.copy(alpha = 0.22f)),
-                                    modifier = Modifier.weight(1f).height(42.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Edit, null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.tr("調整餘額", "Adjust", "残高調整"), style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-                                }
-                                androidx.compose.material3.Button(
-                                    onClick = { onTransferFromAccount(selectedAcc.name) },
-                                    shape = CircleShape,
-                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accentPrimary, contentColor = accentOnPrimary),
-                                    modifier = Modifier.weight(1f).height(42.dp),
-                                ) {
-                                    Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.transfer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                 }
                             }
 

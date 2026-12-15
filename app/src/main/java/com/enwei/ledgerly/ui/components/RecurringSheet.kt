@@ -86,7 +86,7 @@ fun RecurringSheet(
         ) {
             Text(tr("固定收支"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
             Text(
-                tr("房租、訂閱、薪水這類每期都一樣的收支，到了日子會自動記一筆，不用每次手動輸入。"),
+                com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("每期到了日子自動記一筆", "Logged automatically each period", "毎回の期日に自動で記録"),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
             )
             if (list.isNotEmpty()) {
