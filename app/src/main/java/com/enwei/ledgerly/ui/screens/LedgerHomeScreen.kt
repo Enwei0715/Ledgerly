@@ -281,7 +281,7 @@ fun LedgerHomeScreen(
                     val listState = rememberLazyListState()
                     val maxCollapsePx = with(density) { 164.dp.toPx() }
                     var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
-                    var freshTxId by remember { mutableStateOf<Long?>(null) }
+                    var freshTxIds by remember { mutableStateOf(emptySet<Long>()) }
                     var isNestedDragging by remember { mutableStateOf(false) }
                     var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
 
@@ -334,9 +334,10 @@ fun LedgerHomeScreen(
                                 kotlinx.coroutines.delay(250)
                                 listState.animateScrollToItem(2 * g)
                             }
-                            freshTxId = newestId
+                            // 分帳一次會記好幾筆（主支出＋每位好友的代墊）：這次新增的全部一起亮
+                            freshTxIds = state.monthTransactions.filter { it.id > prev }.map { it.id }.toSet()
                             kotlinx.coroutines.delay(1800)
-                            freshTxId = null
+                            freshTxIds = emptySet()
                         }
                     }
 
@@ -1029,7 +1030,7 @@ fun LedgerHomeScreen(
                                     ) {
                                         dayTxs.forEachIndexed { idx, tx ->
                                             // 剛新增的那筆：由小放大淡入，底色亮一下再退掉
-                                            val isFresh = tx.id == freshTxId
+                                            val isFresh = tx.id in freshTxIds
                                             val appear = remember(tx.id) { androidx.compose.animation.core.Animatable(if (isFresh) 0f else 1f) }
                                             LaunchedEffect(isFresh) {
                                                 if (isFresh) { appear.snapTo(0f); appear.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)) }
