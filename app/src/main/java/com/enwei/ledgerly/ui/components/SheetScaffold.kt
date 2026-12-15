@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 
 import com.enwei.ledgerly.ui.effects.glassEdgeBrush
@@ -946,7 +947,8 @@ fun GlassModalSheet(
         contentColor = resolvedContent,
         scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.42f else 0.24f),
         // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
-        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets.statusBars },
+        // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) {
         val modalView = LocalView.current
         val isDismissing = sheetState.targetValue == SheetValue.Hidden
@@ -989,10 +991,14 @@ fun GlassModalSheet(
                 }
             }
         }
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val screenH = LocalConfiguration.current.screenHeightDp.dp
+        val fitHeight = minOf(maxSheetHeight, (screenH - statusTop - imeBottom - 12.dp).coerceAtLeast(160.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
+                .heightIn(max = fitHeight)
                 .border(0.95.dp, curvedRimBrush, sheetShape),
         ) {
             val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars

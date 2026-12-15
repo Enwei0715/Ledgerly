@@ -596,6 +596,28 @@ fun AccountEditorModal(
                                 )
                                 Switch(checked = isDefault, onCheckedChange = { isDefault = it })
                             }
+                            // 例如公司代墊卡、家用共同帳戶：餘額照算，但不算進每月收支與預算
+                            val accKey = editing!!.id.toString()
+                            var inStats by remember(accKey) { mutableStateOf(accKey !in com.enwei.ledgerly.LedgerlyApp.repo.settings.value.statsExcluded) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(strings.tr("納入收支統計", "Count in income & spending", "収支集計に含める"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                                    Text(
+                                        strings.tr("關閉後這個帳戶的交易不算進每月收支、統計與預算，餘額照常計算", "Off: entries stay in the balance but not in monthly stats or budget", "オフにすると月次集計と予算から除外されます"),
+                                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(checked = inStats, onCheckedChange = { on ->
+                                    inStats = on
+                                    com.enwei.ledgerly.LedgerlyApp.repo.settings.update { st ->
+                                        st.copy(statsExcluded = if (on) st.statsExcluded - accKey else st.statsExcluded + accKey)
+                                    }
+                                })
+                            }
                             if (state.accounts.size > 1) {
                                 HorizontalDivider(
                                     thickness = 0.75.dp,

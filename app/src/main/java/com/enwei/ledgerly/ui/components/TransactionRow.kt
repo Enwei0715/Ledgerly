@@ -41,6 +41,9 @@ import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
 import com.enwei.ledgerly.ui.theme.tabular
 
+/** 交易列的預設點擊：開啟編輯。由 MainActivity 提供 */
+val LocalEditTxn = androidx.compose.runtime.staticCompositionLocalOf<((UiTransaction) -> Unit)?> { null }
+
 @Composable
 fun TransactionRow(
     tx: UiTransaction,
@@ -52,6 +55,9 @@ fun TransactionRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean? = null,
 ) {
+    val editTxn = LocalEditTxn.current
+    @Suppress("NAME_SHADOWING")
+    val onClick = onClick ?: editTxn?.let { f -> { f(tx) } }
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     val strings = LedgerlyStringsCurrent

@@ -1289,16 +1289,19 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = strings.monthlyCap,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = strings.cycleStartsFirst,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.onSurfaceVariant,
+                                            maxLines = 1,
                                         )
                                     }
                                     Row(
@@ -1458,7 +1461,11 @@ fun SettingsScreen(
                                 SettingsToggleRow(
                                     icon = Icons.Rounded.NotificationsActive,
                                     title = strings.notificationAutoLog,
-                                    subtitle = if (notifConnected) (strings.tr("系統通知存取已連線", "Listener active", "通知アクセス接続済み")) else (strings.tr("需授權通知讀取權限", "Grant listener permission", "通知アクセスの許可が必要です")),
+                                    subtitle = when {
+                                        !state.settings.featureNotif -> strings.tr("已關閉，不會讀取通知", "Off — notifications aren't read", "オフ")
+                                        notifConnected -> strings.tr("系統通知存取已連線", "Listener active", "通知アクセス接続済み")
+                                        else -> strings.tr("還需要允許讀取通知", "Notification access needed", "通知アクセスの許可が必要です")
+                                    },
                                     checked = state.settings.featureNotif,
                                     onCheckedChange = { checked ->
                                         onUpdateSettings { it.copy(featureNotif = checked) }
@@ -1467,17 +1474,21 @@ fun SettingsScreen(
                                         }
                                     },
                                 )
-                                if (!notifConnected) {
-                                    androidx.compose.material3.OutlinedButton(
+                                // 關掉自動記帳就不再要求權限；需要時給一顆和文字對齊的小按鈕
+                                if (!notifConnected && state.settings.featureNotif) {
+                                    Surface(
                                         onClick = {
                                             haptics.tap()
                                             TxnNotificationListener.openSettings(context)
                                         },
                                         shape = CircleShape,
-                                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
-                                        modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 10.dp),
+                                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.padding(start = 66.dp, bottom = 12.dp).height(32.dp),
                                     ) {
-                                        Text(strings.openNotifAccess, color = colors.onSurface)
+                                        Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                                            Text(strings.tr("前往授權", "Grant access", "許可する"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary)
+                                        }
                                     }
                                 }
                                 // Android 15 以上才需要：讓帳理讀得到被系統隱藏內容的付款通知
@@ -2500,6 +2511,60 @@ fun SettingsScreen(
     if (showMerchantsManager) {
         var shopName by remember { mutableStateOf("") }
         var pinRefreshTick by remember { mutableIntStateOf(0) }
+        // 在地圖上調整店家位置：拖動地圖讓中間的圖釘對準，按「儲存位置」
+        var mapEditing by remember { mutableStateOf<Triple<String, Double, Double>?>(null) }
+        mapEditing?.let { (pinName, lat0, lon0) ->
+            var center by remember(pinName) { mutableStateOf(lat0 to lon0) }
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { mapEditing = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (ext.isDark) Color(0xFF17191C) else Color(0xFFF6F8F6),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(pinName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Text(strings.tr("拖動地圖，讓中間的圖釘對準店家", "Drag the map so the centre pin sits on the shop", "地図を動かして中央のピンを店に合わせてください"),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(18.dp))) {
+                            com.enwei.ledgerly.ui.components.LedgerlyTileMap(
+                                pins = emptyList(),
+                                dark = ext.isDark,
+                                fallbackCenter = lat0 to lon0,
+                                fallbackZoom = 17.0,
+                                showControls = true,
+                                onCenterChanged = { la, lo -> center = la to lo },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Icon(
+                                Icons.Rounded.LocationOn, contentDescription = null, tint = accentPrimary,
+                                modifier = Modifier.align(Alignment.Center).padding(bottom = 34.dp).size(36.dp),
+                            )
+                        }
+                        Text("%.5f, %.5f".format(center.first, center.second), style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { mapEditing = null }, shape = CircleShape,
+                                border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
+                                modifier = Modifier.weight(1f).height(46.dp),
+                            ) { Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface) }
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    PlaceHints.setMerchantPin(pinName, center.first, center.second, strings.tr("自訂", "Custom", "カスタム"))
+                                    pinRefreshTick++
+                                    mapEditing = null
+                                },
+                                shape = CircleShape,
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accentPrimary, contentColor = accentOnPrimary),
+                                modifier = Modifier.weight(1f).height(46.dp),
+                            ) { Text(strings.tr("儲存位置", "Save spot", "保存"), fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+            }
+        }
         val savedPins = remember(pinRefreshTick) { PlaceHints.merchantPins().toList() }
         GlassModalSheet(onDismissRequest = { showMerchantsManager = false }) {
             Column(
@@ -2591,12 +2656,17 @@ fun SettingsScreen(
                         }
                     }
                 }
+                if (savedPins.isNotEmpty()) Text(
+                    strings.tr("點店家可以在地圖上調整位置", "Tap a shop to fix its spot on the map", "タップで地図上の位置を調整"),
+                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                )
                 savedPins.forEach { (name, coords) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surfaceContainerLow.copy(alpha = 0.65f))
+                            .clickable { haptics.tap(); mapEditing = Triple(name, coords.first, coords.second) }
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,

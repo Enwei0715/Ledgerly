@@ -217,12 +217,12 @@ fun LedgerHomeScreen(
     val savedPct = if (hasFlowData) (100 - spentPct).coerceIn(0, 100) else 0
 
     val animatedSpentWeight by animateFloatAsState(
-        targetValue = spentPct.toFloat().coerceAtLeast(1f),
+        targetValue = if (spentPct in 1..23) 24f else spentPct.toFloat().coerceAtLeast(1f),
         animationSpec = tween(durationMillis = 420),
         label = "spent_bar_weight",
     )
     val animatedSavedWeight by animateFloatAsState(
-        targetValue = savedPct.toFloat().coerceAtLeast(1f),
+        targetValue = if (savedPct in 1..23) 24f else savedPct.toFloat().coerceAtLeast(1f),
         animationSpec = tween(durationMillis = 420),
         label = "saved_bar_weight",
     )
@@ -646,7 +646,7 @@ fun LedgerHomeScreen(
                                                         .background(colors.error),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    if (spentPct >= 18) {
+                                                    if (spentPct > 0) {
                                                         Text(
                                                             text = "${strings.spentLabel} $spentPct%",
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
@@ -668,7 +668,7 @@ fun LedgerHomeScreen(
                                                         .background(accentPrimary),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    if (savedPct >= 18) {
+                                                    if (savedPct > 0) {
                                                         Text(
                                                             text = remLabel,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
@@ -983,7 +983,7 @@ fun LedgerHomeScreen(
                                                     if (selecting) {
                                                         haptics.selection()
                                                         if (tx.id in selectedIds) selectedIds.remove(tx.id) else selectedIds.add(tx.id)
-                                                    } else inspectedTx = tx
+                                                    } else onEditTransaction(tx)
                                                 },
                                                 onLongClick = {
                                                     haptics.confirm()

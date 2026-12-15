@@ -1,5 +1,17 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.foundation.layout.asPaddingValues
+
+import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.statusBars
+
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+
+import androidx.compose.ui.layout.boundsInWindow
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import com.enwei.ledgerly.ui.components.FitText
 import android.annotation.SuppressLint
 import android.location.LocationManager
@@ -181,7 +193,9 @@ fun StatisticsMapScreen(
 
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
+    // 設成「不納入收支統計」的帳戶不算進來
     val activeTransactions = remember(
+        state.settings.statsExcluded,
         state.monthTransactions,
         state.transactions,
         statsRange,
@@ -200,7 +214,7 @@ fun StatisticsMapScreen(
                 state.transactions.filter { it.dateIso in lo..hi }
             }
             else -> state.monthTransactions
-        }
+        }.filter { it.accountId?.toString() !in state.settings.statsExcluded }
     }
     val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, isZh, customStartDate, customEndDate) {
         when (statsRange) {
@@ -327,6 +341,7 @@ fun StatisticsMapScreen(
 
     val chartPalette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
     var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
+    var pieBottomPx by remember { mutableStateOf(0) }
 
     val filteredTx = remember(activeTransactions, chartMode) {
         activeTransactions.filter { it.kind == chartMode }
@@ -601,10 +616,17 @@ fun StatisticsMapScreen(
             // Collapsible Centered Enlarged Donut Hero + Mini Pill on Tab 0
             if (selectedTab == 0 && slices.isNotEmpty()) {
                 val pickedSlice = slices.firstOrNull { it.name == selectedSliceName }
-                val sliceAngles = remember(slices) {
+                val sliceSweeps = remember(slices) {
+                    val minDeg = if (slices.size > 1) 14f else 360f
+                    val raw = slices.map { (it.pct * 360f).toFloat() }
+                    val small = raw.count { it < minDeg }
+                    val bigTotal = raw.filter { it >= minDeg }.sum().coerceAtLeast(0.001f)
+                    val room = (360f - small * minDeg).coerceAtLeast(0f)
+                    raw.map { if (it < minDeg) minDeg else it / bigTotal * room }
+                }
+                val sliceAngles = remember(sliceSweeps) {
                     var cur = -90f
-                    slices.map { sl ->
-                        val sw = (sl.pct * 360f).coerceAtLeast(3f)
+                    sliceSweeps.map { sw ->
                         val pair = cur to (cur + sw)
                         cur += sw
                         pair
@@ -626,6 +648,7 @@ fun StatisticsMapScreen(
                         .fillMaxWidth()
                         .height(containerHeightDp)
                         .padding(top = 2.dp, bottom = 2.dp)
+                        .onGloballyPositioned { pieBottomPx = it.boundsInWindow().bottom.toInt() }
                         .zIndex(2f),
                 ) {
                     if (heroOutT < 0.99f) {
@@ -654,7 +677,21 @@ fun StatisticsMapScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .pointerInput(chartMode) {
+                                        var dragged = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { dragged = 0f },
+                                            onHorizontalDrag = { _, d -> dragged += d },
+                                            onDragEnd = {
+                                                if (kotlin.math.abs(dragged) > 60.dp.toPx()) {
+                                                    haptics.toggle()
+                                                    chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
+                                                    selectedSliceName = null
+                                                }
+                                            },
+                                        )
+                                    }
+                                    .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -762,7 +799,7 @@ fun StatisticsMapScreen(
                                             val isSel = pickedSlice?.name == slice.name
                                             val startAngle = sliceAngles[idx].first + gapDeg / 2f
                                             if (startAngle < maxSweepEnd) {
-                                                val sw = (slice.pct * 360f).coerceAtLeast(3f)
+                                                val sw = sliceSweeps[idx]
                                                 val fullSweep = (sw - gapDeg).coerceAtLeast(1.8f)
                                                 val visibleSweep = fullSweep.coerceAtMost((maxSweepEnd - startAngle).coerceAtLeast(0f))
                                                 val drawColor = if (pickedSlice == null || isSel) slice.color else slice.color.copy(alpha = 0.28f)
@@ -1692,12 +1729,14 @@ fun StatisticsMapScreen(
         }
         val catEntries = if (subPick == null) allCatEntries else allCatEntries.filter { it.categorySub.ifBlank { activeCatName } == subPick }
         val activeSlice = slices.firstOrNull { it.name == activeCatName }
-        GlassModalSheet(
+        SliceBelowPanel(
+            topPx = pieBottomPx,
             onDismissRequest = { selectedSliceName = null },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1779,7 +1818,7 @@ fun StatisticsMapScreen(
                     state = catListState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .weight(1f, fill = false)
                         .verticalScrollbar(catListState)
                         .verticalEdgeFeather(
                             topFade = if (catListState.canScrollBackward) 10.dp else 0.dp,
@@ -1808,6 +1847,16 @@ fun StatisticsMapScreen(
                             )
                         }
                     }
+                }
+                if (catListState.canScrollForward) {
+                    val lastVisible = catListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    val more = (catEntries.size - 1 - lastVisible).coerceAtLeast(1)
+                    Text(
+                        strings.tr("往下滑還有 $more 筆 ↓", "$more more below ↓", "下にあと $more 件 ↓"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
                 }
             }
         }
@@ -1867,6 +1916,37 @@ private fun InsightMetricRow(
                     color = colors.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+
+/** 圓餅下方的明細面板：從圓餅卡片底部往下展開，不蓋住圓餅，點別的扇形可以直接切換 */
+@Composable
+private fun SliceBelowPanel(
+    topPx: Int,
+    onDismissRequest: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val ext = com.enwei.ledgerly.ui.theme.LedgerlyTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topDp = with(density) { topPx.toDp() } - statusTop
+    val maxH = (screenH - topDp - 8.dp).coerceAtLeast(240.dp)
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.BottomCenter,
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            color = if (ext.isDark) Color(0xFF17191C).copy(alpha = 0.97f) else Color(0xFFF6F8F6).copy(alpha = 0.98f),
+            shadowElevation = 16.dp,
+            border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxH),
+        ) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp), content = content)
         }
     }
 }

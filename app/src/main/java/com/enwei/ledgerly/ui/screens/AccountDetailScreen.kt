@@ -86,6 +86,7 @@ fun AccountDetailScreen(
     onUpdateAccount: (com.enwei.ledgerly.data.AccountEntity) -> Unit = {},
     onDeleteAccount: (Long) -> Unit = {},
     onSetDefaultAccount: (Long?) -> Unit = {},
+    onAdjustBalance: (Long, Double) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -366,6 +367,51 @@ fun AccountDetailScreen(
                                     )
                                 }
 
+                                var showAdjust by remember { mutableStateOf(false) }
+                                if (showAdjust) {
+                                    var actual by remember { mutableStateOf("") }
+                                    com.enwei.ledgerly.ui.components.GlassAlertDialog(
+                                        onDismissRequest = { showAdjust = false },
+                                        title = { Text(strings.tr("調整餘額", "Adjust balance", "残高を調整")) },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    strings.tr("輸入銀行或錢包目前顯示的實際餘額，帳面會直接對上，不會產生收支紀錄。", "Enter the real balance; no income/expense entry is created.", "実際の残高を入力してください。収支記録は作成されません。"),
+                                                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                                                )
+                                                com.enwei.ledgerly.ui.components.AccountFormField(
+                                                    label = strings.tr("實際餘額", "Actual balance", "実際の残高"),
+                                                    value = actual,
+                                                    onValueChange = { v -> actual = v.filter { it.isDigit() || it == '.' || it == '-' } },
+                                                    placeholder = "%.0f".format(selectedAcc.balance),
+                                                    isDark = ext.isDark,
+                                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                                )
+                                            }
+                                        },
+                                        confirmButton = {
+                                            androidx.compose.material3.TextButton(
+                                                enabled = actual.toDoubleOrNull() != null,
+                                                onClick = { actual.toDoubleOrNull()?.let { onAdjustBalance(selectedAcc.id, it) }; showAdjust = false },
+                                            ) { Text(strings.tr("調整", "Adjust", "調整")) }
+                                        },
+                                        dismissButton = { androidx.compose.material3.TextButton(onClick = { showAdjust = false }) { Text(strings.tr("取消", "Cancel", "キャンセル")) } },
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SlimActionPill(
+                                    onClick = { showAdjust = true },
+                                    containerColor = colors.onSurface.copy(alpha = 0.08f),
+                                    horizontalPadding = 11.dp,
+                                    verticalPadding = 6.dp,
+                                ) {
+                                    Text(
+                                        text = strings.tr("調整餘額", "Adjust", "残高調整"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                }
                                 SlimActionPill(
                                     onClick = { onTransferFromAccount(selectedAcc.name) },
                                     containerColor = accentPrimary,
@@ -384,6 +430,7 @@ fun AccountDetailScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = accentOnPrimary,
                                     )
+                                }
                                 }
                             }
 

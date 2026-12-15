@@ -313,7 +313,7 @@ object WidgetPrefs {
     /** 隱藏金額：桌面上只顯示 ••••（旁人看不到餘額與支出） */
     var hide: Boolean get() = p.getBoolean("hide", false); set(v) = p.edit().putBoolean("hide", v).apply()
     /** 背景不透明度 % */
-    var alpha: Int get() = p.getInt("alpha", 100); set(v) = p.edit().putInt("alpha", v).apply()
+    var alpha: Int get() = p.getInt("alpha", 72); set(v) = p.edit().putInt("alpha", v).apply()
     /** 點今日支出、最近交易：0＝打開帳本，1＝直接記一筆 */
     var tap: Int get() = p.getInt("tap", 0); set(v) = p.edit().putInt("tap", v).apply()
     /** 記一筆小工具：0 支出、1 收入、2 轉帳 */

@@ -251,10 +251,10 @@ data class LedgerlyUiState(
         get() = transactions.filter { it.dateIso.startsWith(selectedPeriodPrefix) }
 
     val monthlyIncome: Double
-        get() = monthTransactions.filter { it.kind == "INCOME" }.sumOf { it.amount }
+        get() = monthTransactions.filter { it.kind == "INCOME" && it.accountId?.toString() !in settings.statsExcluded }.sumOf { it.amount }
 
     val monthlyExpense: Double
-        get() = monthTransactions.filter { it.kind == "EXPENSE" }.sumOf { it.amount }
+        get() = monthTransactions.filter { it.kind == "EXPENSE" && it.accountId?.toString() !in settings.statsExcluded }.sumOf { it.amount }
 
     val monthlyBalance: Double
         get() = monthlyIncome - monthlyExpense
@@ -1072,6 +1072,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 categoryId = t.categoryId, note = t.note, dayOfMonth = d.dayOfMonth, anchorDate = next.toEpochDay(),
             ))
             onDone(next)
+        }
+    }
+
+    /** 調整餘額：輸入實際餘額，改期初餘額讓帳面對上，不產生收支紀錄 */
+    fun adjustBalance(accountId: Long, actual: Double) {
+        viewModelScope.launch {
+            val acc = repo.db.accounts().all().firstOrNull { it.id == accountId } ?: return@launch
+            val current = uiState.value.accounts.firstOrNull { it.id == accountId }?.balance ?: return@launch
+            val diff = Money.toMinor(actual) - Money.toMinor(current)
+            if (diff != 0L) repo.saveAccount(acc.copy(initialBalance = acc.initialBalance + diff))
         }
     }
 

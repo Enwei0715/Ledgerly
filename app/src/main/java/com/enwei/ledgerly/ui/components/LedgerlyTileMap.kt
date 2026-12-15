@@ -170,6 +170,8 @@ fun LedgerlyTileMap(
     onSelectPin: (MapPin?) -> Unit = {},
     /** 使用者用手勢移動或縮放地圖（每次手勢回報一次） */
     onUserGesture: () -> Unit = {},
+    /** 地圖中心移動時回報 (lat, lon)，給「拖地圖對準位置」用 */
+    onCenterChanged: ((Double, Double) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -212,6 +214,13 @@ fun LedgerlyTileMap(
     var cx by remember(viewKey) { mutableDoubleStateOf(0.5) }
     var cy by remember(viewKey) { mutableDoubleStateOf(0.5) }
 
+    if (onCenterChanged != null) {
+        androidx.compose.runtime.LaunchedEffect(cx, cy) {
+            val lon = cx * 360.0 - 180.0
+            val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * cy))))
+            onCenterChanged(lat, lon)
+        }
+    }
     val picked = pins.firstOrNull { it.id == selectedPinId }
 
     LaunchedEffect(focusTick) {

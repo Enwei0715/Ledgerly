@@ -762,10 +762,14 @@ fun SplitLedgerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            val editTxn = com.enwei.ledgerly.ui.components.LocalEditTxn.current
                             visibleSplits.forEachIndexed { idx, split ->
+                                val splitTx = state.transactions.firstOrNull { it.id == split.id }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = splitTx != null && editTxn != null) { splitTx?.let { editTxn?.invoke(it) } }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,

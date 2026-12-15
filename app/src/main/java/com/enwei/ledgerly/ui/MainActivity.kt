@@ -650,7 +650,36 @@ private fun MainRoot(
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "global_modal_blur_fraction",
     )
-    CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator) {
+    // 任何畫面的交易列點一下都直接開編輯（日曆、帳戶明細、搜尋、統計）
+    val editTxn: (com.enwei.ledgerly.ui.UiTransaction) -> Unit = { tx ->
+                                    val amtStr = if (tx.amount % 1.0 == 0.0) {
+                                        tx.amount.toInt().toString()
+                                    } else {
+                                        "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
+                                    }
+                                    val modeName = when (tx.kind) {
+                                        "INCOME" -> "Income"
+                                        "TRANSFER" -> "Transfer"
+                                        "IOU" -> "IOU"
+                                        else -> "Expense"
+                                    }
+                                    val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
+                                        ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
+                                        ?: tx.categorySub.ifBlank { "餐飲" }
+                                    openQuickAdd(
+                                        mode = modeName,
+                                        merchant = tx.title,
+                                        amount = amtStr,
+                                        catMain = mainCat,
+                                        catSub = tx.categorySub.ifBlank { mainCat },
+                                        editTxId = tx.id,
+                                        accountName = tx.accountName,
+                                        dateIso = tx.dateIso,
+                                        timeText = tx.timeText,
+                                        note = tx.note,
+                                    )
+    }
+    CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator, com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1203,6 +1232,7 @@ private fun MainRoot(
                         onClose = popPopup,
                         onUpdateAccount = { entity -> viewModel.updateAccount(entity) },
                         onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+                        onAdjustBalance = { id, v -> viewModel.adjustBalance(id, v) },
                         onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
                     )
 
