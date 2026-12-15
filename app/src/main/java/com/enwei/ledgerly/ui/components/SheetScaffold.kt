@@ -1064,10 +1064,13 @@ fun GlassModalSheet(
                 var restOffset by remember { mutableFloatStateOf(Float.MAX_VALUE) }
                 val curOffset = runCatching { sheetState.requireOffset() }.getOrNull()
                 if (curOffset != null && curOffset < restOffset) restOffset = curOffset
+                // 沒有手指在拉、介面也停好時：以目前位置當基準（新增內容、鍵盤開關會改變介面高度，不能算成往下拉）
+                if (curOffset != null && !fingerOnSheet && sheetState.currentValue == SheetValue.Expanded && sheetState.targetValue == SheetValue.Expanded) restOffset = curOffset
                 val pulled = if (curOffset != null && restOffset != Float.MAX_VALUE) curOffset - restOffset else 0f
-                val showPull = dragToClose && pulled > with(density) { 24.dp.toPx() } && !isDismissing
+                val showPull = dragToClose && fingerOnSheet && pulled > with(density) { 24.dp.toPx() } && !isDismissing
                 val pastClose = dragToClose && pulled > with(density) { 124.dp.toPx() }
-                SideEffect { pastCloseRef[0] = pastClose }
+                // 放開的瞬間還要用到「有沒有拉過門檻」，所以只在手指按著時更新
+                SideEffect { if (fingerOnSheet) pastCloseRef[0] = pastClose }
                 val sheetHaptics = com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics.current
                 LaunchedEffect(pastClose) { if (pastClose) sheetHaptics.threshold() }
                 // 和待審核一樣：提示顯示在整個畫面的最上方（狀態列下面），不在介面裡、也不佔介面高度
