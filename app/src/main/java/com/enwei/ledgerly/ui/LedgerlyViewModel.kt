@@ -38,9 +38,12 @@ import com.enwei.ledgerly.data.TxnSource
 import com.enwei.ledgerly.data.TxnStatus
 import com.enwei.ledgerly.data.TxnType
 import com.enwei.ledgerly.data.debtPerson
+import com.enwei.ledgerly.data.deleteSplitRows
 import com.enwei.ledgerly.data.recordDebtMove
 import com.enwei.ledgerly.data.refreshNews
 import com.enwei.ledgerly.data.saveWithSplits
+import com.enwei.ledgerly.data.splitParent
+import com.enwei.ledgerly.data.splitsOf
 import com.enwei.ledgerly.data.toLocalDate
 import com.enwei.ledgerly.data.toMillis
 import com.enwei.ledgerly.net.Cloud
@@ -458,7 +461,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
 
         val debtMove = debtMoves[t.id]
-        val isIou = debtMove != null || t.accountId in loanIds || t.toAccountId in loanIds
+        val isIou = debtMove != null || (t.type == TxnType.TRANSFER && (t.accountId in loanIds || t.toAccountId in loanIds))
         val kindStr = when {
             isIou -> "IOU"
             t.type == TxnType.INCOME -> "INCOME"
@@ -796,6 +799,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         dateIso: String,
         timeText: String,
         note: String,
+        manualLat: Double? = null,
+        manualLon: Double? = null,
     ) {
         viewModelScope.launch {
             val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
@@ -817,7 +822,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     if (payerName.isNotBlank() && myShare > 0L) {
                         val payerLoanId = repo.debtPerson(payerName)
                         val catId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub)
-                        repo.saveTxn(
+                        val txnId = repo.saveTxn(
                             TxnEntity(
                                 type = TxnType.EXPENSE,
                                 amount = myShare,
@@ -831,6 +836,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                                 status = TxnStatus.CONFIRMED,
                             ),
                         )
+                        if (manualLat != null && manualLon != null) {
+                            PlaceHints.record(
+                                getApplication<Application>(),
+                                txnId,
+                                android.location.Location("manual").apply {
+                                    latitude = manualLat
+                                    longitude = manualLon
+                                },
+                            )
+                        }
                         return@launch
                     }
                 }
@@ -872,6 +887,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                         // 好友同步目前只支援「我先付」的分帳；代收先只記在自己的帳上
                         if (!income && Cloud.user.value != null) {
                             Friends.afterSave(txnId, total = minor, shares = shares)
+                        }
+                        if (manualLat != null && manualLon != null) {
+                            PlaceHints.record(
+                                getApplication<Application>(),
+                                txnId,
+                                android.location.Location("manual").apply {
+                                    latitude = manualLat
+                                    longitude = manualLon
+                                },
+                            )
                         }
                         return@launch
                     }
@@ -929,7 +954,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 Friends.afterSave(txnId)
             }
             val appCtx = getApplication<Application>()
-            if (repo.settings.value.mapModule && PlaceHints.hasPermission(appCtx)) {
+            if (manualLat != null && manualLon != null) {
+                PlaceHints.record(
+                    appCtx,
+                    txnId,
+                    android.location.Location("manual").apply {
+                        latitude = manualLat
+                        longitude = manualLon
+                    },
+                )
+            } else if (repo.settings.value.mapModule && PlaceHints.hasPermission(appCtx)) {
                 viewModelScope.launch(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(4_000) { PlaceHints.current(appCtx) }?.let { loc ->
                         PlaceHints.record(appCtx, txnId, loc)
@@ -1032,6 +1066,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         dateIso: String,
         timeText: String,
         note: String,
+        manualLat: Double? = null,
+        manualLon: Double? = null,
     ) {
         viewModelScope.launch {
             val existing = repo.getTxn(id) ?: return@launch
@@ -1047,6 +1083,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
                 val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
                 val newDate = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date
+                val oldSplits = repo.splitsOf(existing)
+                if (oldSplits.isNotEmpty()) repo.deleteSplitRows(oldSplits)
                 val savedId = repo.saveTxn(
                     existing.copy(
                         type = type,
@@ -1059,13 +1097,23 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                         date = newDate,
                     ),
                 )
+                if (manualLat != null && manualLon != null) {
+                    PlaceHints.record(
+                        getApplication<Application>(),
+                        savedId,
+                        android.location.Location("manual").apply {
+                            latitude = manualLat
+                            longitude = manualLon
+                        },
+                    )
+                }
                 if (Cloud.user.value != null) Friends.afterSave(savedId)
             } else {
                 repo.deleteTxn(id)
                 saveQuickTransaction(
                     kind = kind, amountTwd = amountTwd, merchant = merchant, catMain = catMain, catSub = catSub,
                     accountName = accountName, toAccountName = toAccountName, iouLent = iouLent, iouContact = iouContact,
-                    dateIso = dateIso, timeText = timeText, note = note,
+                    dateIso = dateIso, timeText = timeText, note = note, manualLat = manualLat, manualLon = manualLon,
                 )
             }
         }
@@ -1121,6 +1169,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         dateIso: String,
         timeText: String,
         note: String,
+        manualLat: Double? = null,
+        manualLon: Double? = null,
     ) {
         viewModelScope.launch {
             val existing = repo.getTxn(id) ?: return@launch
@@ -1135,7 +1185,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 if (payerName.isNotBlank() && myShare > 0L) {
                     val payerLoanId = repo.debtPerson(payerName)
                     val catId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub) ?: existing.categoryId
-                    repo.saveTxn(
+                    val savedId = repo.saveTxn(
                         existing.copy(
                             type = TxnType.EXPENSE,
                             amount = myShare,
@@ -1147,6 +1197,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                             status = TxnStatus.CONFIRMED,
                         ),
                     )
+                    if (manualLat != null && manualLon != null) {
+                        PlaceHints.record(
+                            getApplication<Application>(),
+                            savedId,
+                            android.location.Location("manual").apply {
+                                latitude = manualLat
+                                longitude = manualLon
+                            },
+                        )
+                    }
                     return@launch
                 }
             }
@@ -1176,6 +1236,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 ),
                 shares = shares,
             )
+            if (manualLat != null && manualLon != null) {
+                PlaceHints.record(
+                    getApplication<Application>(),
+                    txnId,
+                    android.location.Location("manual").apply {
+                        latitude = manualLat
+                        longitude = manualLon
+                    },
+                )
+            }
             if (type == TxnType.EXPENSE && Cloud.user.value != null) {
                 Friends.afterSave(txnId, total = minor, shares = shares)
             }
@@ -1273,17 +1343,116 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val note: String,
         val contact: String = "",
         val lent: Boolean = true,
+        val splitOn: Boolean = false,
+        val splitFriends: List<String> = emptyList(),
+        val splitPayer: String? = null,
+        val splitCustom: Map<String, String> = emptyMap(),
     )
 
     suspend fun loadTxnForQuickAdd(txnId: Long): QuickAddSeed? = withContext(Dispatchers.IO) {
-        val t = repo.getTxn(txnId) ?: return@withContext null
+        val raw = repo.getTxn(txnId) ?: return@withContext null
+        val t = if (raw.externalKey?.startsWith("SPLIT:") == true) {
+            repo.splitParent(raw) ?: raw
+        } else raw
         val accs = repo.db.accounts().all()
         val accMap = accs.associateBy { it.id }
         val loanIds = accs.filter { it.type == AccountType.LOAN }.mapTo(hashSetOf()) { it.id }
         val cats = repo.db.categories().all().associateBy { it.id }
         val cat = t.categoryId?.let { cats[it] }
         val parentCat = cat?.parentId?.let { cats[it] }
-        val isIou = t.accountId in loanIds || t.toAccountId in loanIds
+
+        fun fmtAmount(minor: Long): String {
+            val amountDouble = Money.toDouble(minor)
+            return if (amountDouble <= 0.0) {
+                "0"
+            } else if (amountDouble % 1.0 == 0.0) {
+                amountDouble.toLong().toString()
+            } else {
+                "%.2f".format(amountDouble).trimEnd('0').trimEnd('.')
+            }
+        }
+
+        val dt = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
+        val dateIso = dt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val timeText = dt.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val defaultCat = if (t.type == TxnType.INCOME) "薪資" else "餐飲"
+        val catMainStr = parentCat?.name ?: cat?.name ?: defaultCat
+        val catSubStr = cat?.name ?: parentCat?.name ?: defaultCat
+
+        val splitRows = repo.splitsOf(t)
+        if (splitRows.isNotEmpty() && (t.type == TxnType.EXPENSE || t.type == TxnType.INCOME)) {
+            val incoming = t.type == TxnType.INCOME
+            val totalMinor = t.amount + splitRows.sumOf { it.amount }
+            val friendShares = splitRows.mapNotNull { row ->
+                val pid = if (incoming) row.accountId else row.toAccountId
+                accMap[pid]?.name?.let { it to row.amount }
+            }
+            val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(totalMinor, friendShares.size).first
+            val customMap = if (friendShares.any { it.second != equalEach }) {
+                friendShares.associate { (n, m) -> n to (m / 100L).toString() }
+            } else emptyMap()
+            return@withContext QuickAddSeed(
+                mode = if (incoming) "Income" else "Expense",
+                merchant = t.merchant.orEmpty(),
+                amount = fmtAmount(totalMinor),
+                catMain = catMainStr,
+                catSub = catSubStr,
+                editTxId = t.id,
+                accountName = accMap[t.accountId]?.name.orEmpty(),
+                dateIso = dateIso,
+                timeText = timeText,
+                note = t.note.orEmpty(),
+                splitOn = friendShares.isNotEmpty(),
+                splitFriends = friendShares.map { it.first }.distinct(),
+                splitPayer = null,
+                splitCustom = customMap,
+            )
+        }
+
+        if ((t.type == TxnType.EXPENSE || t.type == TxnType.INCOME) && t.accountId in loanIds) {
+            val payerName = accMap[t.accountId]?.name.orEmpty()
+            return@withContext QuickAddSeed(
+                mode = if (t.type == TxnType.INCOME) "Income" else "Expense",
+                merchant = t.merchant.orEmpty(),
+                amount = fmtAmount(t.amount),
+                catMain = catMainStr,
+                catSub = catSubStr,
+                editTxId = t.id,
+                accountName = "",
+                dateIso = dateIso,
+                timeText = timeText,
+                note = t.note.orEmpty(),
+                splitOn = payerName.isNotBlank() && t.type == TxnType.EXPENSE,
+                splitFriends = listOfNotNull(payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE }),
+                splitPayer = payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE },
+                splitCustom = emptyMap(),
+            )
+        }
+
+        if (t.type == TxnType.TRANSFER && t.externalKey?.startsWith("ADV:") == true) {
+            val isExpAdv = t.toAccountId in loanIds
+            val friendId = if (isExpAdv) t.toAccountId else t.accountId
+            val assetId = if (isExpAdv) t.accountId else t.toAccountId
+            val friendName = friendId?.let { accMap[it]?.name }.orEmpty()
+            return@withContext QuickAddSeed(
+                mode = if (isExpAdv) "Expense" else "Income",
+                merchant = t.merchant?.removePrefix("代墊：")?.removePrefix("代收：").orEmpty(),
+                amount = fmtAmount(t.amount),
+                catMain = catMainStr,
+                catSub = catSubStr,
+                editTxId = t.id,
+                accountName = assetId?.let { accMap[it]?.name }.orEmpty(),
+                dateIso = dateIso,
+                timeText = timeText,
+                note = t.note.orEmpty(),
+                splitOn = friendName.isNotBlank(),
+                splitFriends = listOfNotNull(friendName.takeIf { it.isNotBlank() }),
+                splitPayer = null,
+                splitCustom = if (friendName.isNotBlank()) mapOf("\u0000me" to "0") else emptyMap(),
+            )
+        }
+
+        val isIou = t.type == TxnType.TRANSFER && (t.accountId in loanIds || t.toAccountId in loanIds)
         val mode = when {
             isIou -> "IOU"
             t.type == TxnType.INCOME -> "Income"
@@ -1293,26 +1462,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val assetIncreases = isIou && t.toAccountId != null && t.toAccountId !in loanIds && t.accountId in loanIds
         val displayAccId = if (assetIncreases) t.toAccountId else t.accountId
         val contactId = if (isIou) (if (assetIncreases) t.accountId else t.toAccountId) else null
-        val amountDouble = Money.toDouble(t.amount)
-        val amtStr = if (amountDouble <= 0.0) {
-            "0"
-        } else if (amountDouble % 1.0 == 0.0) {
-            amountDouble.toLong().toString()
-        } else {
-            "%.2f".format(amountDouble).trimEnd('0').trimEnd('.')
-        }
-        val dt = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault())
-        val defaultCat = if (t.type == TxnType.INCOME) "薪資" else "餐飲"
         QuickAddSeed(
             mode = mode,
             merchant = t.merchant.orEmpty(),
-            amount = amtStr,
-            catMain = parentCat?.name ?: cat?.name ?: defaultCat,
-            catSub = cat?.name ?: parentCat?.name ?: defaultCat,
+            amount = fmtAmount(t.amount),
+            catMain = catMainStr,
+            catSub = catSubStr,
             editTxId = t.id,
             accountName = accMap[displayAccId]?.name.orEmpty(),
-            dateIso = dt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE),
-            timeText = dt.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")),
+            dateIso = dateIso,
+            timeText = timeText,
             note = t.note.orEmpty(),
             contact = accMap[contactId]?.name.orEmpty(),
             lent = !assetIncreases,

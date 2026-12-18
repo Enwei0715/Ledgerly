@@ -81,7 +81,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -181,7 +183,10 @@ import com.enwei.ledgerly.ui.components.FitText
 import com.enwei.ledgerly.ui.components.LedgerlyTileMap
 import com.enwei.ledgerly.ui.components.MapPin
 import com.enwei.ledgerly.ui.components.SlimActionPill
+import com.enwei.ledgerly.ui.components.SplitDonutChart
+import com.enwei.ledgerly.ui.components.SplitDonutSlice
 import com.enwei.ledgerly.ui.components.SplitManagerModal
+import com.enwei.ledgerly.ui.components.ledgerlyChartPalette
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.ReorderableChips
 import com.enwei.ledgerly.ui.components.EditChip
@@ -238,6 +243,10 @@ fun QuickAddScreen(
     initialNote: String = "",
     initialContact: String = "",
     initialLent: Boolean = true,
+    initialSplitOn: Boolean = false,
+    initialSplitFriends: List<String> = emptyList(),
+    initialSplitPayer: String? = null,
+    initialSplitCustom: Map<String, String> = emptyMap(),
     recentMerchants: List<String> = listOf("7-ELEVEN", "全聯福利中心", "星巴克", "台北捷運"),
     onAddCategory: (isIncome: Boolean, mainName: String, subName: String) -> Unit = { _, _, _ -> },
     onDeleteCategory: (isIncome: Boolean, subName: String) -> Unit = { _, _ -> },
@@ -264,6 +273,8 @@ fun QuickAddScreen(
         dateIso: String,
         timeText: String,
         note: String,
+        manualLat: Double?,
+        manualLon: Double?,
     ) -> Unit,
     onClose: () -> Unit,
     onMapAnchorBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
@@ -378,14 +389,15 @@ fun QuickAddScreen(
             .toList()
     }
     var iouLent by remember { mutableStateOf(initialLent) }
-    // 分帳：支出時可勾選一起分攤的好友，由我先付全額，其餘自動記成好友欠款
-    var splitOn by remember { mutableStateOf(false) }
-    var splitFriends by remember { mutableStateOf(listOf<String>()) }
-    var splitPayer by remember { mutableStateOf<String?>(null) }
+    // 分帳：支出時可勾選一起分攤的好友，由我先付全額或由好友先付
+    var splitOn by remember(editingTxId, initialSplitOn) { mutableStateOf(initialSplitOn) }
+    var splitFriends by remember(editingTxId, initialSplitFriends) { mutableStateOf(initialSplitFriends) }
+    var splitPayer by remember(editingTxId, initialSplitPayer) { mutableStateOf(initialSplitPayer) }
+    var sessionCustomContacts by remember(editingTxId, initialSplitFriends) { mutableStateOf(initialSplitFriends) }
     // 改了 App 好友對應後，用來重新讀取對應關係
     var friendLinkTick by remember { mutableIntStateOf(0) }
     // 自訂金額：好友名字 → 輸入的金額字串（與畫面輸入的幣別相同）；沒填的人平分剩下的錢
-    var splitCustom by remember { mutableStateOf(mapOf<String, String>()) }
+    var splitCustom by remember(editingTxId, initialSplitCustom) { mutableStateOf(initialSplitCustom) }
 
     LaunchedEffect(mode, splitFriends) {
         if (mode != "Expense" || (splitPayer != null && splitPayer !in splitFriends)) {
@@ -463,8 +475,11 @@ fun QuickAddScreen(
     var showCategorySheet by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var accountPickTarget by remember { mutableStateOf("quick") }
+    var returnToSplitAfterAcc by remember { mutableStateOf(false) }
     var showDateSheet by remember { mutableStateOf(false) }
     var showMerchantSheet by remember { mutableStateOf(false) }
+    var showMapPinEditor by remember { mutableStateOf(false) }
+    var manualPinCoords by remember(editingTxId) { mutableStateOf<Pair<Double, Double>?>(null) }
     var hasSaved by remember(editingTxId) { mutableStateOf(false) }
     var hasLocationPerm by remember { mutableStateOf(PlaceHints.hasPermission(ctx)) }
     var userLocation by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -519,11 +534,27 @@ fun QuickAddScreen(
         }
     }
 
-    LaunchedEffect(merchant) {
+    LaunchedEffect(merchant, manualPinCoords, editingTxId) {
+        val manual = manualPinCoords
+        if (manual != null) {
+            merchantLocation = manual
+            mapCenter = manual
+            return@LaunchedEffect
+        }
         val m = merchant.trim()
         if (m.isBlank()) {
-            merchantLocation = null
-            userLocation?.let { mapCenter = it }
+            val savedSpot = editingTxId?.let { txId ->
+                withContext(Dispatchers.IO) {
+                    PlaceHints.samples(ctx).firstOrNull { it.txnId == txId }?.let { it.lat to it.lon }
+                }
+            }
+            if (savedSpot != null) {
+                merchantLocation = savedSpot
+                mapCenter = savedSpot
+            } else {
+                merchantLocation = null
+                userLocation?.let { mapCenter = it }
+            }
             return@LaunchedEffect
         }
         val baseCenter = userLocation ?: mapCenter
@@ -532,6 +563,9 @@ fun QuickAddScreen(
                 ?: PlaceHints.merchantGeo()[m]
                 ?: StoreMapClient.map?.search(m, baseCenter.first, baseCenter.second, 5_000, 1)
                     ?.firstOrNull()?.let { it.lat to it.lon }
+                ?: editingTxId?.let { txId ->
+                    PlaceHints.samples(ctx).firstOrNull { it.txnId == txId }?.let { it.lat to it.lon }
+                }
         }
         if (hit != null) {
             merchantLocation = hit
@@ -799,6 +833,33 @@ fun QuickAddScreen(
                                         }
                                     }
                                 }
+                                val mapPinButton: @Composable () -> Unit = {
+                                    LiquidGlassSurface(
+                                        shape = CircleShape,
+                                        tint = glassPillTint,
+                                        blurRadius = 16.dp,
+                                        borderHighlightAlpha = glassBorderAlpha,
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .pressableScale(
+                                                pressedScale = 0.92f,
+                                                shape = CircleShape,
+                                                haptic = HapticStyle.LIGHT_IMPACT,
+                                                onClick = { showMapPinEditor = true },
+                                            )
+                                            .testTag("quick_add_map_pin_btn"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.EditLocationAlt,
+                                                contentDescription = strings.tr("手動標記地點", "Edit Location Pin", "場所をピン留め"),
+                                                tint = if (manualPinCoords != null) accentPrimary else colors.onSurface,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 val gpsButton: @Composable () -> Unit = {
                                     LiquidGlassSurface(
                                         shape = CircleShape,
@@ -822,6 +883,7 @@ fun QuickAddScreen(
                                                         )
                                                     } else {
                                                         userLocation?.let {
+                                                            manualPinCoords = null
                                                             mapCenter = it
                                                             merchantLocation = null
                                                         }
@@ -841,11 +903,23 @@ fun QuickAddScreen(
                                     }
                                 }
                                 if (isLeftHand) {
-                                    gpsButton()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        gpsButton()
+                                        mapPinButton()
+                                    }
                                     merchantChip()
                                 } else {
                                     merchantChip()
-                                    gpsButton()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        mapPinButton()
+                                        gpsButton()
+                                    }
                                 }
                             }
 
@@ -1555,6 +1629,56 @@ fun QuickAddScreen(
 
                                                 if (mode == "Expense" || mode == "Income") {
                                                     val splitActive = splitOn
+                                                    if (splitActive) {
+                                                        // 開啟分帳後仍可直接點擊切換支出／入帳的資產來源（或檢視好友先付）
+                                                        Surface(
+                                                            onClick = {
+                                                                haptics.tap()
+                                                                if (mode == "Expense" && splitPayer != null) {
+                                                                    accountPickTarget = "split-contact"
+                                                                } else {
+                                                                    returnToSplitAfterAcc = false
+                                                                    accountPickTarget = "quick"
+                                                                }
+                                                                showAccountSheet = true
+                                                            },
+                                                            modifier = Modifier
+                                                                .weight(0.74f)
+                                                                .height(42.dp)
+                                                                .testTag("split_account_source_button"),
+                                                            shape = CircleShape,
+                                                            color = glassPillTint,
+                                                            border = BorderStroke(0.6.dp, pillGlassRim),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 10.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                                                                    contentDescription = null,
+                                                                    tint = accentPrimary,
+                                                                    modifier = Modifier.size(14.dp),
+                                                                )
+                                                                FitText(
+                                                                    text = if (mode == "Expense" && splitPayer != null) {
+                                                                        strings.tr("${splitPayer}付", "$splitPayer", "$splitPayer")
+                                                                    } else selectedAccount,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = colors.onSurface,
+                                                                    modifier = Modifier.weight(1f, fill = false),
+                                                                )
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.ExpandMore,
+                                                                    contentDescription = null,
+                                                                    tint = colors.onSurfaceVariant,
+                                                                    modifier = Modifier.size(14.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                     Surface(
                                                         onClick = {
                                                             haptics.toggle()
@@ -1564,7 +1688,7 @@ fun QuickAddScreen(
                                                             }
                                                         },
                                                         modifier = Modifier
-                                                            .width(splitW)
+                                                            .width(if (splitActive) splitW * 0.88f else splitW)
                                                             .height(42.dp)
                                                             .testTag("split_toggle_button"),
                                                         shape = CircleShape,
@@ -1601,12 +1725,12 @@ fun QuickAddScreen(
                                                 }
 
                                                 if ((mode == "Expense" || mode == "Income") && splitOn) {
-                                                    // 分帳開啟：第二列換成好友多選，由先前選好的帳戶付全額
-                                                    val splitPool = remember(state.friends, splitFriends, state.cloudFriends, friendLinkTick) {
+                                                    // 分帳開啟：第二列換成好友多選，保留本回合手動輸入的好友不因取消勾選而消失
+                                                    val splitPool = remember(state.friends, splitFriends, sessionCustomContacts, state.cloudFriends, friendLinkTick) {
                                                         // 已對應 App 好友的排前面（分帳會同步給對方）
                                                         val base = state.friends.sortedBy { if (com.enwei.ledgerly.data.Friends.uidOf(it.accountId) != null) 0 else 1 }
                                                             .map { it.name }.ifEmpty { listOf("好友", "同學", "同事", "家人") }
-                                                        (splitFriends.filter { it !in base } + base).distinct()
+                                                        (sessionCustomContacts.filter { it !in base } + splitFriends.filter { it !in base } + base).distinct()
                                                     }
                                                     QuickPickRow(
                                                         items = splitPool,
@@ -1964,6 +2088,8 @@ fun QuickAddScreen(
                                                                 dateIso,
                                                                 timeText,
                                                                 note.ifBlank { fxNote },
+                                                                manualPinCoords?.first,
+                                                                manualPinCoords?.second,
                                                             )
                                                             onClose()
                                                         },
@@ -2605,16 +2731,25 @@ fun QuickAddScreen(
 
     QuickAddGlassOverlay(
         visible = showAccountSheet,
-        onDismiss = { showAccountSheet = false },
+        onDismiss = {
+            if (returnToSplitAfterAcc) {
+                returnToSplitAfterAcc = false
+                accountPickTarget = "split-contact"
+            } else {
+                showAccountSheet = false
+            }
+        },
         sheetColor = sheetBg,
         contentColor = sheetFg,
         isDark = ext.isDark,
     ) {
+        var showAppFriendsLink by remember { mutableStateOf(false) }
+        var selectedSplitKey by remember { mutableStateOf<String?>(null) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2622,57 +2757,106 @@ fun QuickAddScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (accountPickTarget == "split-contact") (if (mode == "Income") "代收分給誰" else "分帳明細") else if (accountPickTarget == "iou-contact") "選擇對象" else "所有帳戶 (${accountNames.size})",
+                    text = when (accountPickTarget) {
+                        "split-contact" -> if (mode == "Income") strings.tr("代收分給誰", "Split receipt", "立替受取") else strings.tr("分帳明細", "Split Details", "割り勘詳細")
+                        "iou-contact" -> strings.tr("選擇對象", "Select Contact", "相手を選択")
+                        "split-acc" -> if (mode == "Income") strings.tr("入帳帳戶", "Deposit Account", "入金口座") else strings.tr("支出帳戶", "Paid From", "支払い口座")
+                        else -> "${strings.tr("所有帳戶", "Accounts", "口座")} (${accountNames.size})"
+                    },
                     style = MaterialTheme.typography.headlineSmall,
                     color = sheetFg,
                 )
-                Surface(
-                    onClick = {
-                        haptics.tap()
-                        showAccountSheet = false
-                        if (accountPickTarget.endsWith("contact")) {
-                            showSplitManager = true
-                        } else {
-                            showAccountsManager = true
-                        }
-                    },
-                    shape = CircleShape,
-                    color = glassPillTint,
-                    border = BorderStroke(0.6.dp, pillGlassRim),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    val hasCloudFriends = accountPickTarget == "split-contact" && state.cloudFriends.any { it.accepted }
+                    if (hasCloudFriends) {
+                        Surface(
+                            onClick = {
+                                haptics.tap()
+                                showAppFriendsLink = !showAppFriendsLink
+                            },
+                            shape = CircleShape,
+                            color = if (showAppFriendsLink) accentPrimary.copy(alpha = 0.16f) else glassPillTint,
+                            border = BorderStroke(
+                                0.6.dp,
+                                if (showAppFriendsLink) SolidColor(accentPrimary.copy(alpha = 0.6f)) else pillGlassRim,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cloud,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = strings.tr("好友同步", "Sync", "同期"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = sheetFg,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            haptics.tap()
+                            showAccountSheet = false
+                            if (accountPickTarget.endsWith("contact")) {
+                                showSplitManager = true
+                            } else {
+                                returnToSplitAfterAcc = false
+                                showAccountsManager = true
+                            }
+                        },
+                        shape = CircleShape,
+                        color = glassPillTint,
+                        border = BorderStroke(0.6.dp, pillGlassRim),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = sheetFg,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = if (strings.locale == AppLocale.ZH_TW_TWD) "管理" else "Manage",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sheetFg,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = sheetFg,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (strings.locale == AppLocale.ZH_TW_TWD) "管理" else "Manage",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sheetFg,
+                            )
+                        }
                     }
                 }
             }
             if (accountPickTarget.endsWith("contact")) {
                 val multi = accountPickTarget == "split-contact"
-                val contacts = remember(state.friends, iouContact, splitFriends, multi) {
+                val contacts = remember(state.friends, iouContact, splitFriends, sessionCustomContacts, multi) {
                     val base = state.friends.map { it.name }.ifEmpty { listOf("好友", "同學", "同事", "家人") }
-                    (base + (if (multi) splitFriends else listOf(iouContact))).filter { it.isNotBlank() }.distinct()
+                    (base + sessionCustomContacts + (if (multi) splitFriends else listOf(iouContact))).filter { it.isNotBlank() }.distinct()
                 }
                 var newName by remember { mutableStateOf("") }
                 val addName: () -> Unit = {
                     val n = newName.trim()
                     if (n.isNotEmpty()) {
                         haptics.tap()
+                        if (n !in sessionCustomContacts) {
+                            sessionCustomContacts = sessionCustomContacts + n
+                        }
                         if (multi) {
                             if (n !in splitFriends) splitFriends = splitFriends + n
+                            selectedSplitKey = n
                         } else {
                             iouContact = n
                             showAccountSheet = false
@@ -2681,207 +2865,133 @@ fun QuickAddScreen(
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    // 與新增交易頁的快選列同尺寸：一列 4 個、高 42dp
-                    contacts.chunked(4).forEach { rowNames ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                            rowNames.forEach { person ->
-                                val picked = if (multi) person in splitFriends else iouContact == person
-                                Surface(
-                                    onClick = {
-                                        haptics.tap()
-                                        if (multi) {
-                                            splitFriends = if (picked) splitFriends - person else splitFriends + person
-                                        } else {
-                                            iouContact = person
-                                            showAccountSheet = false
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp),
-                                    shape = CircleShape,
-                                    color = if (picked) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
-                                    border = if (picked) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                                        FitText(
-                                            text = person,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sheetFg,
+                    if (multi) {
+                        val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
+                        val (shares, mine) = splitPlan(totalMinor)
+                        val chartPalette = remember(accentPrimary) { ledgerlyChartPalette(accentPrimary) }
+                        val meShort = if (mode == "Income") strings.tr("我留下", "I keep", "自分") else strings.tr("我", "Me", "自分")
+                        val slices = remember(splitFriends, shares, mine, splitCustom, chartPalette, meShort) {
+                            if (splitFriends.isEmpty()) {
+                                emptyList()
+                            } else {
+                                buildList {
+                                    add(
+                                        SplitDonutSlice(
+                                            key = splitMeKey,
+                                            label = meShort,
+                                            amountMinor = mine.coerceAtLeast(0L),
+                                            amountText = strings.money(mine.coerceAtLeast(0L) / 100.0),
+                                            color = chartPalette[0],
+                                            isCustom = splitCustom[splitMeKey] != null,
+                                        ),
+                                    )
+                                    shares.forEachIndexed { idx, (person, shareMinor) ->
+                                        add(
+                                            SplitDonutSlice(
+                                                key = person,
+                                                label = person,
+                                                amountMinor = shareMinor.coerceAtLeast(0L),
+                                                amountText = strings.money(shareMinor.coerceAtLeast(0L) / 100.0),
+                                                color = chartPalette[(idx + 1) % chartPalette.size],
+                                                isCustom = splitCustom[person] != null,
+                                            ),
                                         )
                                     }
                                 }
                             }
-                            repeat(4 - rowNames.size) { Spacer(Modifier.weight(1f)) }
                         }
-                    }
-                    // App 好友對應：選好友之後，這位往來對象的分帳會同步到對方手機
-                    val appFriends = state.cloudFriends.filter { it.accepted }
-                    if (multi && appFriends.isNotEmpty()) {
-                        Text(
-                            text = strings.tr("App 好友對應（分帳會同步到對方手機）", "App friends (splits sync to their phone)", "アプリの友達（割り勘が相手に同期されます）"),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sheetSubtle,
-                            modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-                        )
-                        appFriends.forEach { f ->
-                            val linkedId = remember(f.uid, friendLinkTick) { com.enwei.ledgerly.data.Friends.personOf(f.uid) }
-                            val linkedName = state.friends.firstOrNull { it.accountId == linkedId }?.name
-                            var menuOpen by remember(f.uid) { mutableStateOf(false) }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().height(42.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Rounded.Cloud, null, tint = accentPrimary, modifier = Modifier.size(16.dp))
-                                Text(f.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = sheetFg, maxLines = 1, modifier = Modifier.weight(1f))
-                                Text("→", color = sheetSubtle)
-                                Box {
-                                    Surface(
-                                        onClick = { haptics.tap(); menuOpen = true },
-                                        modifier = Modifier.height(36.dp),
-                                        shape = CircleShape,
-                                        color = glassPillTint,
-                                        border = BorderStroke(0.6.dp, pillGlassRim),
-                                    ) {
-                                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(linkedName ?: strings.tr("選擇對象", "Choose", "選択"), style = MaterialTheme.typography.labelMedium, color = sheetFg, maxLines = 1)
-                                            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = sheetSubtle, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                        state.friends.forEach { person ->
-                                            androidx.compose.material3.DropdownMenuItem(
-                                                text = { Text(person.name) },
-                                                onClick = {
-                                                    haptics.tap()
-                                                    com.enwei.ledgerly.data.Friends.link(person.accountId, f.uid)
-                                                    friendLinkTick++
-                                                    menuOpen = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                                // 一鍵加入分帳
-                                if (linkedName != null) {
-                                    val inSplit = linkedName in splitFriends
-                                    Surface(
-                                        onClick = {
-                                            haptics.tap()
-                                            splitFriends = if (inSplit) splitFriends - linkedName else splitFriends + linkedName
-                                        },
-                                        modifier = Modifier.height(36.dp),
-                                        shape = CircleShape,
-                                        color = if (inSplit) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
-                                        border = if (inSplit) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
-                                    ) {
-                                        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                            Text(if (inSplit) strings.tr("已加入", "Added", "追加済み") else strings.tr("加入", "Add", "追加"), style = MaterialTheme.typography.labelMedium, color = sheetFg)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (multi && splitFriends.isNotEmpty()) {
-                        if (mode == "Expense") {
-                            val meLabel = strings.tr("我", "Me", "自分")
-                            val payerChoices = listOf<String?>(null) + splitFriends
-                            Text(
-                                text = strings.tr("付款人", "Paid by", "支払った人"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sheetSubtle,
-                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                        val activeKey = selectedSplitKey?.takeIf { k -> k == splitMeKey || k in splitFriends }
+                            ?: splitFriends.firstOrNull()
+                            ?: splitMeKey
+                        val activeSlice = slices.firstOrNull { it.key == activeKey } ?: slices.firstOrNull()
+
+                        // 固定高度圓餅圖與成員金額總覽（不因人數增減而改變下方點擊位置）
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(158.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SplitDonutChart(
+                                slices = slices,
+                                selectedKey = activeSlice?.key,
+                                totalText = strings.money(totalMinor / 100.0),
+                                emptyHint = strings.tr("請選擇成員", "Pick people", "メンバーを選択"),
+                                accentPrimary = accentPrimary,
+                                isDark = ext.isDark,
+                                textColor = sheetFg,
+                                subtleColor = sheetSubtle,
+                                onSelectSlice = { selectedSplitKey = it },
+                                modifier = Modifier.size(152.dp),
                             )
-                            payerChoices.chunked(4).forEach { rowPayers ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                                    rowPayers.forEach { cand ->
-                                        val selectedPayer = splitPayer == cand
-                                        Surface(
-                                            onClick = {
-                                                haptics.tap()
-                                                splitPayer = cand
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(38.dp),
-                                            shape = CircleShape,
-                                            color = if (selectedPayer) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
-                                            border = if (selectedPayer) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(154.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (slices.isEmpty()) {
+                                    Text(
+                                        text = strings.tr("點選下方好友加入分帳\n或輸入新成員名稱", "Tap friends below to split\nor add someone new", "下の友達を選んで割り勘\nまたは名前を追加"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = sheetSubtle,
+                                    )
+                                } else {
+                                    val legendScroll = rememberScrollState()
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(legendScroll),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                                    ) {
+                                        slices.forEach { s ->
+                                            val isSel = s.key == activeSlice?.key
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSel) s.color.copy(alpha = 0.16f) else Color.Transparent)
+                                                    .clickable {
+                                                        haptics.selection()
+                                                        selectedSplitKey = s.key
+                                                    }
+                                                    .padding(horizontal = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(s.color),
+                                                )
                                                 FitText(
-                                                    text = cand ?: meLabel,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    text = s.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                                     color = sheetFg,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = (s.amountMinor / 100).toString(),
+                                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                                    fontWeight = if (s.isCustom || isSel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isSel) s.color else sheetSubtle,
+                                                    maxLines = 1,
                                                 )
                                             }
                                         }
                                     }
-                                    repeat(4 - rowPayers.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
-                        // 每個人的金額：預設平分（零頭由我負擔）；點金額可以自訂，輸入時自動夾在總額內，其餘的人與我即時重算
-                        val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
-                        val (shares, mine) = splitPlan(totalMinor)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp)
-                                .height(34.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = strings.tr("每個人的金額", "Each person's share", "それぞれの金額"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sheetSubtle,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 4.dp),
-                            )
-                            if (splitCustom.isNotEmpty()) {
-                                Surface(
-                                    onClick = {
-                                        haptics.tap()
-                                        splitCustom = emptyMap()
-                                    },
-                                    modifier = Modifier
-                                        .height(34.dp)
-                                        .testTag("split_reset_even"),
-                                    shape = CircleShape,
-                                    color = glassPillTint,
-                                    border = BorderStroke(0.6.dp, pillGlassRim),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            tint = sheetSubtle,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Text(
-                                            text = strings.tr("改回平分", "Split evenly", "均等に戻す"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sheetFg,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        shares.forEach { (person, minorShare) ->
-                            val customText = splitCustom[person]
+
+                        // 固定高度單列編輯欄：點圓餅圖任一塊或右側成員即可編輯金額，不影響下方按鈕位置
+                        if (activeSlice != null) {
+                            val editKey = activeSlice.key
+                            val customText = splitCustom[editKey]
                             val isCustom = customText != null
                             Row(
                                 modifier = Modifier
@@ -2891,27 +3001,33 @@ fun QuickAddScreen(
                                     .background(glassPillTint)
                                     .border(
                                         BorderStroke(
-                                            if (isCustom) 0.85.dp else 0.6.dp,
-                                            if (isCustom) SolidColor(accentPrimary.copy(alpha = 0.6f)) else pillGlassRim,
+                                            if (isCustom) 0.9.dp else 0.6.dp,
+                                            if (isCustom) SolidColor(activeSlice.color.copy(alpha = 0.7f)) else pillGlassRim,
                                         ),
                                         CircleShape,
                                     )
-                                    .padding(horizontal = 18.dp),
+                                    .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = person,
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(activeSlice.color),
+                                )
+                                FitText(
+                                    text = activeSlice.label,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = sheetFg,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.width(120.dp)) {
+                                Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.weight(1f)) {
                                     if (customText == null) {
                                         Text(
-                                            text = (minorShare / 100).toString(),
-                                            style = MaterialTheme.typography.labelMedium,
+                                            text = (activeSlice.amountMinor / 100).toString(),
+                                            style = MaterialTheme.typography.labelMedium.tabular,
                                             color = sheetSubtle,
                                         )
                                     }
@@ -2920,82 +3036,288 @@ fun QuickAddScreen(
                                         onValueChange = { raw ->
                                             val clean = raw.filter { it.isDigit() }.take(9)
                                             splitCustom = if (clean.isEmpty()) {
-                                                splitCustom - person
+                                                splitCustom - editKey
                                             } else {
-                                                // 不能超過「總額 − 其他人自訂的金額」：超過就直接停在上限
-                                                val othersCustom = (splitFriends.filter { it != person } + splitMeKey)
+                                                val othersCustom = (splitFriends + splitMeKey)
+                                                    .filter { it != editKey }
                                                     .sumOf { splitCustom[it]?.toLongOrNull() ?: 0L }
                                                 val cap = (totalMinor / 100 - othersCustom).coerceAtLeast(0L)
                                                 val v = clean.toLong().coerceAtMost(cap)
-                                                splitCustom + (person to v.toString())
+                                                splitCustom + (editKey to v.toString())
                                             }
                                         },
                                         singleLine = true,
-                                        textStyle = MaterialTheme.typography.labelMedium.copy(
+                                        textStyle = MaterialTheme.typography.labelMedium.tabular.copy(
                                             color = accentPrimary,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             textAlign = TextAlign.End,
                                         ),
                                         cursorBrush = SolidColor(accentPrimary),
-                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag(if (editKey == splitMeKey) "split_me_amount" else "split_person_amount"),
                                     )
+                                }
+                                if (splitCustom.isNotEmpty()) {
+                                    Surface(
+                                        onClick = {
+                                            haptics.tap()
+                                            splitCustom = emptyMap()
+                                        },
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .testTag("split_reset_even"),
+                                        shape = CircleShape,
+                                        color = accentPrimary.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.5f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = accentPrimary,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = strings.tr("平分", "Even", "均等"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = sheetFg,
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        // 我的部分：預設自動算出，也可以自己填；用淡淡的主題色底區分
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .background(accentPrimary.copy(alpha = 0.10f))
-                                .padding(horizontal = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (mode == "Income") strings.tr("我留下", "I keep", "自分の分") else strings.tr("我（付款的人）", "Me (payer)", "自分（支払った人）"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = sheetFg,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val meText = splitCustom[splitMeKey]
-                            Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.width(120.dp)) {
-                                if (meText == null) {
-                                    Text(
-                                        text = (mine.coerceAtLeast(0L) / 100).toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = sheetFg,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = meText.orEmpty(),
-                                    onValueChange = { raw ->
-                                        val clean = raw.filter { it.isDigit() }.take(9)
-                                        splitCustom = if (clean.isEmpty()) {
-                                            splitCustom - splitMeKey
-                                        } else {
-                                            // 我的金額也不能超過「總額 − 好友自訂的金額」
-                                            val friendsCustom = splitFriends.sumOf { splitCustom[it]?.toLongOrNull() ?: 0L }
-                                            val cap = (totalMinor / 100 - friendsCustom).coerceAtLeast(0L)
-                                            splitCustom + (splitMeKey to clean.toLong().coerceAtMost(cap).toString())
-                                        }
-                                    },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.labelMedium.copy(
-                                        color = accentPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.End,
-                                    ),
-                                    cursorBrush = SolidColor(accentPrimary),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                    modifier = Modifier.fillMaxWidth().testTag("split_me_amount"),
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(CircleShape)
+                                    .background(glassPillTint.copy(alpha = 0.5f))
+                                    .border(BorderStroke(0.6.dp, pillGlassRim), CircleShape)
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = strings.tr("選擇分帳對象即可調整各自金額", "Select friends to adjust shares", "対象を選んで金額を調整"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sheetSubtle,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+
+                        // 固定高度單列：付款人與支出／入帳資產來源
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (mode == "Expense" && splitFriends.isNotEmpty()) {
+                                val meLabel = strings.tr("我", "Me", "自分")
+                                Text(
+                                    text = strings.tr("付款", "Paid", "支払"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sheetSubtle,
+                                    modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                                )
+                                val payerChoices = listOf<String?>(null) + splitFriends
+                                payerChoices.forEach { cand ->
+                                    val selectedPayer = splitPayer == cand
+                                    Surface(
+                                        onClick = {
+                                            haptics.tap()
+                                            splitPayer = cand
+                                        },
+                                        modifier = Modifier.height(32.dp),
+                                        shape = CircleShape,
+                                        color = if (selectedPayer) accentPrimary.copy(alpha = 0.16f) else glassPillTint,
+                                        border = if (selectedPayer) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
+                                            Text(
+                                                text = cand ?: meLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = sheetFg,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if ((mode == "Expense" && splitPayer == null) || mode == "Income") {
+                                Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        returnToSplitAfterAcc = true
+                                        accountPickTarget = "split-acc"
+                                    },
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .testTag("split_sheet_account_chip"),
+                                    shape = CircleShape,
+                                    color = glassPillTint,
+                                    border = BorderStroke(0.6.dp, pillGlassRim),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = accentPrimary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = selectedAccount,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sheetFg,
+                                            maxLines = 1,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = sheetSubtle,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+
+                    // 固定上限高度的好友多選區（確保單手點選時上方位置完全固定不跳動）
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (multi) Modifier.heightIn(min = 42.dp, max = 92.dp).verticalScroll(rememberScrollState())
+                                else Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                            ),
+                    ) {
+                        contacts.chunked(4).forEach { rowNames ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                                rowNames.forEach { person ->
+                                    val picked = if (multi) person in splitFriends else iouContact == person
+                                    Surface(
+                                        onClick = {
+                                            haptics.tap()
+                                            if (multi) {
+                                                splitFriends = if (picked) splitFriends - person else splitFriends + person
+                                                if (!picked) selectedSplitKey = person
+                                            } else {
+                                                iouContact = person
+                                                showAccountSheet = false
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp),
+                                        shape = CircleShape,
+                                        color = if (picked) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
+                                        border = if (picked) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                            FitText(
+                                                text = person,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = sheetFg,
+                                            )
+                                        }
+                                    }
+                                }
+                                repeat(4 - rowNames.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+
+                    // App 好友對應：由標題「好友同步」開關展開，不影響單手操作區高度
+                    val appFriends = state.cloudFriends.filter { it.accepted }
+                    if (multi && showAppFriendsLink && appFriends.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 110.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            appFriends.forEach { f ->
+                                val linkedId = remember(f.uid, friendLinkTick) { com.enwei.ledgerly.data.Friends.personOf(f.uid) }
+                                val linkedName = state.friends.firstOrNull { it.accountId == linkedId }?.name
+                                var menuOpen by remember(f.uid) { mutableStateOf(false) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Cloud, null, tint = accentPrimary, modifier = Modifier.size(15.dp))
+                                    Text(f.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = sheetFg, maxLines = 1, modifier = Modifier.weight(1f))
+                                    Text("→", color = sheetSubtle)
+                                    Box {
+                                        Surface(
+                                            onClick = { haptics.tap(); menuOpen = true },
+                                            modifier = Modifier.height(34.dp),
+                                            shape = CircleShape,
+                                            color = glassPillTint,
+                                            border = BorderStroke(0.6.dp, pillGlassRim),
+                                        ) {
+                                            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(linkedName ?: strings.tr("選擇對象", "Choose", "選択"), style = MaterialTheme.typography.labelSmall, color = sheetFg, maxLines = 1)
+                                                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = sheetSubtle, modifier = Modifier.size(15.dp))
+                                            }
+                                        }
+                                        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                            state.friends.forEach { person ->
+                                                androidx.compose.material3.DropdownMenuItem(
+                                                    text = { Text(person.name) },
+                                                    onClick = {
+                                                        haptics.tap()
+                                                        com.enwei.ledgerly.data.Friends.link(person.accountId, f.uid)
+                                                        friendLinkTick++
+                                                        menuOpen = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (linkedName != null) {
+                                        val inSplit = linkedName in splitFriends
+                                        Surface(
+                                            onClick = {
+                                                haptics.tap()
+                                                splitFriends = if (inSplit) splitFriends - linkedName else splitFriends + linkedName
+                                            },
+                                            modifier = Modifier.height(34.dp),
+                                            shape = CircleShape,
+                                            color = if (inSplit) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
+                                            border = if (inSplit) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
+                                        ) {
+                                            Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                Text(if (inSplit) strings.tr("已加入", "Added", "追加済み") else strings.tr("加入", "Add", "追加"), style = MaterialTheme.typography.labelSmall, color = sheetFg)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -3004,7 +3326,7 @@ fun QuickAddScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .height(46.dp),
                             shape = CircleShape,
                             color = glassPillTint,
                             border = BorderStroke(0.6.dp, pillGlassRim),
@@ -3033,7 +3355,7 @@ fun QuickAddScreen(
                             onClick = {
                                 if (newName.isNotBlank()) addName() else if (multi) showAccountSheet = false
                             },
-                            modifier = Modifier.height(48.dp),
+                            modifier = Modifier.height(46.dp),
                             shape = CircleShape,
                             color = accentPrimary,
                         ) {
@@ -3108,7 +3430,12 @@ fun QuickAddScreen(
                                                     "iou-acc" -> iouAccount = accName
                                                     else -> selectedAccount = accName
                                                 }
-                                                showAccountSheet = false
+                                                if (returnToSplitAfterAcc) {
+                                                    returnToSplitAfterAcc = false
+                                                    accountPickTarget = "split-contact"
+                                                } else {
+                                                    showAccountSheet = false
+                                                }
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
@@ -3167,6 +3494,194 @@ fun QuickAddScreen(
             onDeleteFriend = onDeleteSplitFriend,
             onDismiss = { showSplitManager = false },
         )
+    }
+
+    if (showMapPinEditor) {
+        var draftPin by remember(showMapPinEditor) {
+            mutableStateOf(manualPinCoords ?: merchantLocation ?: userLocation ?: mapCenter)
+        }
+        var spotNameDraft by remember(showMapPinEditor) {
+            mutableStateOf(merchant)
+        }
+        GlassModalSheet(
+            onDismissRequest = { showMapPinEditor = false },
+            dragToClose = false,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = strings.tr("手動標記地點", "Edit Location Pin", "場所を手動でピン留め"),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                    )
+                    if (userLocation != null) {
+                        Surface(
+                            onClick = {
+                                haptics.tap()
+                                userLocation?.let { draftPin = it }
+                            },
+                            shape = CircleShape,
+                            color = glassPillTint,
+                            border = BorderStroke(0.6.dp, pillGlassRim),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = strings.tr("目前定位", "Current GPS", "現在地"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = strings.tr("可縮放、拖曳地圖，點選消費地點放置圖釘", "Zoom or drag map, then tap to drop pin", "地図を拡大・移動し、タップしてピンを配置"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(0.75.dp, pillGlassRim, RoundedCornerShape(20.dp)),
+                ) {
+                    LedgerlyTileMap(
+                        pins = emptyList(),
+                        dark = ext.isDark,
+                        fallbackCenter = draftPin,
+                        fallbackZoom = 17.0,
+                        showControls = true,
+                        twoFingerTransformOnly = false,
+                        userLocation = userLocation,
+                        onTapLocation = { la, lo ->
+                            haptics.tap()
+                            draftPin = la to lo
+                        },
+                        marker = draftPin,
+                        markerColor = accentPrimary,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = CircleShape,
+                    color = glassPillTint,
+                    border = BorderStroke(0.6.dp, pillGlassRim),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Storefront,
+                            contentDescription = null,
+                            tint = accentPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (spotNameDraft.isEmpty()) {
+                                FitText(
+                                    text = strings.tr("地點／店家名稱（選填）", "Place name (optional)", "場所／店名（任意）"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                )
+                            }
+                            BasicTextField(
+                                value = spotNameDraft,
+                                onValueChange = { spotNameDraft = it.take(40) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                                cursorBrush = SolidColor(accentPrimary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Text(
+                            text = "%.4f, %.4f".format(draftPin.first, draftPin.second),
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { showMapPinEditor = false },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, pillGlassRim),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
+                    }
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            manualPinCoords = draftPin
+                            merchantLocation = draftPin
+                            mapCenter = draftPin
+                            mapFocusTick++
+                            val cleanSpot = spotNameDraft.trim()
+                            if (cleanSpot.isNotEmpty()) {
+                                merchant = cleanSpot
+                                PlaceHints.setMerchantPin(
+                                    cleanSpot,
+                                    draftPin.first,
+                                    draftPin.second,
+                                    strings.tr("自訂", "Custom", "カスタム"),
+                                )
+                            }
+                            showMapPinEditor = false
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentPrimary,
+                            contentColor = accentOnPrimary,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(
+                            text = strings.tr("儲存地點", "Save Spot", "場所を保存"),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     QuickAddGlassOverlay(
@@ -3469,21 +3984,55 @@ fun QuickAddScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(strings.tr("商家名稱", "Merchant", "店名"), style = MaterialTheme.typography.headlineSmall, color = sheetFg)
-                if (isSearchingPlaces) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isSearchingPlaces) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.6.dp,
+                                color = accentPrimary,
+                            )
+                            Text(
+                                text = strings.tr("搜尋中", "Searching", "検索中"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentPrimary,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            haptics.tap()
+                            showMerchantSheet = false
+                            showMapPinEditor = true
+                        },
+                        shape = CircleShape,
+                        color = glassPillTint,
+                        border = BorderStroke(0.6.dp, pillGlassRim),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(13.dp),
-                            strokeWidth = 1.6.dp,
-                            color = accentPrimary,
-                        )
-                        Text(
-                            text = strings.tr("搜尋中", "Searching", "検索中"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentPrimary,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EditLocationAlt,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = strings.tr("地圖標記", "Pin Map", "地図で指定"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sheetFg,
+                            )
+                        }
                     }
                 }
             }

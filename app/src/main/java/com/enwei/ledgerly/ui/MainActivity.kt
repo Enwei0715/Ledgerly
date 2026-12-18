@@ -44,6 +44,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -108,10 +110,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.enwei.ledgerly.LedgerlyApp
@@ -178,6 +183,10 @@ private sealed interface SheetPopup {
         /** 編輯借貸時：原本的對象與方向 */
         val contact: String = "",
         val lent: Boolean = true,
+        val splitOn: Boolean = false,
+        val splitFriends: List<String> = emptyList(),
+        val splitPayer: String? = null,
+        val splitCustom: Map<String, String> = emptyMap(),
     ) : SheetPopup
 
     data object PendingReview : SheetPopup
@@ -557,6 +566,10 @@ private fun MainRoot(
         note: String = "",
         contact: String = "",
         lent: Boolean = true,
+        splitOn: Boolean = false,
+        splitFriends: List<String> = emptyList(),
+        splitPayer: String? = null,
+        splitCustom: Map<String, String> = emptyMap(),
     ) {
         quickAddOpenedTick++
         pushPopup(
@@ -573,6 +586,10 @@ private fun MainRoot(
                 note = note,
                 contact = contact,
                 lent = lent,
+                splitOn = splitOn,
+                splitFriends = splitFriends,
+                splitPayer = splitPayer,
+                splitCustom = splitCustom,
             ),
         )
     }
@@ -619,6 +636,10 @@ private fun MainRoot(
                                 note = seed.note,
                                 contact = seed.contact,
                                 lent = seed.lent,
+                                splitOn = seed.splitOn,
+                                splitFriends = seed.splitFriends,
+                                splitPayer = seed.splitPayer,
+                                splitCustom = seed.splitCustom,
                             )
                         } else {
                             pushPopup(SheetPopup.PendingReview)
@@ -712,36 +733,60 @@ private fun MainRoot(
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "global_modal_blur_fraction",
     )
-    // 任何畫面的交易列點一下都直接開編輯（日曆、帳戶明細、搜尋、統計）
+    // 任何畫面的交易列點一下都直接開編輯（日曆、帳戶明細、搜尋、統計、首頁），分帳紀錄會解析主筆後回到支出／分帳編輯
     val editTxn: (com.enwei.ledgerly.ui.UiTransaction) -> Unit = { tx ->
-                                    val amtStr = if (tx.amount % 1.0 == 0.0) {
-                                        tx.amount.toInt().toString()
-                                    } else {
-                                        "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
-                                    }
-                                    val modeName = when (tx.kind) {
-                                        "INCOME" -> "Income"
-                                        "TRANSFER" -> "Transfer"
-                                        "IOU" -> "IOU"
-                                        else -> "Expense"
-                                    }
-                                    val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
-                                        ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
-                                        ?: tx.categorySub.ifBlank { "餐飲" }
-                                    openQuickAdd(
-                                        mode = modeName,
-                                        merchant = tx.merchantLocation,
-                                        amount = amtStr,
-                                        catMain = mainCat,
-                                        catSub = tx.categorySub.ifBlank { mainCat },
-                                        editTxId = tx.id,
-                                        accountName = tx.accountName,
-                                        dateIso = tx.dateIso,
-                                        timeText = tx.timeText,
-                                        note = tx.note,
-                                        contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                        lent = !tx.iouAssetIncreases,
-                                    )
+        scope.launch {
+            val seed = viewModel.loadTxnForQuickAdd(tx.id)
+            if (seed != null) {
+                openQuickAdd(
+                    mode = seed.mode,
+                    merchant = seed.merchant,
+                    amount = seed.amount,
+                    catMain = seed.catMain,
+                    catSub = seed.catSub,
+                    editTxId = seed.editTxId,
+                    accountName = seed.accountName,
+                    dateIso = seed.dateIso,
+                    timeText = seed.timeText,
+                    note = seed.note,
+                    contact = seed.contact,
+                    lent = seed.lent,
+                    splitOn = seed.splitOn,
+                    splitFriends = seed.splitFriends,
+                    splitPayer = seed.splitPayer,
+                    splitCustom = seed.splitCustom,
+                )
+            } else {
+                val amtStr = if (tx.amount % 1.0 == 0.0) {
+                    tx.amount.toInt().toString()
+                } else {
+                    "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
+                }
+                val modeName = when (tx.kind) {
+                    "INCOME" -> "Income"
+                    "TRANSFER" -> "Transfer"
+                    "IOU" -> "IOU"
+                    else -> "Expense"
+                }
+                val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
+                    ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
+                    ?: tx.categorySub.ifBlank { "餐飲" }
+                openQuickAdd(
+                    mode = modeName,
+                    merchant = tx.merchantLocation,
+                    amount = amtStr,
+                    catMain = mainCat,
+                    catSub = tx.categorySub.ifBlank { mainCat },
+                    editTxId = tx.id,
+                    accountName = tx.accountName,
+                    dateIso = tx.dateIso,
+                    timeText = tx.timeText,
+                    note = tx.note,
+                    contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
+                    lent = !tx.iouAssetIncreases,
+                )
+            }
+        }
     }
     // App 在前景時每 15 秒同步一次好友共用帳，對方記的分帳不用等背景排程（最快 15 分鐘）
     val friendPollOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -867,34 +912,7 @@ private fun MainRoot(
                                 onOpenFilter = { pushPopup(SheetPopup.FilterSearch(null)) },
                                 onOpenSettings = { pushPopup(SheetPopup.Settings) },
                                 onEditTransaction = { tx ->
-                                    val amtStr = if (tx.amount % 1.0 == 0.0) {
-                                        tx.amount.toInt().toString()
-                                    } else {
-                                        "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
-                                    }
-                                    val modeName = when (tx.kind) {
-                                        "INCOME" -> "Income"
-                                        "TRANSFER" -> "Transfer"
-                                        "IOU" -> "IOU"
-                                        else -> "Expense"
-                                    }
-                                    val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
-                                        ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
-                                        ?: tx.categorySub.ifBlank { "餐飲" }
-                                    openQuickAdd(
-                                        mode = modeName,
-                                        merchant = tx.merchantLocation,
-                                        amount = amtStr,
-                                        catMain = mainCat,
-                                        catSub = tx.categorySub.ifBlank { mainCat },
-                                        editTxId = tx.id,
-                                        accountName = tx.accountName,
-                                        dateIso = tx.dateIso,
-                                        timeText = tx.timeText,
-                                        note = tx.note,
-                                        contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                        lent = !tx.iouAssetIncreases,
-                                    )
+                                    editTxn(tx)
                                 },
                                 onHeroAnchorBounds = { rect ->
                                     walkthroughAnchors["hero"] = rect
@@ -1049,6 +1067,10 @@ private fun MainRoot(
                     val colors = MaterialTheme.colorScheme
                     val accent = if (ext.isDark) ext.brandLime else ext.brandForest
                     val onAccent = if (ext.isDark) ext.brandForest else Color.White
+                    val snackDensity = LocalDensity.current
+                    val dismissThresholdPx = with(snackDensity) { 72.dp.toPx() }
+                    val flingOutPx = with(snackDensity) { 340.dp.toPx() }
+                    val swipeOffsetX = remember(data) { Animatable(0f) }
                     LiquidGlassSurface(
                         shape = CircleShape,
                         tint = com.enwei.ledgerly.ui.components.themedPanel(0.92f, 0.94f),
@@ -1059,7 +1081,38 @@ private fun MainRoot(
                         ),
                         shadowElevation = 8.dp,
                         showGlossyHighlight = false,
-                        modifier = Modifier.widthIn(max = 420.dp),
+                        modifier = Modifier
+                            .widthIn(max = 420.dp)
+                            .offset { IntOffset(swipeOffsetX.value.roundToInt(), 0) }
+                            .graphicsLayer {
+                                alpha = (1f - (abs(swipeOffsetX.value) / (dismissThresholdPx * 1.6f))).coerceIn(0f, 1f)
+                            }
+                            .pointerInput(data) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        scope.launch {
+                                            if (abs(swipeOffsetX.value) >= dismissThresholdPx) {
+                                                val dir = if (swipeOffsetX.value >= 0f) 1f else -1f
+                                                swipeOffsetX.animateTo(dir * flingOutPx, tween(150, easing = FastOutSlowInEasing))
+                                                data.dismiss()
+                                            } else {
+                                                swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium))
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch {
+                                            swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium))
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        scope.launch {
+                                            swipeOffsetX.snapTo(swipeOffsetX.value + dragAmount)
+                                        }
+                                    },
+                                )
+                            },
                     ) {
                         Row(
                             modifier = Modifier
@@ -1262,6 +1315,10 @@ private fun MainRoot(
                                         note = seed.note,
                                         contact = seed.contact,
                                         lent = seed.lent,
+                                        splitOn = seed.splitOn,
+                                        splitFriends = seed.splitFriends,
+                                        splitPayer = seed.splitPayer,
+                                        splitCustom = seed.splitCustom,
                                     )
                                 } else {
                                     val amtStr = if (item.amount % 1.0 == 0.0) {
@@ -1293,34 +1350,7 @@ private fun MainRoot(
                             pushPopup(SheetPopup.FilterSearch(cat))
                         },
                         onEditTransaction = { tx ->
-                            val amtStr = if (tx.amount % 1.0 == 0.0) {
-                                tx.amount.toInt().toString()
-                            } else {
-                                "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
-                            }
-                            val modeName = when (tx.kind) {
-                                "INCOME" -> "Income"
-                                "TRANSFER" -> "Transfer"
-                                "IOU" -> "IOU"
-                                else -> "Expense"
-                            }
-                            val mainCat = state.categories.firstOrNull { it.name == tx.categorySub }
-                                ?.parentId?.let { pid -> state.categories.firstOrNull { it.id == pid }?.name }
-                                ?: tx.categorySub.ifBlank { "餐飲" }
-                            openQuickAdd(
-                                mode = modeName,
-                                merchant = tx.merchantLocation,
-                                amount = amtStr,
-                                catMain = mainCat,
-                                catSub = tx.categorySub.ifBlank { mainCat },
-                                editTxId = tx.id,
-                                accountName = tx.accountName,
-                                dateIso = tx.dateIso,
-                                timeText = tx.timeText,
-                                note = tx.note,
-                                contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                lent = !tx.iouAssetIncreases,
-                            )
+                            editTxn(tx)
                         },
                         onClose = popPopup,
                     )
@@ -1474,7 +1504,7 @@ private fun MainRoot(
             ) {
                 val q = topPopup as? SheetPopup.QuickAdd
                 if (q != null) {
-                    key(q.editTxId, q.mode, q.amount, q.merchant, quickAddOpenedTick) {
+                    key(q.editTxId, q.mode, q.amount, q.merchant, q.splitOn, q.splitFriends, quickAddOpenedTick) {
                         QuickAddScreen(
                         state = state,
                         onMapAnchorBounds = { rect -> walkthroughAnchors["quickadd_map"] = rect },
@@ -1491,6 +1521,10 @@ private fun MainRoot(
                         initialNote = q.note,
                         initialContact = q.contact,
                         initialLent = q.lent,
+                        initialSplitOn = q.splitOn,
+                        initialSplitFriends = q.splitFriends,
+                        initialSplitPayer = q.splitPayer,
+                        initialSplitCustom = q.splitCustom,
                         recentMerchants = viewModel.recentMerchantPresets(),
                         onAddCategory = { isIncome, mainName, subName ->
                             viewModel.addCustomCategory(isIncome, mainName, subName)
@@ -1508,7 +1542,7 @@ private fun MainRoot(
                         onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
                         onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
                         onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
-                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
+                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note, manualLat, manualLon ->
                             val editId = q.editTxId
                             if (editId != null && kind.startsWith("SPLIT")) {
                                 // 編輯時開了分帳：照分帳存（原本會被忽略）
@@ -1516,6 +1550,7 @@ private fun MainRoot(
                                     id = editId, kind = kind, amountTwd = amt, merchant = merch,
                                     catMain = cMain, catSub = cSub, accountName = acc, contacts = contact,
                                     dateIso = dateIso, timeText = time, note = note,
+                                    manualLat = manualLat, manualLon = manualLon,
                                 )
                             } else if (editId != null) {
                                 // 編輯：類型、分類、日期時間、對象等全部都存（原本只存名稱、金額、子分類、帳戶、備註）
@@ -1523,6 +1558,7 @@ private fun MainRoot(
                                     id = editId, kind = kind, amountTwd = amt, merchant = merch,
                                     catMain = cMain, catSub = cSub, accountName = acc, toAccountName = toAcc,
                                     iouLent = lent, iouContact = contact, dateIso = dateIso, timeText = time, note = note,
+                                    manualLat = manualLat, manualLon = manualLon,
                                 )
                             } else {
                                 viewModel.saveQuickTransaction(
@@ -1538,6 +1574,8 @@ private fun MainRoot(
                                     dateIso = dateIso,
                                     timeText = time,
                                     note = note,
+                                    manualLat = manualLat,
+                                    manualLon = manualLon,
                                 )
                             }
                         },

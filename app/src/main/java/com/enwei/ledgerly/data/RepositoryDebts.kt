@@ -95,7 +95,7 @@ suspend fun Repository.keyLegacyAdvances() {
 internal suspend fun Repository.splitParent(t: TxnEntity): TxnEntity? {
     if (t.type != TxnType.TRANSFER) return null
     val pid = t.externalKey?.takeIf { it.startsWith("SPLIT:") }?.removePrefix("SPLIT:")?.substringBefore(':')?.toLongOrNull() ?: return null
-    return db.txns().get(pid)?.takeIf { it.type == TxnType.EXPENSE && it.currency == t.currency }
+    return db.txns().get(pid)?.takeIf { (it.type == TxnType.EXPENSE || it.type == TxnType.INCOME) && it.currency == t.currency }
 }
 
 suspend fun Repository.deleteSplitRows(list: List<TxnEntity>) = list.forEach { db.txns().delete(it.id) }
