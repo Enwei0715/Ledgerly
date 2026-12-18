@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -1211,6 +1212,7 @@ fun SheetSection(
     label: String? = null,
     modifier: Modifier = Modifier,
     spacing: androidx.compose.ui.unit.Dp = 14.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LedgerlyTheme.colors
@@ -1227,7 +1229,7 @@ fun SheetSection(
         }
         com.enwei.ledgerly.ui.effects.FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                Modifier.fillMaxWidth().padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(spacing),
                 content = content,
             )

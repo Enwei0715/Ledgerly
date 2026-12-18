@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -160,14 +161,16 @@ fun AccountEditorModal(
         )
     }
 
+    val editorCardPad = remember { PaddingValues(horizontal = 13.dp, vertical = 12.dp) }
+
     GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             topHint?.invoke()
             Row(
@@ -275,18 +278,17 @@ fun AccountEditorModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 6.dp)
+                    .padding(top = 2.dp, bottom = 4.dp)
                     .verticalEdgeFeather(
-                        topFade = 18.dp,
-                        bottomFade = 44.dp,
+                        topFade = 14.dp,
+                        bottomFade = 36.dp,
                         fadeTop = formScroll.canScrollBackward,
                         fadeBottom = formScroll.canScrollForward,
                     )
-                    .verticalScrollbar(formScroll, endInset = 0.dp)
+                    .verticalScrollbar(formScroll, endInset = 1.dp)
                     .verticalScroll(formScroll)
-                    // 右邊留一條給捲軸，欄位不會被它壓到
-                    .padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(end = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
 
                 AnimatedContent(
@@ -294,10 +296,14 @@ fun AccountEditorModal(
                     transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
                     label = "account_editor_fields",
                 ) { curType ->
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (curType) {
                             AccountType.CREDIT_CARD -> {
-                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                SheetSection(
+                                    label = strings.tr("基本資訊", "Basic Info", "基本情報"),
+                                    spacing = 10.dp,
+                                    contentPadding = editorCardPad,
+                                ) {
                                 nameField()
                                 // 發卡銀行：點一下帶入名稱
                                 ScrollHintRow {
@@ -330,7 +336,11 @@ fun AccountEditorModal(
                                     )
                                 }
                                 }
-                                SheetSection(strings.tr("額度與帳期", "Credit Limit & Cycle", "限度額と締め日")) {
+                                SheetSection(
+                                    label = strings.tr("額度與帳期", "Credit Limit & Cycle", "限度額と締め日"),
+                                    spacing = 10.dp,
+                                    contentPadding = editorCardPad,
+                                ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
                                         label = strings.tr("信用額度", "Credit Limit", "利用限度額"),
@@ -431,7 +441,11 @@ fun AccountEditorModal(
                             }
 
                             AccountType.BANK, AccountType.BROKERAGE -> {
-                                SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                                SheetSection(
+                                    label = strings.tr("基本資訊", "Basic Info", "基本情報"),
+                                    spacing = 10.dp,
+                                    contentPadding = editorCardPad,
+                                ) {
                                 nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
@@ -454,7 +468,11 @@ fun AccountEditorModal(
                                     )
                                 }
                                 }
-                                if (curType == AccountType.BROKERAGE) SheetSection(strings.tr("證券費率", "Brokerage Fee", "証券手数料")) {
+                                if (curType == AccountType.BROKERAGE) SheetSection(
+                                    label = strings.tr("證券費率", "Brokerage Fee", "証券手数料"),
+                                    spacing = 10.dp,
+                                    contentPadding = editorCardPad,
+                                ) {
                                     ScrollHintRow {
                                         items(BROKER_PRESETS) { b ->
                                             GlassFilterPill(
@@ -478,7 +496,11 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                            AccountType.EWALLET, AccountType.TRANSIT_CARD -> SheetSection(
+                                label = strings.tr("基本資訊", "Basic Info", "基本情報"),
+                                spacing = 10.dp,
+                                contentPadding = editorCardPad,
+                            ) {
                                 nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     AccountFormField(
@@ -502,7 +524,11 @@ fun AccountEditorModal(
                                 }
                             }
 
-                            AccountType.LOAN -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                            AccountType.LOAN -> SheetSection(
+                                label = strings.tr("基本資訊", "Basic Info", "基本情報"),
+                                spacing = 10.dp,
+                                contentPadding = editorCardPad,
+                            ) {
                                 nameField()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     listOf(
@@ -544,7 +570,11 @@ fun AccountEditorModal(
                                 )
                             }
 
-                            AccountType.CASH, AccountType.OTHER -> SheetSection(strings.tr("基本資訊", "Basic Info", "基本情報")) {
+                            AccountType.CASH, AccountType.OTHER -> SheetSection(
+                                label = strings.tr("基本資訊", "Basic Info", "基本情報"),
+                                spacing = 10.dp,
+                                contentPadding = editorCardPad,
+                            ) {
                                 nameField()
                                 AccountFormField(
                                     label = strings.tr("期初金額 ($currencyCode)", "Initial Amount ($currencyCode)", "初期金額 ($currencyCode)"),
@@ -556,7 +586,11 @@ fun AccountEditorModal(
                                 )
                             }
                         }
-                        SheetSection(strings.tr("補充說明與設定", "Notes & Preferences", "メモと設定")) {
+                        SheetSection(
+                            label = strings.tr("補充說明與設定", "Notes & Preferences", "メモと設定"),
+                            spacing = 10.dp,
+                            contentPadding = editorCardPad,
+                        ) {
                         AccountFormField(
                             label = strings.tr("說明 / 銀行與備註", "Description / Notes", "説明／銀行とメモ"),
                             value = description,
@@ -771,27 +805,27 @@ internal fun AccountFormField(
     val fillTint = if (isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerLow.copy(alpha = 0.84f)
     val rimColor = if (isDark) Color.White.copy(alpha = 0.16f) else colors.outline.copy(alpha = 0.22f)
 
-    // 欄位高度跟著字的大小走（系統字體放大時不會擠），文字與外框比例一致
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // 欄位高度與字級平衡，多欄並列時不會上下左右顯得擁擠
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FitText(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 40.dp)
+                .heightIn(min = 42.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(fillTint)
                 .border(0.7.dp, rimColor, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 11.dp, vertical = 9.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {
                 FitText(
                     text = placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             }
@@ -800,7 +834,7 @@ internal fun AccountFormField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(focusColor),
                 modifier = Modifier.fillMaxWidth(),
             )

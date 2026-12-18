@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -64,11 +66,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +100,7 @@ import com.enwei.ledgerly.data.Friends
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.components.CustomPeriodRangeRow
 import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
+import com.enwei.ledgerly.ui.components.GlassAlertDialog
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
@@ -157,6 +163,8 @@ fun SplitLedgerScreen(
     onAddSplitFriend: (String) -> Unit = {},
     onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
     onDeleteSplitFriend: (Long) -> Unit = {},
+    onUseCloudFriend: (Friends.Friend, String) -> Unit = { _, _ -> },
+    onLinkCloudFriend: (Friends.Friend, Long) -> Unit = { _, _ -> },
     onOpenCloudFriends: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -177,6 +185,10 @@ fun SplitLedgerScreen(
     var showSplitManager by remember { mutableStateOf(false) }
     var showFriendQrSheet by remember { mutableStateOf(false) }
     var friendCodeInput by remember { mutableStateOf("") }
+    var linkTick by remember { mutableIntStateOf(0) }
+    var usingCloudFriend by remember { mutableStateOf<Friends.Friend?>(null) }
+    var cloudDirectNameDraft by remember { mutableStateOf("") }
+    var linkingCloudFriend by remember { mutableStateOf<Friends.Friend?>(null) }
 
     LaunchedEffect(initialFriendCode) {
         val code = initialFriendCode?.trim()?.takeIf { it.isNotEmpty() }
@@ -205,6 +217,9 @@ fun SplitLedgerScreen(
     }
     val connectedCloudFriends = remember(state.cloudFriends) {
         state.cloudFriends.filter { it.accepted || !it.incoming }
+    }
+    val unlinkedCloudFriends = remember(connectedCloudFriends, linkTick, state.friends) {
+        connectedCloudFriends.filter { it.accepted && Friends.personOf(it.uid) == null }
     }
 
     val oneMonthCutoff = remember { LocalDate.now().minusMonths(1).toString() }
@@ -392,18 +407,28 @@ fun SplitLedgerScreen(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
+                                FitText(
+                                    text = strings.netFriendBalance,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentPrimary,
+                                )
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = strings.netFriendBalance,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accentPrimary,
+                                    SpoilerMoneyText(
+                                        amount = totalNet,
+                                        signed = true,
+                                        masked = masked,
+                                        style = MaterialTheme.typography.displaySmall.tabular.copy(
+                                            fontSize = 26.sp,
+                                            lineHeight = 30.sp,
+                                        ),
+                                        color = colors.onSurface,
                                     )
                                     Surface(
                                         shape = CircleShape,
@@ -417,64 +442,31 @@ fun SplitLedgerScreen(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                         )
                                     }
                                 }
-                                SpoilerMoneyText(
-                                    amount = totalNet,
-                                    signed = true,
-                                    masked = masked,
-                                    style = MaterialTheme.typography.displaySmall.tabular.copy(
-                                        fontSize = 26.sp,
-                                        lineHeight = 30.sp,
-                                    ),
-                                    color = colors.onSurface,
-                                )
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            SlimActionPill(
+                                onClick = { showNewSplitSheet = true },
+                                containerColor = accentPrimary,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp,
                             ) {
-                                SlimActionPill(
-                                    onClick = { showSplitManager = true },
-                                    containerColor = colors.onSurface.copy(alpha = if (ext.isDark) 0.12f else 0.08f),
-                                    horizontalPadding = 12.dp,
-                                    verticalPadding = 8.dp,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = null,
-                                        tint = colors.onSurface,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Text(
-                                        text = strings.tr("管理", "Manage", "管理"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onSurface,
-                                    )
-                                }
-                                SlimActionPill(
-                                    onClick = { showNewSplitSheet = true },
-                                    containerColor = accentPrimary,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 8.dp,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = accentOnPrimary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = strings.splitBtn,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accentOnPrimary,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = accentOnPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = strings.splitBtn,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentOnPrimary,
+                                )
                             }
                         }
 
@@ -672,16 +664,137 @@ fun SplitLedgerScreen(
                 }
             }
 
-            if (state.friends.isNotEmpty()) {
+            if (state.friends.isNotEmpty() || unlinkedCloudFriends.isNotEmpty()) {
                 item {
                     val friendRowState = rememberLazyListState()
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = strings.friends,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = strings.friends,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            SlimActionPill(
+                                onClick = { showSplitManager = true },
+                                containerColor = glassPillTint,
+                                horizontalPadding = 10.dp,
+                                verticalPadding = 5.dp,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = strings.tr("管理", "Manage", "管理"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                )
+                            }
+                        }
+                        if (unlinkedCloudFriends.isNotEmpty()) {
+                            FrostedGlassCard(
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    unlinkedCloudFriends.forEachIndexed { idx, cf ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.14f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = cf.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = accentPrimary,
+                                                    )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = cf.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = colors.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = strings.tr("已加雲端好友，設定為分帳對象即可同步", "Cloud connected · ready for splits", "クラウド接続済み・割り勘に追加可能"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                SlimActionPill(
+                                                    onClick = {
+                                                        cloudDirectNameDraft = cf.name
+                                                        usingCloudFriend = cf
+                                                    },
+                                                    containerColor = accentPrimary,
+                                                    horizontalPadding = 10.dp,
+                                                    verticalPadding = 5.dp,
+                                                ) {
+                                                    Text(
+                                                        text = strings.tr("直接使用", "Use", "使う"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = accentOnPrimary,
+                                                    )
+                                                }
+                                                if (state.friends.isNotEmpty()) {
+                                                    SlimActionPill(
+                                                        onClick = { linkingCloudFriend = cf },
+                                                        containerColor = glassPillTint,
+                                                        horizontalPadding = 9.dp,
+                                                        verticalPadding = 5.dp,
+                                                    ) {
+                                                        Text(
+                                                            text = strings.tr("連結", "Link", "紐付け"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.onSurface,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (idx < unlinkedCloudFriends.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                                thickness = 0.5.dp,
+                                                color = colors.outlineVariant.copy(alpha = 0.30f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         // 好友卡片：3 位以內平均撐滿整排（不留一大塊空白），更多才改成左右滑
                         @Composable
                         fun FriendCard(friend: com.enwei.ledgerly.ui.UiFriendSummary, cardMod: Modifier) {
@@ -748,7 +861,9 @@ fun SplitLedgerScreen(
                                     }
                                 }
                         }
-                        if (state.friends.size <= 3) {
+                        if (state.friends.isEmpty()) {
+                            // 尚無本地分帳對象時只顯示上方未連結 App 好友卡片
+                        } else if (state.friends.size <= 3) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 state.friends.forEach { f -> FriendCard(f, Modifier.weight(1f)) }
                                 repeat(maxOf(0, 2 - state.friends.size)) { Spacer(Modifier.weight(1f)) }
@@ -1286,8 +1401,132 @@ fun SplitLedgerScreen(
             onAddFriend = onAddSplitFriend,
             onRenameFriend = onRenameSplitFriend,
             onDeleteFriend = onDeleteSplitFriend,
-            onOpenCloudFriends = onOpenCloudFriends,
+            onOpenCloudFriends = onOpenCloudFriends ?: {
+                showSplitManager = false
+                showFriendQrSheet = true
+            },
+            cloudFriends = state.cloudFriends,
+            onUseCloudFriend = onUseCloudFriend,
+            onLinkCloudFriend = onLinkCloudFriend,
             onDismiss = { showSplitManager = false },
+        )
+    }
+
+    usingCloudFriend?.let { cf ->
+        GlassAlertDialog(
+            onDismissRequest = { usingCloudFriend = null },
+            title = { Text(strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.tr(
+                            "將建立「${cf.name}」的同步分帳帳戶，可依習慣修改顯示名稱。",
+                            "Create & auto-sync a split account for ${cf.name}. You can rename it below.",
+                            "${cf.name} の同期用アカウントを作成します。表示名は変更できます。",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = cloudDirectNameDraft,
+                        onValueChange = { cloudDirectNameDraft = it },
+                        label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { usingCloudFriend = null }) {
+                    Text(strings.tr("取消", "Cancel", "キャンセル"))
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = cloudDirectNameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        onUseCloudFriend(cf, cloudDirectNameDraft.trim())
+                        linkTick++
+                        haptics.confirm()
+                        usingCloudFriend = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentPrimary,
+                        contentColor = accentOnPrimary,
+                    ),
+                ) {
+                    Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"))
+                }
+            },
+        )
+    }
+
+    linkingCloudFriend?.let { cf ->
+        GlassAlertDialog(
+            onDismissRequest = { linkingCloudFriend = null },
+            title = { Text(strings.tr("連結既有對象", "Link to Existing Contact", "既存の相手と紐付け")) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = strings.tr(
+                            "選擇要與雲端好友「${cf.name}」同步的本地對象：",
+                            "Choose which local contact syncs with ${cf.name}:",
+                            "${cf.name} と同期する相手を選択してください：",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    state.friends.forEach { acc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onLinkCloudFriend(cf, acc.accountId)
+                                    linkTick++
+                                    haptics.confirm()
+                                    linkingCloudFriend = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(accentPrimary.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = acc.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentPrimary,
+                                )
+                            }
+                            Text(
+                                text = acc.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { linkingCloudFriend = null }) {
+                    Text(strings.tr("取消", "Cancel", "キャンセル"))
+                }
+            },
+            confirmButton = {},
         )
     }
 
@@ -1592,6 +1831,10 @@ fun SplitLedgerScreen(
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 connectedCloudFriends.forEachIndexed { idx, friend ->
+                                    val linkedId = remember(friend.uid, linkTick) { Friends.personOf(friend.uid) }
+                                    val linkedAcc = remember(state.friends, linkedId) {
+                                        state.friends.firstOrNull { it.accountId == linkedId }
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1599,20 +1842,28 @@ fun SplitLedgerScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Column {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp),
+                                        ) {
                                             Text(
                                                 text = friend.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = if (friend.accepted) {
-                                                    strings.tr("已同步共用帳本", "Synced", "共有家計簿を同期済み")
-                                                } else {
-                                                    strings.tr("已送出邀請，等待對方確認", "Invite pending", "招待済み、承認待ち")
+                                                text = when {
+                                                    linkedAcc != null -> strings.tr("已同步：${linkedAcc.name}", "Synced: ${linkedAcc.name}", "同期済み：${linkedAcc.name}")
+                                                    friend.accepted -> strings.tr("已互連 · 未加入分帳對象", "Connected · ready for splits", "接続済み・未紐付け")
+                                                    else -> strings.tr("已送出邀請，等待對方確認", "Invite pending", "招待済み、承認待ち")
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (friend.accepted) accentPrimary else colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         var askRemove by remember(friend) { mutableStateOf(false) }
@@ -1623,20 +1874,57 @@ fun SplitLedgerScreen(
                                             onConfirm = { onRemoveFriendRequest(friend) },
                                             onDismiss = { askRemove = false },
                                         )
-                                        SlimActionPill(
-                                            onClick = {
-                                                haptics.selection()
-                                                askRemove = true
-                                            },
-                                            containerColor = glassPillTint,
-                                            horizontalPadding = 10.dp,
-                                            verticalPadding = 5.dp,
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = strings.tr("移除", "Remove", "削除"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                            )
+                                            if (friend.accepted && linkedAcc == null) {
+                                                SlimActionPill(
+                                                    onClick = {
+                                                        cloudDirectNameDraft = friend.name
+                                                        usingCloudFriend = friend
+                                                    },
+                                                    containerColor = accentPrimary,
+                                                    horizontalPadding = 10.dp,
+                                                    verticalPadding = 5.dp,
+                                                ) {
+                                                    Text(
+                                                        text = strings.tr("直接使用", "Use", "使う"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = accentOnPrimary,
+                                                    )
+                                                }
+                                            }
+                                            if (friend.accepted && state.friends.isNotEmpty()) {
+                                                SlimActionPill(
+                                                    onClick = { linkingCloudFriend = friend },
+                                                    containerColor = glassPillTint,
+                                                    horizontalPadding = 9.dp,
+                                                    verticalPadding = 5.dp,
+                                                ) {
+                                                    Text(
+                                                        text = if (linkedAcc == null) strings.tr("連結", "Link", "紐付け") else strings.tr("改連結", "Relink", "変更"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurface,
+                                                    )
+                                                }
+                                            }
+                                            SlimActionPill(
+                                                onClick = {
+                                                    haptics.selection()
+                                                    askRemove = true
+                                                },
+                                                containerColor = glassPillTint,
+                                                horizontalPadding = 10.dp,
+                                                verticalPadding = 5.dp,
+                                            ) {
+                                                Text(
+                                                    text = strings.tr("移除", "Remove", "削除"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                     if (idx < connectedCloudFriends.lastIndex) {

@@ -260,6 +260,8 @@ fun QuickAddScreen(
     onAddSplitFriend: (String) -> Unit = {},
     onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
     onDeleteSplitFriend: (Long) -> Unit = {},
+    onUseCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, String) -> Unit = { _, _ -> },
+    onLinkCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, Long) -> Unit = { _, _ -> },
     onSave: (
         kind: String,
         amountTwd: Double,
@@ -1584,13 +1586,14 @@ fun QuickAddScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
+                                                val splitActive = (mode == "Expense" || mode == "Income") && splitOn
                                                 Surface(
                                                     onClick = {
                                                         haptics.tap()
                                                         showCategorySheet = true
                                                     },
                                                     modifier = Modifier
-                                                        .weight(1f)
+                                                        .weight(if (splitActive) 0.90f else 1f)
                                                         .height(42.dp)
                                                         .testTag("category_picker_button"),
                                                     shape = CircleShape,
@@ -1598,37 +1601,50 @@ fun QuickAddScreen(
                                                     border = BorderStroke(0.6.dp, pillGlassRim),
                                                 ) {
                                                     Row(
-                                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                                        modifier = Modifier.padding(horizontal = if (splitActive) 11.dp else 14.dp),
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
+                                                        val hideRedundantIncomeMain = mode == "Income" &&
+                                                            (catMain == "收入" || catMain.equals(strings.income, ignoreCase = true)) &&
+                                                            catSub.isNotBlank() && catSub != catMain
                                                         Row(
+                                                            modifier = Modifier.weight(1f),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.LocalCafe,
                                                                 contentDescription = "Category",
                                                                 tint = accentPrimary,
-                                                                modifier = Modifier.size(17.dp),
+                                                                modifier = Modifier.size(16.dp),
                                                             )
-                                                            Text(catMain, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                                                            if (catSub.isNotBlank() && catSub != catMain) {
-                                                                Text("/", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant.copy(alpha = 0.42f))
-                                                                Text(catSub, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary)
+                                                            if (hideRedundantIncomeMain) {
+                                                                FitText(
+                                                                    text = catSub,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = accentPrimary,
+                                                                )
+                                                            } else {
+                                                                FitText(
+                                                                    text = if (catSub.isNotBlank() && catSub != catMain) "$catMain / $catSub" else catMain,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    fontWeight = if (catSub.isNotBlank() && catSub != catMain) FontWeight.SemiBold else FontWeight.Medium,
+                                                                    color = if (catSub.isNotBlank() && catSub != catMain) colors.onSurface else colors.onSurfaceVariant,
+                                                                )
                                                             }
                                                         }
                                                         Icon(
                                                             imageVector = Icons.Rounded.ExpandMore,
                                                             contentDescription = "Change category",
                                                             tint = colors.onSurfaceVariant,
-                                                            modifier = Modifier.size(17.dp),
+                                                            modifier = Modifier.size(16.dp),
                                                         )
                                                     }
                                                 }
 
                                                 if (mode == "Expense" || mode == "Income") {
-                                                    val splitActive = splitOn
                                                     if (splitActive) {
                                                         // 開啟分帳後仍可直接點擊切換支出／入帳的資產來源（或檢視好友先付）
                                                         Surface(
@@ -1643,7 +1659,7 @@ fun QuickAddScreen(
                                                                 showAccountSheet = true
                                                             },
                                                             modifier = Modifier
-                                                                .weight(0.74f)
+                                                                .weight(1.10f)
                                                                 .height(42.dp)
                                                                 .testTag("split_account_source_button"),
                                                             shape = CircleShape,
@@ -1688,7 +1704,7 @@ fun QuickAddScreen(
                                                             }
                                                         },
                                                         modifier = Modifier
-                                                            .width(if (splitActive) splitW * 0.88f else splitW)
+                                                            .width(if (splitActive) splitW * 0.86f else splitW)
                                                             .height(42.dp)
                                                             .testTag("split_toggle_button"),
                                                         shape = CircleShape,
@@ -3200,13 +3216,13 @@ fun QuickAddScreen(
                         }
                     }
 
-                    // 固定上限高度的好友多選區（確保單手點選時上方位置完全固定不跳動）
+                    // 固定高度的好友多選區（單手點選任意人數時介面總高度不變、上方按鈕不會上下移動）
                     Column(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
-                                if (multi) Modifier.heightIn(min = 42.dp, max = 92.dp).verticalScroll(rememberScrollState())
+                                if (multi) Modifier.height(86.dp).verticalScroll(rememberScrollState())
                                 else Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
                             ),
                     ) {
@@ -3318,54 +3334,77 @@ fun QuickAddScreen(
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
+                    if (multi) {
+                        Button(
+                            onClick = {
+                                haptics.tap()
+                                showAccountSheet = false
+                            },
                             shape = CircleShape,
-                            color = glassPillTint,
-                            border = BorderStroke(0.6.dp, pillGlassRim),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentPrimary,
+                                contentColor = accentOnPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
                         ) {
-                            Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 16.dp)) {
-                                if (newName.isEmpty()) {
-                                    Text(
-                                        text = strings.tr("輸入其他人的名字", "Someone else's name", "ほかの人の名前"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = sheetSubtle,
+                            Text(
+                                text = strings.tr("完成", "Done", "完了"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp),
+                                shape = CircleShape,
+                                color = glassPillTint,
+                                border = BorderStroke(0.6.dp, pillGlassRim),
+                            ) {
+                                Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    if (newName.isEmpty()) {
+                                        Text(
+                                            text = strings.tr("輸入其他人的名字", "Someone else's name", "ほかの人の名前"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = sheetSubtle,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = newName,
+                                        onValueChange = { newName = it.take(20) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.labelMedium.copy(color = sheetFg),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(accentPrimary),
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addName() }),
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                BasicTextField(
-                                    value = newName,
-                                    onValueChange = { newName = it.take(20) },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.labelMedium.copy(color = sheetFg),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(accentPrimary),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addName() }),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
-                        }
-                        Surface(
-                            onClick = {
-                                if (newName.isNotBlank()) addName() else if (multi) showAccountSheet = false
-                            },
-                            modifier = Modifier.height(46.dp),
-                            shape = CircleShape,
-                            color = accentPrimary,
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
-                                Text(
-                                    text = if (multi && newName.isBlank()) strings.tr("完成", "Done", "完了") else strings.tr("加入", "Add", "追加"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentOnPrimary,
-                                )
+                            Surface(
+                                onClick = {
+                                    if (newName.isNotBlank()) addName()
+                                },
+                                modifier = Modifier.height(46.dp),
+                                shape = CircleShape,
+                                color = accentPrimary,
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
+                                    Text(
+                                        text = strings.tr("加入", "Add", "追加"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentOnPrimary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -3492,6 +3531,9 @@ fun QuickAddScreen(
             onAddFriend = onAddSplitFriend,
             onRenameFriend = onRenameSplitFriend,
             onDeleteFriend = onDeleteSplitFriend,
+            cloudFriends = state.cloudFriends,
+            onUseCloudFriend = onUseCloudFriend,
+            onLinkCloudFriend = onLinkCloudFriend,
             onDismiss = { showSplitManager = false },
         )
     }

@@ -1898,6 +1898,25 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** 將已互連的 App 好友直接建立成（或取用）本地分帳好友並自動綁定同步，支援自訂顯示名稱 */
+    fun useCloudFriendDirectly(friend: Friends.Friend, customName: String = friend.name) {
+        val clean = customName.trim().ifBlank { friend.name.trim() }.ifBlank { "好友" }
+        viewModelScope.launch {
+            val accId = repo.debtPerson(clean)
+            Friends.link(accId, friend.uid)
+            statusMsg.value = "已將 $clean 設為分帳好友並啟用雲端同步"
+        }
+    }
+
+    /** 將已互連的 App 好友連結至既有的本地分帳／往來帳戶 */
+    fun linkCloudFriendToExisting(friend: Friends.Friend, accountId: Long) {
+        viewModelScope.launch {
+            Friends.link(accountId, friend.uid)
+            val targetName = repo.db.accounts().get(accountId)?.name ?: friend.name
+            statusMsg.value = "已將雲端好友 ${friend.name} 連結至 $targetName"
+        }
+    }
+
     fun applyFriendShare(share: Friends.Share, accountId: Long? = null) {
         viewModelScope.launch {
             friendSyncBusyState.value = true

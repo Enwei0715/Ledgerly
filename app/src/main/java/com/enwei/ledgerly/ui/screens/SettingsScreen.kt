@@ -229,6 +229,8 @@ fun SettingsScreen(
     onAddSplitFriend: (String) -> Unit = {},
     onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
     onDeleteSplitFriend: (Long) -> Unit = {},
+    onUseCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, String) -> Unit = { _, _ -> },
+    onLinkCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, Long) -> Unit = { _, _ -> },
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -2526,6 +2528,9 @@ fun SettingsScreen(
                 showSplitManager = false
                 onOpenSplit()
             },
+            cloudFriends = state.cloudFriends,
+            onUseCloudFriend = onUseCloudFriend,
+            onLinkCloudFriend = onLinkCloudFriend,
             onDismiss = { showSplitManager = false },
         )
     }

@@ -1417,6 +1417,8 @@ private fun MainRoot(
                         onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
                         onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
                         onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
+                        onUseCloudFriend = { f, customName -> viewModel.useCloudFriendDirectly(f, customName) },
+                        onLinkCloudFriend = { f, accId -> viewModel.linkCloudFriendToExisting(f, accId) },
                         onOpenCloudFriends = null,
                     )
 
@@ -1491,6 +1493,8 @@ private fun MainRoot(
                         onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
                         onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
                         onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
+                        onUseCloudFriend = { f, customName -> viewModel.useCloudFriendDirectly(f, customName) },
+                        onLinkCloudFriend = { f, accId -> viewModel.linkCloudFriendToExisting(f, accId) },
                         onClose = popPopup,
                     )
                 }
@@ -1542,6 +1546,8 @@ private fun MainRoot(
                         onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
                         onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
                         onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
+                        onUseCloudFriend = { f, customName -> viewModel.useCloudFriendDirectly(f, customName) },
+                        onLinkCloudFriend = { f, accId -> viewModel.linkCloudFriendToExisting(f, accId) },
                         onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note, manualLat, manualLon ->
                             val editId = q.editTxId
                             if (editId != null && kind.startsWith("SPLIT")) {
