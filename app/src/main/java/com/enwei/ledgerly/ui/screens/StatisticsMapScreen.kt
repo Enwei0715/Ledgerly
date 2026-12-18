@@ -104,6 +104,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -306,11 +307,20 @@ fun StatisticsMapScreen(
         return samples[t.id]?.let { it.lat to it.lon }
     }
 
+    fun placeLabelFor(t: com.enwei.ledgerly.ui.UiTransaction, preferDistrict: Boolean = false): String {
+        val m = t.merchantLocation.trim()
+        val d = t.district.trim()
+        val n = t.note.trim()
+        return if (preferDistrict) {
+            d.ifBlank { m }.ifBlank { n }
+        } else {
+            m.ifBlank { d }.ifBlank { n }
+        }.ifBlank { strings.tr("未填寫備註", "No note", "メモなし") }
+    }
+
     val resolvedPins = remember(mapExpenses, samples, merchantPins, merchantGeo, storeMapCoords) {
         mapExpenses.mapNotNull { t -> coordsFor(t)?.let { t to it } }
-            .groupBy { (t, _) ->
-                t.merchantLocation.ifBlank { t.district }.ifBlank { t.title }
-            }
+            .groupBy { (t, _) -> placeLabelFor(t, preferDistrict = false) }
             .map { (place, entries) ->
                 MapPin(
                     id = place,
@@ -329,7 +339,7 @@ fun StatisticsMapScreen(
         coordsFor(it) != null || it.district.isNotBlank() || it.merchantLocation.isNotBlank()
     }
     val mapGrouped = geoRows.groupBy {
-        it.district.ifBlank { it.merchantLocation }.ifBlank { it.title }
+        placeLabelFor(it, preferDistrict = true)
     }.entries.map { (place, list) ->
         Triple(place, list.sumOf { it.amount }, list.size)
     }.sortedByDescending { it.second }
@@ -516,7 +526,13 @@ fun StatisticsMapScreen(
             val maxCollapsePx = with(density) { 148.dp.toPx() }
             var heroCollapseRaw by remember(selectedTab) { mutableFloatStateOf(0f) }
             var isNestedDragging by remember { mutableStateOf(false) }
-            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+            val cfgWidthDp = LocalConfiguration.current.screenWidthDp
+            var expandedHeroHeightPx by remember(
+                state.settings.fontStyle,
+                state.settings.uiScale,
+                density.fontScale,
+                cfgWidthDp,
+            ) { mutableIntStateOf(0) }
             val canCollapseStatsHero = selectedTab == 0 && slices.isNotEmpty()
             val canCollapseMap = false
             val canCollapseActiveHero = canCollapseStatsHero && selectedSliceName == null
@@ -655,10 +671,17 @@ fun StatisticsMapScreen(
                         .toDp()
                 }
 
+                val isCollapsing = collapseProgress > 0.005f
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(containerHeightDp)
+                        .then(
+                            if (isCollapsing && expandedHeroHeightPx > 0) {
+                                Modifier.height(containerHeightDp).clipToBounds()
+                            } else {
+                                Modifier.wrapContentHeight()
+                            },
+                        )
                         .padding(top = 2.dp, bottom = 2.dp)
                         .onGloballyPositioned { pieBottomPx = it.boundsInWindow().bottom.toInt() }
                         .zIndex(2f),
@@ -672,9 +695,15 @@ fun StatisticsMapScreen(
                             shadowElevation = if (ext.isDark) 4.dp else 10.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                .then(
+                                    if (isCollapsing) {
+                                        Modifier.wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .onSizeChanged { sz ->
-                                    if (sz.height > 0) { // 內容高度與收合無關：隨時記下最新的，展開途中內容變高也跟得上
+                                    if (collapseProgress <= 0.005f && sz.height > 0) {
                                         expandedHeroHeightPx = sz.height
                                     }
                                 }
@@ -1231,8 +1260,8 @@ fun StatisticsMapScreen(
                         val topCatName = topCatEntry?.key ?: "—"
                         val topCatSum = topCatEntry?.value?.sumOf { it.amount } ?: 0.0
                         val topMerchantEntry = expenses
-                            .filter { it.title.isNotBlank() }
-                            .groupBy { it.merchantLocation.ifBlank { it.title } }
+                            .filter { it.merchantLocation.isNotBlank() || it.note.isNotBlank() }
+                            .groupBy { it.merchantLocation.trim().ifBlank { it.note.trim() } }
                             .maxByOrNull { (_, rows) -> rows.size.toDouble() * 1_000_000.0 + rows.sumOf { it.amount } }
                         val topMerchantName = topMerchantEntry?.key ?: "—"
                         val topMerchantCount = topMerchantEntry?.value?.size ?: 0
@@ -1686,8 +1715,8 @@ fun StatisticsMapScreen(
                                             }
                                         } else {
                                             val entries = mapExpenses.filter { t ->
-                                                t.merchantLocation.ifBlank { t.district }.ifBlank { t.title } == activePlace ||
-                                                    t.district.ifBlank { t.merchantLocation }.ifBlank { t.title } == activePlace
+                                                placeLabelFor(t, preferDistrict = false) == activePlace ||
+                                                    placeLabelFor(t, preferDistrict = true) == activePlace
                                             }
                                             Column(
                                                 modifier = Modifier

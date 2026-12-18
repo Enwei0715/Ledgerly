@@ -79,6 +79,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -441,18 +442,19 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun mapExternalRoute(raw: String?): String? {
-        val r = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val rawTrim = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val r = rawTrim.lowercase()
         return when {
             r == "add" || r == "quick_add" -> Routes.QUICK_ADD
             r == "pending" || r == "review" -> Routes.REVIEW
             r == "stats" || r == "analytics" -> Routes.STATS
-            r == "stocks" -> Routes.STOCKS
+            r == "stocks" || r == "invest" -> Routes.STOCKS
             r == "assets" || r == "accounts" -> Routes.ASSETS
-            r == "settings" || r == "more" -> Routes.SETTINGS
+            r == "settings" || r == "more" || r == "config" -> Routes.SETTINGS
             r == "split" || r == "loans" -> Routes.SPLIT
             r == "calendar" -> Routes.CALENDAR
             r == "search" || r == "filter" -> Routes.FILTER
-            r.startsWith("txn/") -> r // 小工具快捷鍵：直接開記一筆並帶入類型
+            r.startsWith("txn/") -> rawTrim // 通知編輯 & 小工具快捷鍵
             else -> Routes.LEDGER
         }
     }
@@ -585,26 +587,66 @@ private fun MainRoot(
         }
     }
 
-    LaunchedEffect(pendingRoute, needsUnlock) {
-        if (!needsUnlock && pendingRoute != null) {
-            when (pendingRoute) {
-                Routes.QUICK_ADD -> openQuickAdd()
-                Routes.REVIEW -> pushPopup(SheetPopup.PendingReview)
-                Routes.STATS -> pushPopup(SheetPopup.StatsMap)
-                Routes.CALENDAR -> pushPopup(SheetPopup.Calendar)
-                Routes.FILTER -> pushPopup(SheetPopup.FilterSearch())
-                Routes.SPLIT -> pushPopup(SheetPopup.SplitLedger)
-                Routes.ASSETS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0))
-                Routes.STOCKS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0))
-                Routes.SETTINGS -> pushPopup(SheetPopup.Settings)
-                else -> if (pendingRoute.startsWith("txn/")) {
-                    val q = pendingRoute.substringAfter('?', "").split('&').mapNotNull { p -> p.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
-                    val mode = when (q["type"]) { "income" -> "Income"; "transfer" -> "Transfer"; else -> "Expense" }
-                    val accName = q["account"]?.toLongOrNull()?.let { id -> state.accounts.firstOrNull { it.id == id }?.name }.orEmpty()
-                    openQuickAdd(mode = mode, accountName = accName)
-                } else pagerState.animateScrollToPage(0)
-            }
+    LaunchedEffect(pendingRoute, needsUnlock, state.isLoaded) {
+        if (!needsUnlock && state.isLoaded && pendingRoute != null) {
+            val route = pendingRoute
             onConsumePendingRoute()
+            when {
+                route.startsWith("txn/", ignoreCase = true) -> {
+                    val pathPart = route.substringAfter("txn/").substringBefore("?")
+                    val queryPart = route.substringAfter("?", "")
+                    val queryMap = queryPart.split("&")
+                        .mapNotNull { kv ->
+                            val idx = kv.indexOf('=')
+                            if (idx > 0) kv.substring(0, idx).lowercase() to kv.substring(idx + 1) else null
+                        }
+                        .toMap()
+                    val txnId = pathPart.toLongOrNull() ?: 0L
+                    if (txnId > 0L) {
+                        val seed = viewModel.loadTxnForQuickAdd(txnId)
+                        if (seed != null) {
+                            com.enwei.ledgerly.notify.QuickActions.cancelFor(ctx, txnId)
+                            openQuickAdd(
+                                mode = seed.mode,
+                                merchant = seed.merchant,
+                                amount = seed.amount,
+                                catMain = seed.catMain,
+                                catSub = seed.catSub,
+                                editTxId = seed.editTxId,
+                                accountName = seed.accountName,
+                                dateIso = seed.dateIso,
+                                timeText = seed.timeText,
+                                note = seed.note,
+                                contact = seed.contact,
+                                lent = seed.lent,
+                            )
+                        } else {
+                            pushPopup(SheetPopup.PendingReview)
+                        }
+                    } else {
+                        val modeName = when (queryMap["type"]?.lowercase()) {
+                            "income" -> "Income"
+                            "transfer" -> "Transfer"
+                            "iou" -> "IOU"
+                            else -> "Expense"
+                        }
+                        val accName = queryMap["account"]?.toLongOrNull()?.let { id ->
+                            state.accounts.firstOrNull { it.id == id }?.name
+                        }.orEmpty()
+                        openQuickAdd(mode = modeName, accountName = accName)
+                    }
+                }
+                route == Routes.QUICK_ADD -> openQuickAdd()
+                route == Routes.REVIEW -> pushPopup(SheetPopup.PendingReview)
+                route == Routes.STATS -> pushPopup(SheetPopup.StatsMap)
+                route == Routes.CALENDAR -> pushPopup(SheetPopup.Calendar)
+                route == Routes.FILTER -> pushPopup(SheetPopup.FilterSearch())
+                route == Routes.SPLIT -> pushPopup(SheetPopup.SplitLedger)
+                route == Routes.ASSETS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.ASSETS).coerceAtLeast(0))
+                route == Routes.STOCKS -> pagerState.animateScrollToPage(visibleTabs.indexOf(PrimaryTab.STOCKS).coerceAtLeast(0))
+                route == Routes.SETTINGS -> pushPopup(SheetPopup.Settings)
+                else -> pagerState.animateScrollToPage(0)
+            }
         }
     }
 
@@ -688,7 +730,7 @@ private fun MainRoot(
                                         ?: tx.categorySub.ifBlank { "餐飲" }
                                     openQuickAdd(
                                         mode = modeName,
-                                        merchant = tx.title,
+                                        merchant = tx.merchantLocation,
                                         amount = amtStr,
                                         catMain = mainCat,
                                         catSub = tx.categorySub.ifBlank { mainCat },
@@ -698,7 +740,7 @@ private fun MainRoot(
                                         timeText = tx.timeText,
                                         note = tx.note,
                                         contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                        lent = tx.isOwedToYou,
+                                        lent = !tx.iouAssetIncreases,
                                     )
     }
     // App 在前景時每 15 秒同步一次好友共用帳，對方記的分帳不用等背景排程（最快 15 分鐘）
@@ -841,7 +883,7 @@ private fun MainRoot(
                                         ?: tx.categorySub.ifBlank { "餐飲" }
                                     openQuickAdd(
                                         mode = modeName,
-                                        merchant = tx.title,
+                                        merchant = tx.merchantLocation,
                                         amount = amtStr,
                                         catMain = mainCat,
                                         catSub = tx.categorySub.ifBlank { mainCat },
@@ -851,7 +893,7 @@ private fun MainRoot(
                                         timeText = tx.timeText,
                                         note = tx.note,
                                         contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                        lent = tx.isOwedToYou,
+                                        lent = !tx.iouAssetIncreases,
                                     )
                                 },
                                 onHeroAnchorBounds = { rect ->
@@ -1203,15 +1245,41 @@ private fun MainRoot(
                         onDismissIds = { viewModel.dismissPendingIds(it) },
                         onEditItem = { item ->
                             popPopup()
-                            openQuickAdd(
-                                mode = "Expense",
-                                merchant = item.merchant,
-                                amount = item.amount.toInt().toString(),
-                                catMain = item.categoryMain,
-                                catSub = item.categorySub,
-                                editTxId = item.id,
-                                accountName = item.accountName,
-                            )
+                            scope.launch {
+                                val seed = viewModel.loadTxnForQuickAdd(item.id)
+                                if (seed != null) {
+                                    com.enwei.ledgerly.notify.QuickActions.cancelFor(ctx, item.id)
+                                    openQuickAdd(
+                                        mode = seed.mode,
+                                        merchant = seed.merchant,
+                                        amount = seed.amount,
+                                        catMain = seed.catMain,
+                                        catSub = seed.catSub,
+                                        editTxId = seed.editTxId,
+                                        accountName = seed.accountName,
+                                        dateIso = seed.dateIso,
+                                        timeText = seed.timeText,
+                                        note = seed.note,
+                                        contact = seed.contact,
+                                        lent = seed.lent,
+                                    )
+                                } else {
+                                    val amtStr = if (item.amount % 1.0 == 0.0) {
+                                        item.amount.toLong().toString()
+                                    } else {
+                                        "%.2f".format(item.amount).trimEnd('0').trimEnd('.')
+                                    }
+                                    openQuickAdd(
+                                        mode = "Expense",
+                                        merchant = item.raw.merchant.orEmpty(),
+                                        amount = amtStr,
+                                        catMain = item.categoryMain,
+                                        catSub = item.categorySub,
+                                        editTxId = item.id,
+                                        accountName = item.accountName,
+                                    )
+                                }
+                            }
                         },
                         onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
                         onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
@@ -1241,7 +1309,7 @@ private fun MainRoot(
                                 ?: tx.categorySub.ifBlank { "餐飲" }
                             openQuickAdd(
                                 mode = modeName,
-                                merchant = tx.title,
+                                merchant = tx.merchantLocation,
                                 amount = amtStr,
                                 catMain = mainCat,
                                 catSub = tx.categorySub.ifBlank { mainCat },
@@ -1251,7 +1319,7 @@ private fun MainRoot(
                                 timeText = tx.timeText,
                                 note = tx.note,
                                 contact = if (tx.kind == "IOU") tx.toAccountOrContact else "",
-                                lent = tx.isOwedToYou,
+                                lent = !tx.iouAssetIncreases,
                             )
                         },
                         onClose = popPopup,
@@ -1295,7 +1363,16 @@ private fun MainRoot(
 
                     SheetPopup.SplitLedger -> SplitLedgerScreen(
                         state = state,
-                        onAddSplit = { title, totalMinor, shares -> viewModel.addSplit(title, totalMinor, shares) },
+                        onAddSplit = { title, totalMinor, shares, paidByFriend, myShareMinor, accName ->
+                            viewModel.addSplit(
+                                title = title,
+                                totalMinor = totalMinor,
+                                friendShares = shares,
+                                paidByFriendName = paidByFriend,
+                                myShareMinor = myShareMinor,
+                                accountName = accName,
+                            )
+                        },
                         onClose = popPopup,
                         onRefreshFriends = { viewModel.refreshFriends() },
                         onAddFriendByCode = { code -> viewModel.addFriendByCode(code) },
@@ -1307,6 +1384,10 @@ private fun MainRoot(
                         onShowMessage = { msg -> viewModel.postStatusMessage(msg) },
                         initialFriendCode = pendingFriendCode,
                         onConsumeInitialFriendCode = onConsumeFriendCode,
+                        onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
+                        onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
+                        onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
+                        onOpenCloudFriends = null,
                     )
 
                     SheetPopup.AiReport -> AiStockReportScreen(
@@ -1377,6 +1458,9 @@ private fun MainRoot(
                         onDeleteCategory = { isInc, sub -> viewModel.deleteCustomCategory(isInc, sub) },
                         onReorderCategories = { ordered -> viewModel.reorderCategories(ordered) },
                         onDeleteCategories = { ids -> viewModel.deleteCategoriesByIds(ids) },
+                        onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
+                        onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
+                        onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
                         onClose = popPopup,
                     )
                 }
@@ -1390,7 +1474,8 @@ private fun MainRoot(
             ) {
                 val q = topPopup as? SheetPopup.QuickAdd
                 if (q != null) {
-                    QuickAddScreen(
+                    key(q.editTxId, q.mode, q.amount, q.merchant, quickAddOpenedTick) {
+                        QuickAddScreen(
                         state = state,
                         onMapAnchorBounds = { rect -> walkthroughAnchors["quickadd_map"] = rect },
                         onMapGesture = { mapGestureTick++ },
@@ -1420,6 +1505,9 @@ private fun MainRoot(
                         onDeleteAccount = { id -> viewModel.deleteAccount(id) },
                         onReorderAccounts = { ordered -> viewModel.reorderAccounts(ordered) },
                         onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
+                        onAddSplitFriend = { name -> viewModel.addSplitFriend(name) },
+                        onRenameSplitFriend = { id, newName -> viewModel.renameSplitFriend(id, newName) },
+                        onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
                         onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note ->
                             val editId = q.editTxId
                             if (editId != null && kind.startsWith("SPLIT")) {
@@ -1454,7 +1542,8 @@ private fun MainRoot(
                             }
                         },
                         onClose = popPopup,
-                    )
+                        )
+                    }
                 }
             }
 

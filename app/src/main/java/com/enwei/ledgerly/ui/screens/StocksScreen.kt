@@ -85,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -286,13 +287,19 @@ fun StocksScreen(
                     .ambientGlassCanvas(ext.isDark),
             )
 
-            val hPad = adaptiveHorizontalPadding(maxWidth)
+            val boxWidth = maxWidth
+            val hPad = adaptiveHorizontalPadding(boxWidth)
             val density = LocalDensity.current
             val haptics = LocalLedgerlyHaptics.current
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
             var isNestedDragging by remember { mutableStateOf(false) }
-            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+            var expandedHeroHeightPx by remember(
+                state.settings.fontStyle,
+                state.settings.uiScale,
+                density.fontScale,
+                boxWidth,
+            ) { mutableIntStateOf(0) }
             val maxCollapsePx = with(density) { 140.dp.toPx() }
 
             LaunchedEffect(listState.isScrollInProgress, isNestedDragging) {
@@ -461,12 +468,19 @@ fun StocksScreen(
                         .toDp()
                 }
 
+                val isCollapsing = collapseProgress > 0.005f
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = hPad)
                         .padding(top = 2.dp)
-                        .height(containerHeightDp)
+                        .then(
+                            if (isCollapsing && expandedHeroHeightPx > 0) {
+                                Modifier.height(containerHeightDp).clipToBounds()
+                            } else {
+                                Modifier.wrapContentHeight()
+                            },
+                        )
                         .zIndex(2f),
                 ) {
                     if (heroOutT < 0.99f) {
@@ -478,9 +492,15 @@ fun StocksScreen(
                             shadowElevation = if (ext.isDark) 4.dp else 10.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                .then(
+                                    if (isCollapsing) {
+                                        Modifier.wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .onSizeChanged { sz ->
-                                    if (sz.height > 0) { // 內容高度與收合無關：隨時記下最新的，展開途中內容變高也跟得上
+                                    if (collapseProgress <= 0.005f && sz.height > 0) {
                                         expandedHeroHeightPx = sz.height
                                     }
                                 }

@@ -918,6 +918,7 @@ fun GlassModalSheet(
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    scrimColor: Color? = null,
     /** 表單類（例如帳戶編輯）設 false：只能按返回或點外面關閉，填寫時滑動不會誤關 */
     dragToClose: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -959,7 +960,7 @@ fun GlassModalSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = resolvedContent,
-        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f),
+        scrimColor = scrimColor ?: Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f),
         // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
         // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
         contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
@@ -1263,8 +1264,13 @@ fun ConfirmDeleteDialog(
     confirmLabel: String = com.enwei.ledgerly.ui.tr("刪除"),
 ) {
     val colors = MaterialTheme.colorScheme
-    // 和其他介面一樣從下方彈出：標題、說明、取消／刪除兩顆一樣大的按鈕
-    GlassModalSheet(onDismissRequest = onDismiss) {
+    val ext = LedgerlyTheme.colors
+    // 和其他介面一樣從下方彈出：提高遮罩與面板不透明度，避免後方選取列或文字透出取消鍵背後
+    GlassModalSheet(
+        onDismissRequest = onDismiss,
+        containerColor = themedPanel(0.86f, 0.92f),
+        scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.56f else 0.32f),
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             SheetTitle(title = title, subtitle = message)
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1343,7 +1349,7 @@ fun GlassAlertDialog(
                     win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     win.attributes = win.attributes.apply {
                         blurBehindRadius = 36
-                        dimAmount = if (ext.isDark) 0.42f else 0.24f
+                        dimAmount = if (ext.isDark) 0.52f else 0.32f
                     }
                 }
             }
@@ -1367,7 +1373,7 @@ fun GlassAlertDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 420.dp),
             shape = shape,
-            color = com.enwei.ledgerly.ui.components.themedPanel(0.62f, 0.72f),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.84f, 0.90f),
             border = BorderStroke(
                 0.95.dp,
                 rimBrush,

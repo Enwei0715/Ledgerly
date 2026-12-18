@@ -181,6 +181,7 @@ import com.enwei.ledgerly.ui.components.FitText
 import com.enwei.ledgerly.ui.components.LedgerlyTileMap
 import com.enwei.ledgerly.ui.components.MapPin
 import com.enwei.ledgerly.ui.components.SlimActionPill
+import com.enwei.ledgerly.ui.components.SplitManagerModal
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.ReorderableChips
 import com.enwei.ledgerly.ui.components.EditChip
@@ -247,6 +248,9 @@ fun QuickAddScreen(
     onDeleteAccount: (Long) -> Unit = {},
     onReorderAccounts: (List<AccountEntity>) -> Unit = {},
     onSetDefaultAccount: (Long?) -> Unit = {},
+    onAddSplitFriend: (String) -> Unit = {},
+    onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
+    onDeleteSplitFriend: (Long) -> Unit = {},
     onSave: (
         kind: String,
         amountTwd: Double,
@@ -296,6 +300,7 @@ fun QuickAddScreen(
         state.accounts.map { it.name }.ifEmpty { listOf("現金", "銀行帳戶") }
     }
     var showAccountsManager by remember { mutableStateOf(false) }
+    var showSplitManager by remember { mutableStateOf(false) }
     var noteFocused by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
@@ -325,12 +330,12 @@ fun QuickAddScreen(
         label = "quick_add_cursor_alpha",
     )
 
-    var mode by remember { mutableStateOf(initialMode.ifBlank { "Expense" }) }
-    var amountStr by remember { mutableStateOf(initialAmount.ifBlank { "0" }) }
-    var currencyIdx by remember { mutableStateOf(0) } // 0 = TWD, 1 = JPY, 2 = USD
-    var merchant by remember { mutableStateOf(initialMerchant) }
-    var catMain by remember { mutableStateOf(initialCatMain.ifBlank { "餐飲" }) }
-    var catSub by remember { mutableStateOf(initialCatSub.ifBlank { "餐飲" }) }
+    var mode by remember(editingTxId, initialMode) { mutableStateOf(initialMode.ifBlank { "Expense" }) }
+    var amountStr by remember(editingTxId, initialAmount) { mutableStateOf(initialAmount.ifBlank { "0" }) }
+    var currencyIdx by remember(editingTxId) { mutableStateOf(0) } // 0 = TWD, 1 = JPY, 2 = USD
+    var merchant by remember(editingTxId, initialMerchant) { mutableStateOf(initialMerchant) }
+    var catMain by remember(editingTxId, initialCatMain) { mutableStateOf(initialCatMain.ifBlank { "餐飲" }) }
+    var catSub by remember(editingTxId, initialCatSub) { mutableStateOf(initialCatSub.ifBlank { "餐飲" }) }
     var selectedAccount by remember(state.defaultAccountName, accountNames, initialAccount) {
         mutableStateOf(
             initialAccount.takeIf { it.isNotBlank() && it in accountNames }
@@ -376,10 +381,17 @@ fun QuickAddScreen(
     // 分帳：支出時可勾選一起分攤的好友，由我先付全額，其餘自動記成好友欠款
     var splitOn by remember { mutableStateOf(false) }
     var splitFriends by remember { mutableStateOf(listOf<String>()) }
+    var splitPayer by remember { mutableStateOf<String?>(null) }
     // 改了 App 好友對應後，用來重新讀取對應關係
     var friendLinkTick by remember { mutableIntStateOf(0) }
     // 自訂金額：好友名字 → 輸入的金額字串（與畫面輸入的幣別相同）；沒填的人平分剩下的錢
     var splitCustom by remember { mutableStateOf(mapOf<String, String>()) }
+
+    LaunchedEffect(mode, splitFriends) {
+        if (mode != "Expense" || (splitPayer != null && splitPayer !in splitFriends)) {
+            splitPayer = null
+        }
+    }
 
     /** 自訂金額裡代表「我」的鍵 */
     val splitMeKey = "\u0000me"
@@ -422,12 +434,17 @@ fun QuickAddScreen(
         return shares to (totalMinor - shares.sumOf { it.second })
     }
 
-    /** 存檔用：好友名字與換算成台幣的應付金額（最小單位），以 \u001F 分隔每人、\u001E 分隔名字與金額 */
+    /** 存檔用：若為好友先付，於最前加上 \u001DPAYER:好友\u001E我的金額\u001F；其餘為每位好友應付金額 */
     fun splitPayload(totalTwd: Double, totalEntered: Double): String {
         val enteredMinor = com.enwei.ledgerly.core.Money.toMinor(totalEntered)
-        val (shares, _) = splitPlan(enteredMinor)
+        val (shares, mine) = splitPlan(enteredMinor)
         val rate = if (totalEntered > 0.0) totalTwd / totalEntered else 1.0
-        return shares.joinToString("\u001F") { (n, m) -> n + "\u001E" + kotlin.math.round(m * rate).toLong() }
+        val prefix = if (mode == "Expense" && splitPayer != null) {
+            "\u001DPAYER:${splitPayer}\u001E${kotlin.math.round(mine * rate).toLong()}\u001F"
+        } else {
+            ""
+        }
+        return prefix + shares.joinToString("\u001F") { (n, m) -> n + "\u001E" + kotlin.math.round(m * rate).toLong() }
     }
     var iouContact by remember(state.friends, initialContact) {
         mutableStateOf(initialContact.ifBlank { state.friends.firstOrNull()?.name ?: "好友" })
@@ -883,10 +900,18 @@ fun QuickAddScreen(
                                     ) {
                                         val typeTitle = when (mode) {
                                             "Transfer" -> strings.transfer
-                                            "IOU" -> if (iouLent) "${strings.iou} ${strings.owedToYou}" else "${strings.iou} ${strings.youOwe}"
+                                            "IOU" -> if (iouLent) {
+                                                "${strings.iou} · ${strings.tr("借出／還款", "Outflow / Repay", "貸出・返済")}"
+                                            } else {
+                                                "${strings.iou} · ${strings.tr("借入／收回", "Inflow / Collect", "借入・回収")}"
+                                            }
                                             else -> if ((mode == "Expense" || mode == "Income") && splitOn && splitFriends.isNotEmpty()) {
                                                 val n = splitFriends.size
-                                                val head = if (mode == "Income") strings.tr("代收", "Collected", "立替受取") else strings.tr("分帳", "Split", "割り勘")
+                                                val head = when {
+                                                    mode == "Income" -> strings.tr("代收", "Collected", "立替受取")
+                                                    splitPayer != null -> strings.tr("${splitPayer}先付", "$splitPayer paid", "$splitPayer 立替")
+                                                    else -> strings.tr("分帳", "Split", "割り勘")
+                                                }
                                                 val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
                                                 if (totalMinor > 0L) {
                                                     // 直接顯示每個人的金額；零頭由我負擔
@@ -895,6 +920,7 @@ fun QuickAddScreen(
                                                     val amounts = shares.map { it.second }.distinct()
                                                     when {
                                                         mine < 0L -> strings.tr("$head · 好友的金額超過總額", "$head · over the total", "$head · 合計を超えています")
+                                                        splitPayer != null -> strings.tr("$head · 我分攤 $m", "$head · my share $m", "$head · 自分 $m")
                                                         n == 1 -> "$head · ${splitFriends[0]} ${shares[0].second / 100}，${strings.tr("我", "me", "自分")} $m"
                                                         amounts.size == 1 -> strings.tr("$head · 好友各 ${amounts[0] / 100}，我 $m", "$head · friends ${amounts[0] / 100} each, me $m", "$head · 友達 各${amounts[0] / 100}、自分 $m")
                                                         else -> strings.tr("$head · 好友共 ${shares.sumOf { it.second } / 100}，我 $m", "$head · friends ${shares.sumOf { it.second } / 100}, me $m", "$head · 友達 計${shares.sumOf { it.second } / 100}、自分 $m")
@@ -1369,33 +1395,37 @@ fun QuickAddScreen(
                                                             iouLent = !iouLent
                                                         },
                                                         modifier = Modifier
-                                                            .width(iouQuarter)
+                                                            .widthIn(min = iouQuarter, max = iouQuarter * 1.48f)
                                                             .height(42.dp)
                                                             .testTag("iou_direction_button"),
                                                         shape = CircleShape,
                                                         color = dirBg,
                                                         border = dirBorder,
                                                     ) {
+                                                        val iouDirLabel = if (iouLent) {
+                                                            strings.tr("借出／還款", "Out / Repay", "貸出・返済")
+                                                        } else {
+                                                            strings.tr("借入／收回", "In / Collect", "借入・回収")
+                                                        }
                                                         Row(
                                                             horizontalArrangement = Arrangement.Center,
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.ArrowCircleUp,
-                                                                contentDescription = if (isZh) (if (iouLent) "借出" else "借入") else (if (iouLent) "Lent" else "Borrowed"),
+                                                                contentDescription = iouDirLabel,
                                                                 tint = dirIconTint,
                                                                 modifier = Modifier
                                                                     .size(17.dp)
                                                                     .graphicsLayer { rotationZ = iouArrowFlip },
                                                             )
                                                             Spacer(Modifier.width(5.dp))
-                                                            Text(
-                                                                text = if (isZh) (if (iouLent) "借出" else "借入") else (if (iouLent) "Lent" else "Borrowed"),
+                                                            FitText(
+                                                                text = iouDirLabel,
                                                                 style = MaterialTheme.typography.labelMedium,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = dirContent,
-                                                                maxLines = 1,
                                                             )
                                                         }
                                                     }
@@ -2596,35 +2626,37 @@ fun QuickAddScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     color = sheetFg,
                 )
-                if (!accountPickTarget.endsWith("contact")) {
-                    Surface(
-                        onClick = {
-                            haptics.tap()
-                            showAccountSheet = false
+                Surface(
+                    onClick = {
+                        haptics.tap()
+                        showAccountSheet = false
+                        if (accountPickTarget.endsWith("contact")) {
+                            showSplitManager = true
+                        } else {
                             showAccountsManager = true
-                        },
-                        shape = CircleShape,
-                        color = glassPillTint,
-                        border = BorderStroke(0.6.dp, pillGlassRim),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = sheetFg,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = if (strings.locale == AppLocale.ZH_TW_TWD) "管理" else "Manage",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sheetFg,
-                            )
                         }
+                    },
+                    shape = CircleShape,
+                    color = glassPillTint,
+                    border = BorderStroke(0.6.dp, pillGlassRim),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = sheetFg,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (strings.locale == AppLocale.ZH_TW_TWD) "管理" else "Manage",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sheetFg,
+                        )
                     }
                 }
             }
@@ -2755,6 +2787,46 @@ fun QuickAddScreen(
                         }
                     }
                     if (multi && splitFriends.isNotEmpty()) {
+                        if (mode == "Expense") {
+                            val meLabel = strings.tr("我", "Me", "自分")
+                            val payerChoices = listOf<String?>(null) + splitFriends
+                            Text(
+                                text = strings.tr("付款人", "Paid by", "支払った人"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sheetSubtle,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                            payerChoices.chunked(4).forEach { rowPayers ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                                    rowPayers.forEach { cand ->
+                                        val selectedPayer = splitPayer == cand
+                                        Surface(
+                                            onClick = {
+                                                haptics.tap()
+                                                splitPayer = cand
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(38.dp),
+                                            shape = CircleShape,
+                                            color = if (selectedPayer) accentPrimary.copy(alpha = 0.14f) else glassPillTint,
+                                            border = if (selectedPayer) BorderStroke(0.85.dp, accentPrimary.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, pillGlassRim),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                                FitText(
+                                                    text = cand ?: meLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = sheetFg,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    repeat(4 - rowPayers.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
                         // 每個人的金額：預設平分（零頭由我負擔）；點金額可以自訂，輸入時自動夾在總額內，其餘的人與我即時重算
                         val totalMinor = com.enwei.ledgerly.core.Money.toMinor(evalAmount(amountStr))
                         val (shares, mine) = splitPlan(totalMinor)
@@ -3084,6 +3156,16 @@ fun QuickAddScreen(
             onDeleteAccount = onDeleteAccount,
             onReorderAccounts = onReorderAccounts,
             onSetDefaultAccount = onSetDefaultAccount,
+        )
+    }
+
+    if (showSplitManager) {
+        SplitManagerModal(
+            friends = state.friends,
+            onAddFriend = onAddSplitFriend,
+            onRenameFriend = onRenameSplitFriend,
+            onDeleteFriend = onDeleteSplitFriend,
+            onDismiss = { showSplitManager = false },
         )
     }
 

@@ -205,12 +205,18 @@ fun AssetsScreen(
                     .ambientGlassCanvas(ext.isDark),
             )
 
-            val hPad = adaptiveHorizontalPadding(maxWidth)
+            val boxWidth = maxWidth
+            val hPad = adaptiveHorizontalPadding(boxWidth)
             val listState = rememberLazyListState()
             val maxCollapsePx = with(density) { 164.dp.toPx() }
             var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
             var isNestedDragging by remember { mutableStateOf(false) }
-            var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+            var expandedHeroHeightPx by remember(
+                state.settings.fontStyle,
+                state.settings.uiScale,
+                density.fontScale,
+                boxWidth,
+            ) { mutableIntStateOf(0) }
 
             val snapHeroState: (Float) -> Unit = remember {
                 { vy ->
@@ -390,13 +396,20 @@ fun AssetsScreen(
                     val currentHeroHeight = lerp(expandedHeightDp, 48.dp, collapseProgress.coerceIn(0f, 1f))
                     val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
                     val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                    val isCollapsing = collapseProgress > 0.005f
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = hPad)
                             .padding(top = 2.dp, bottom = 6.dp)
-                            .height(currentHeroHeight)
+                            .then(
+                                if (isCollapsing && expandedHeroHeightPx > 0) {
+                                    Modifier.height(currentHeroHeight).clipToBounds()
+                                } else {
+                                    Modifier.wrapContentHeight()
+                                },
+                            )
                             .draggable(
                                 orientation = Orientation.Vertical,
                                 state = rememberDraggableState { dy ->
@@ -407,28 +420,29 @@ fun AssetsScreen(
                             ),
                     ) {
                         if (heroOutT < 0.99f) {
-                            Box(
+                            LiquidGlassSurface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .matchParentSize(),
-                            ) {
-                                LiquidGlassSurface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .wrapContentHeight(unbounded = true, align = Alignment.Top)
-                                        .onSizeChanged { sz ->
-                                            if (sz.height > 0) { // 內容高度與收合無關：隨時記下最新的，展開途中內容變高也跟得上
-                                                expandedHeroHeightPx = sz.height
-                                            }
+                                    .then(
+                                        if (isCollapsing) {
+                                            Modifier.wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .onSizeChanged { sz ->
+                                        if (collapseProgress <= 0.005f && sz.height > 0) {
+                                            expandedHeroHeightPx = sz.height
                                         }
-                                        .graphicsLayer {
-                                            scaleY = 1f - heroOutT * 0.24f
-                                            scaleX = 1f - heroOutT * 0.06f
-                                            translationY = -heroOutT * with(density) { 12.dp.toPx() }
-                                            alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
-                                            transformOrigin = TransformOrigin(0.5f, 0f)
-                                        }
-                                        .testTag("net_worth_card"),
+                                    }
+                                    .graphicsLayer {
+                                        scaleY = 1f - heroOutT * 0.24f
+                                        scaleX = 1f - heroOutT * 0.06f
+                                        translationY = -heroOutT * with(density) { 12.dp.toPx() }
+                                        alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                                    .testTag("net_worth_card"),
                                     shape = RoundedCornerShape(22.dp),
                                     tint = glassCardTint,
                                     blurRadius = 24.dp,
@@ -616,7 +630,6 @@ fun AssetsScreen(
                                     }
                                 }
                             }
-                        }
 
                         if (miniInT > 0.01f) {
                             LiquidGlassSurface(

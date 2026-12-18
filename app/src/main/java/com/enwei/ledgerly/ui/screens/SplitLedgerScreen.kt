@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,6 +101,7 @@ import com.enwei.ledgerly.ui.components.HeaderGlassPill
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SlimActionPill
+import com.enwei.ledgerly.ui.components.SplitManagerModal
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
 import com.enwei.ledgerly.ui.components.ThemedDatePickerDialog
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
@@ -132,8 +134,15 @@ import kotlin.math.abs
 @Composable
 fun SplitLedgerScreen(
     state: LedgerlyUiState,
-    /** 多人分帳：項目、總額（最小單位）、每位好友應付（名稱 → 最小單位） */
-    onAddSplit: (title: String, totalMinor: Long, friendShares: List<Pair<String, Long>>) -> Unit,
+    /** 多人分帳：項目、總額（最小單位）、每位好友應付、先付好友（null 代表我先付）、我應攤金額、我方付款帳戶 */
+    onAddSplit: (
+        title: String,
+        totalMinor: Long,
+        friendShares: List<Pair<String, Long>>,
+        paidByFriendName: String?,
+        myShareMinor: Long,
+        accountName: String,
+    ) -> Unit,
     onClose: () -> Unit,
     onRefreshFriends: () -> Unit = {},
     onAddFriendByCode: (String) -> Unit = {},
@@ -145,6 +154,10 @@ fun SplitLedgerScreen(
     onShowMessage: (String) -> Unit = {},
     initialFriendCode: String? = null,
     onConsumeInitialFriendCode: () -> Unit = {},
+    onAddSplitFriend: (String) -> Unit = {},
+    onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
+    onDeleteSplitFriend: (Long) -> Unit = {},
+    onOpenCloudFriends: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -161,6 +174,7 @@ fun SplitLedgerScreen(
     var pickingDateTarget by remember { mutableStateOf(0) } // 1 = start, 2 = end
     var periodPickerOpen by remember { mutableStateOf(false) }
     var showNewSplitSheet by remember { mutableStateOf(false) }
+    var showSplitManager by remember { mutableStateOf(false) }
     var showFriendQrSheet by remember { mutableStateOf(false) }
     var friendCodeInput by remember { mutableStateOf("") }
 
@@ -419,24 +433,48 @@ fun SplitLedgerScreen(
                                 )
                             }
 
-                            SlimActionPill(
-                                onClick = { showNewSplitSheet = true },
-                                containerColor = accentPrimary,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = accentOnPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = strings.splitBtn,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accentOnPrimary,
-                                )
+                                SlimActionPill(
+                                    onClick = { showSplitManager = true },
+                                    containerColor = colors.onSurface.copy(alpha = if (ext.isDark) 0.12f else 0.08f),
+                                    horizontalPadding = 12.dp,
+                                    verticalPadding = 8.dp,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = colors.onSurface,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = strings.tr("管理", "Manage", "管理"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                                SlimActionPill(
+                                    onClick = { showNewSplitSheet = true },
+                                    containerColor = accentPrimary,
+                                    horizontalPadding = 14.dp,
+                                    verticalPadding = 8.dp,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = accentOnPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = strings.splitBtn,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentOnPrimary,
+                                    )
+                                }
                             }
                         }
 
@@ -836,15 +874,32 @@ fun SplitLedgerScreen(
         }
     }
 
-    // Frosted New Split Modal：多人分帳，由我先付全額
+    // Frosted New Split Modal：多人分帳，支援選擇先付款人（我／好友）與扣款帳戶
     if (showNewSplitSheet) {
         val me = strings.tr("我", "Me", "自分")
         val participants = remember { mutableStateListOf(me).apply { state.friends.firstOrNull()?.name?.let { add(it) } } }
         val inputs = remember { mutableStateMapOf<String, String>() }
+        var paidBy by remember { mutableStateOf(me) }
+        val availableAccounts = remember(state.accounts) {
+            state.accounts.filter { !it.raw.archived }.map { it.name }
+        }
+        var payAccount by remember(state.defaultAccountName, availableAccounts) {
+            mutableStateOf(
+                state.defaultAccountName.takeIf { it.isNotBlank() && it in availableAccounts }
+                    ?: availableAccounts.firstOrNull()
+                    ?: "現金",
+            )
+        }
         var titleInput by remember { mutableStateOf("") }
         var totalInput by remember { mutableStateOf("") }
         var newNameInput by remember { mutableStateOf("") }
         var mode by remember { mutableStateOf(SplitMode.EQUAL) }
+
+        LaunchedEffect(participants.toList()) {
+            if (paidBy != me && paidBy !in participants) {
+                paidBy = me
+            }
+        }
 
         val totalMinor = Money.toMinor(totalInput.toDoubleOrNull() ?: 0.0)
         val allocation = remember(totalMinor, mode, participants.toList(), inputs.toMap()) {
@@ -858,8 +913,10 @@ fun SplitLedgerScreen(
             )
         }
         val left = SplitCalc.remaining(totalMinor, allocation)
-        val friendShares = participants.zip(allocation).filter { it.first != me && it.second > 0L }
-        val canSave = totalMinor > 0L && friendShares.isNotEmpty() && left == 0L
+        val allocatedPairs = participants.zip(allocation)
+        val myShareMinor = allocatedPairs.firstOrNull { it.first == me }?.second ?: 0L
+        val friendShares = allocatedPairs.filter { it.first != me && it.second > 0L }
+        val canSave = totalMinor > 0L && left == 0L && if (paidBy == me) friendShares.isNotEmpty() else myShareMinor > 0L
         // 分配剛好平衡時輕震一次
         LaunchedEffect(left == 0L && totalMinor > 0L && mode != SplitMode.EQUAL) {
             if (left == 0L && totalMinor > 0L && mode != SplitMode.EQUAL) haptics.selection()
@@ -895,13 +952,65 @@ fun SplitLedgerScreen(
                     onValueChange = { titleInput = it },
                 )
                 SplitFrostedField(
-                    label = strings.tr("總金額（我先付）", "Total (I paid)", "合計（自分が支払い）"),
+                    label = if (paidBy == me) {
+                        strings.tr("總金額（我先付）", "Total (I paid)", "合計（自分が支払い）")
+                    } else {
+                        strings.tr("總金額（$paidBy 先付）", "Total ($paidBy paid)", "合計（$paidBy が支払い）")
+                    },
                     placeholder = "0",
                     value = totalInput,
                     onValueChange = { totalInput = it.filter { c -> c.isDigit() || c == '.' } },
                     keyboardType = KeyboardType.Decimal,
                     useTabular = true,
                 )
+                // 付款人：可選「我」或任何參與分帳的好友
+                Text(
+                    text = strings.tr("付款人", "Paid by", "支払った人"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                val payerOptions = remember(participants.toList()) {
+                    (listOf(me) + participants.filter { it != me }).distinct()
+                }
+                com.enwei.ledgerly.ui.components.ScrollHintRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(payerOptions, key = { "payer_$it" }) { person ->
+                        GlassFilterPill(
+                            label = person,
+                            selected = paidBy == person,
+                            onClick = {
+                                haptics.selection()
+                                paidBy = person
+                            },
+                        )
+                    }
+                }
+                if (paidBy == me && availableAccounts.isNotEmpty()) {
+                    Text(
+                        text = strings.tr("付款帳戶", "Account", "支払い口座"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                    com.enwei.ledgerly.ui.components.ScrollHintRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(end = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(availableAccounts, key = { "split_acc_$it" }) { accName ->
+                            GlassFilterPill(
+                                label = accName,
+                                selected = payAccount == accName,
+                                onClick = {
+                                    haptics.selection()
+                                    payAccount = accName
+                                },
+                            )
+                        }
+                    }
+                }
                 // 參與者：點選好友加入或移出；「我」可移除代表全額代墊
                 Text(
                     text = strings.tr("參與者", "People", "参加者"),
@@ -1141,7 +1250,14 @@ fun SplitLedgerScreen(
                     onClick = {
                         if (canSave) {
                             haptics.confirm()
-                            onAddSplit(titleInput.trim(), totalMinor, friendShares)
+                            onAddSplit(
+                                titleInput.trim(),
+                                totalMinor,
+                                friendShares,
+                                paidBy.takeIf { it != me },
+                                myShareMinor,
+                                payAccount,
+                            )
                             showNewSplitSheet = false
                         }
                     },
@@ -1162,6 +1278,17 @@ fun SplitLedgerScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+
+    if (showSplitManager) {
+        SplitManagerModal(
+            friends = state.friends,
+            onAddFriend = onAddSplitFriend,
+            onRenameFriend = onRenameSplitFriend,
+            onDeleteFriend = onDeleteSplitFriend,
+            onOpenCloudFriends = onOpenCloudFriends,
+            onDismiss = { showSplitManager = false },
+        )
     }
 
     // Add Friend / My Friend Code + QR + Share Modal

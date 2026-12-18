@@ -272,8 +272,9 @@ fun LedgerHomeScreen(
                     .gestureFocusBlur(blurFraction = drawerBlurFraction, maxBlur = 12.dp, minScale = 1f),
                 contentAlignment = Alignment.TopCenter,
             ) {
+                val boxWidth = maxWidth
                 CompositionLocalProvider(LocalLiquidGlassContext provides homeAmbientGlassCtx) {
-                val hPad = adaptiveHorizontalPadding(maxWidth)
+                val hPad = adaptiveHorizontalPadding(boxWidth)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 600.dp)
@@ -286,7 +287,12 @@ fun LedgerHomeScreen(
                     var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
                     var freshTxIds by remember { mutableStateOf(emptySet<Long>()) }
                     var isNestedDragging by remember { mutableStateOf(false) }
-                    var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+                    var expandedHeroHeightPx by remember(
+                        state.settings.fontStyle,
+                        state.settings.uiScale,
+                        density.fontScale,
+                        boxWidth,
+                    ) { mutableIntStateOf(0) }
 
                     val snapHeroState: (Float) -> Unit = remember {
                         { vy ->
@@ -445,6 +451,7 @@ fun LedgerHomeScreen(
                     val currentHeroHeight = lerp(expandedHeightDp, 48.dp, collapseProgress.coerceIn(0f, 1f))
                     val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
                     val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                    val isCollapsing = collapseProgress > 0.005f
 
                     // Collapsible Hero Stage (sucks smoothly upward into a 1-line frosted summary pill)
                     Box(
@@ -452,7 +459,13 @@ fun LedgerHomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = hPad)
                             .padding(top = 2.dp, bottom = 6.dp)
-                            .height(currentHeroHeight)
+                            .then(
+                                if (isCollapsing && expandedHeroHeightPx > 0) {
+                                    Modifier.height(currentHeroHeight).clipToBounds()
+                                } else {
+                                    Modifier.wrapContentHeight()
+                                },
+                            )
                             .draggable(
                                 orientation = Orientation.Vertical,
                                 state = rememberDraggableState { dy ->
@@ -464,34 +477,34 @@ fun LedgerHomeScreen(
                     ) {
                         // Full Hero Card (sucks upward & shrinks away cleanly)
                         if (heroOutT < 0.99f) {
-                            Box(
+                            LiquidGlassSurface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .matchParentSize(),
-                            ) {
-                                LiquidGlassSurface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .wrapContentHeight(unbounded = true, align = Alignment.Top)
-                                        // 卡片內容的實際高度和收合程度無關（不受外框高度限制）：隨時記下最新的。
-                                        // 原本只在完全展開時記錄：切到股市再回來、卡片從收起狀態展開途中多了一行（每天約可花）時沒記到，
-                                        // 外框還是舊的高度，下面「最近紀錄」那列就蓋住卡片底部
-                                        .onSizeChanged { sz ->
-                                            if (sz.height > 0) expandedHeroHeightPx = sz.height
+                                    .then(
+                                        if (isCollapsing) {
+                                            Modifier.wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .onSizeChanged { sz ->
+                                        if (collapseProgress <= 0.005f && sz.height > 0) {
+                                            expandedHeroHeightPx = sz.height
                                         }
-                                        .graphicsLayer {
-                                            scaleY = 1f - heroOutT * 0.24f
-                                            scaleX = 1f - heroOutT * 0.06f
-                                            translationY = -heroOutT * with(density) { 12.dp.toPx() }
-                                            alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
-                                            transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                                    .graphicsLayer {
+                                        scaleY = 1f - heroOutT * 0.24f
+                                        scaleX = 1f - heroOutT * 0.06f
+                                        translationY = -heroOutT * with(density) { 12.dp.toPx() }
+                                        alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                                    .onGloballyPositioned { coords ->
+                                        if (collapseProgress < 0.10f) {
+                                            onHeroAnchorBounds(coords.boundsInRoot())
                                         }
-                                        .onGloballyPositioned { coords ->
-                                            if (collapseProgress < 0.10f) {
-                                                onHeroAnchorBounds(coords.boundsInRoot())
-                                            }
-                                        }
-                                        .testTag("monthly_cashflow_card"),
+                                    }
+                                    .testTag("monthly_cashflow_card"),
                                     shape = RoundedCornerShape(22.dp),
                                     tint = glassCardTint,
                                     blurRadius = 24.dp,
@@ -760,7 +773,6 @@ fun LedgerHomeScreen(
                                     }
                                 }
                             }
-                        }
 
                         // Compact Mini Frosted Pill (fades in cleanly once Hero has sucked up)
                         if (miniInT > 0.01f) {
@@ -1297,8 +1309,9 @@ fun LedgerHomeScreen(
     if (selecting) {
         androidx.activity.compose.BackHandler { selectedIds.clear() }
         val picked = state.monthTransactions.filter { it.id in selectedIds }
-        // 選取列放在底部（蓋住導覽列的位置），用主題色，一眼就看得到
-        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
+        // 選取列放在底部（蓋住導覽列的位置），只在尚未打開子彈窗時顯示，避免確認刪除等彈窗後面看到「已選 1 筆」
+        if (batchPick == 0) {
+            androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = themedPanel(1f, 1f).compositeOver(colors.background),
@@ -1345,6 +1358,7 @@ fun LedgerHomeScreen(
                     }
                 }
             }
+        }
         }
         when (batchPick) {
             1 -> GlassModalSheet(onDismissRequest = { batchPick = 0 }) {
@@ -1478,12 +1492,18 @@ fun LedgerHomeScreen(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
+                    val inspectedIsPos = tx.kind == "INCOME" || (tx.kind == "IOU" && tx.iouAssetIncreases)
+                    val inspectedIsNeg = tx.kind == "EXPENSE" || (tx.kind == "IOU" && !tx.iouAssetIncreases)
                     SpoilerMoneyText(
-                        amount = if (tx.kind == "EXPENSE") -tx.amount else tx.amount,
-                        signed = tx.kind == "INCOME",
+                        amount = if (inspectedIsNeg) -tx.amount else tx.amount,
+                        signed = inspectedIsPos,
                         masked = masked,
                         style = MaterialTheme.typography.headlineSmall.tabular,
-                        color = if (tx.kind == "INCOME") ext.success else if (tx.kind == "EXPENSE") colors.error else colors.onSurface,
+                        color = when {
+                            inspectedIsPos -> if (tx.kind == "IOU" && ext.isDark) ext.brandLime else ext.success
+                            inspectedIsNeg -> colors.error
+                            else -> colors.onSurface
+                        },
                     )
                 }
                 if (tx.note.isNotBlank()) {

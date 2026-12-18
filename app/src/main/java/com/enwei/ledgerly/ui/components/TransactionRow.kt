@@ -70,16 +70,16 @@ fun TransactionRow(
     val amtColor = when {
         isIncome -> ext.success
         isTransfer -> colors.onSurfaceVariant
-        isIou && tx.isOwedToYou -> if (ext.isDark) ext.brandLime else ext.success
+        isIou && tx.iouAssetIncreases -> if (ext.isDark) ext.brandLime else ext.success
         else -> colors.error
     }
     val signedAmt = when {
         isIncome -> tx.amount
         isTransfer -> tx.amount
-        isIou && tx.isOwedToYou -> tx.amount
+        isIou && tx.iouAssetIncreases -> tx.amount
         else -> -tx.amount
     }
-    val showSigned = isIncome || (isIou && tx.isOwedToYou)
+    val showSigned = isIncome || (isIou && tx.iouAssetIncreases)
     val pillBg = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceContainerHigh.copy(alpha = 0.80f)
     val pillFg = colors.onSurfaceVariant
 

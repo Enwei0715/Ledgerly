@@ -414,7 +414,7 @@ private val radialQuickModes = listOf(
     RadialQuickMode("Expense", "支出", "Expense", Icons.Rounded.ArrowUpward),
     RadialQuickMode("Income", "收入", "Income", Icons.Rounded.ArrowDownward),
     RadialQuickMode("Transfer", "轉帳", "Transfer", Icons.Rounded.SwapHoriz),
-    RadialQuickMode("IOU", "借貸", "IOU", Icons.Rounded.Group),
+    RadialQuickMode("IOU", "往來", "IOU", Icons.Rounded.Group),
 )
 
 private fun radialArcOffsetsPx(radiusPx: Float, isLeftHandMode: Boolean): List<Offset> {

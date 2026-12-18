@@ -168,6 +168,7 @@ import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.GlassSegmentedControl
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SlimIconCircle
+import com.enwei.ledgerly.ui.components.SplitManagerModal
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
 import com.enwei.ledgerly.ui.components.adaptiveHorizontalPadding
 import com.enwei.ledgerly.ui.components.bottomDockClearance
@@ -225,6 +226,9 @@ fun SettingsScreen(
     onDeleteCategory: (isIncome: Boolean, subName: String) -> Unit = { _, _ -> },
     onReorderCategories: (List<CategoryEntity>) -> Unit = {},
     onDeleteCategories: (Set<Long>) -> Unit = {},
+    onAddSplitFriend: (String) -> Unit = {},
+    onRenameSplitFriend: (Long, String) -> Unit = { _, _ -> },
+    onDeleteSplitFriend: (Long) -> Unit = {},
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -248,6 +252,7 @@ fun SettingsScreen(
     var showLockDelayDialog by remember { mutableStateOf(false) }
     var showAccountsManager by remember { mutableStateOf(false) }
     var showCategoriesManager by remember { mutableStateOf(false) }
+    var showSplitManager by remember { mutableStateOf(false) }
     var showRecurring by remember { mutableStateOf(false) }
     var showMerchantsManager by remember { mutableStateOf(false) }
     var testingMapbox by remember { mutableStateOf(false) }
@@ -340,7 +345,8 @@ fun SettingsScreen(
                     .then(backdropMod)
                     .ambientGlassCanvas(isDark),
             )
-            val hPad = adaptiveHorizontalPadding(maxWidth)
+            val boxWidth = maxWidth
+            val hPad = adaptiveHorizontalPadding(boxWidth)
             Column(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -452,7 +458,12 @@ fun SettingsScreen(
                 val maxCollapsePx = with(density) { 132.dp.toPx() }
                 var heroCollapseRaw by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
                 var isNestedDragging by remember { mutableStateOf(false) }
-                var expandedHeroHeightPx by remember { mutableIntStateOf(0) }
+                var expandedHeroHeightPx by remember(
+                    state.settings.fontStyle,
+                    state.settings.uiScale,
+                    density.fontScale,
+                    boxWidth,
+                ) { mutableIntStateOf(0) }
 
                 val snapHeroState: (Float) -> Unit = remember {
                     { vy ->
@@ -552,9 +563,10 @@ fun SettingsScreen(
                 val miniInT = ((collapseProgress - 0.56f) / 0.44f).coerceIn(0f, 1f)
 
                 val cloudUser = state.cloudUser
-                val syncTimeText = remember(state.newsData.lastSyncMs) {
-                    if (state.newsData.lastSyncMs > 0L) {
-                        Instant.ofEpochMilli(state.newsData.lastSyncMs)
+                val syncTimeText = remember(cloudUser?.uid, driveState.last, state.newsData.lastSyncMs) {
+                    val lastMs = if (cloudUser != null) maxOf(driveState.last, state.newsData.lastSyncMs) else 0L
+                    if (lastMs > 0L) {
+                        Instant.ofEpochMilli(lastMs)
                             .atZone(ZoneId.systemDefault())
                             .format(DateTimeFormatter.ofPattern("HH:mm"))
                     } else null
@@ -579,7 +591,11 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .layout { measurable, constraints ->
                                     val p = measurable.measure(constraints)
-                                    val layoutH = if (expandedHeroHeightPx > 0) heroClipH else p.height
+                                    val layoutH = if (collapseProgress > 0.005f && expandedHeroHeightPx > 0) {
+                                        heroClipH
+                                    } else {
+                                        p.height
+                                    }
                                     layout(p.width, layoutH) {
                                         p.place(0, 0)
                                     }
@@ -773,17 +789,15 @@ fun SettingsScreen(
                                             color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
                                         )
 
-                                        // 放不下時按鈕換到下一行，不會和「已同步 時間」重疊（登入後有三顆按鈕）
-                                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                                        androidx.compose.foundation.layout.FlowRow(
+                                        // 同步狀態、雲端備份、雲端還原維持同一列，避免縮放時換行或擠壓跑版
+                                        Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Row(
                                                 modifier = Modifier
-                                                    .align(Alignment.CenterVertically)
-                                                    .padding(end = 8.dp)
+                                                    .weight(1f)
                                                     .pressableScale(
                                                         pressedScale = 0.97f,
                                                         shape = CircleShape,
@@ -791,14 +805,14 @@ fun SettingsScreen(
                                                         onClick = onSyncNews,
                                                     )
                                                     .padding(vertical = 2.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Icon(
                                                     imageVector = if (cloudUser == null) Icons.Rounded.Cloud else if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
                                                     contentDescription = null,
                                                     tint = accentPrimary,
-                                                    modifier = Modifier.size(16.dp),
+                                                    modifier = Modifier.size(15.dp),
                                                 )
                                                 FitText(
                                                     text = when {
@@ -812,12 +826,11 @@ fun SettingsScreen(
                                                 )
                                             }
 
-                                            Row(
-                                                modifier = Modifier.align(Alignment.CenterVertically),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                if (cloudUser != null) {
+                                            if (cloudUser != null) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
                                                     Surface(
                                                         onClick = {
                                                             haptics.tap()
@@ -854,24 +867,6 @@ fun SettingsScreen(
                                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                                         )
                                                     }
-                                                }
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = accentPrimary,
-                                                    modifier = Modifier.pressableScale(
-                                                        pressedScale = 0.94f,
-                                                        shape = CircleShape,
-                                                        haptic = HapticStyle.NONE,
-                                                        onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
-                                                    ),
-                                                ) {
-                                                    Text(
-                                                        text = strings.backup,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = accentOnPrimary,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                                    )
                                                 }
                                             }
                                         }
@@ -1451,6 +1446,13 @@ fun SettingsScreen(
                                     title = strings.tr("類別管理", "Manage Categories", "分類の管理"),
                                     subtitle = strings.tr("${state.categories.size} 個自訂分類", "${state.categories.size} categories", "カスタム分類 ${state.categories.size} 件"),
                                     onClick = { showCategoriesManager = true },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Group,
+                                    title = strings.tr("分帳管理", "Manage Splits & Friends", "割り勘・取引相手管理"),
+                                    subtitle = strings.tr("${state.friends.size} 位往來好友", "${state.friends.size} friends", "取引相手 ${state.friends.size} 人"),
+                                    onClick = { showSplitManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
@@ -2512,6 +2514,19 @@ fun SettingsScreen(
             onAddCategory = onAddCategory,
             onReorderCategories = onReorderCategories,
             onDeleteCategories = onDeleteCategories,
+        )
+    }
+    if (showSplitManager) {
+        SplitManagerModal(
+            friends = state.friends,
+            onAddFriend = onAddSplitFriend,
+            onRenameFriend = onRenameSplitFriend,
+            onDeleteFriend = onDeleteSplitFriend,
+            onOpenCloudFriends = {
+                showSplitManager = false
+                onOpenSplit()
+            },
+            onDismiss = { showSplitManager = false },
         )
     }
 
