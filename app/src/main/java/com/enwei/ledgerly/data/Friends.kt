@@ -28,6 +28,7 @@ object Friends {
         val payer: String, val from: String, val to: String, val total: Long, val currency: String, val date: Long,
         val title: String, val category: String, val parts: Map<String, Long>, val version: Long, val deleted: Boolean,
         val ack: Map<String, Long>,
+        val note: String = "",
     ) {
         fun nameOf(uid: String) = names[uid].orEmpty().ifBlank { "好友" }
     }
@@ -240,6 +241,7 @@ object Friends {
             parts = (d.f["parts"] as? Map<String, Any?>).orEmpty().mapValues { (it.value as? Number)?.toLong() ?: 0L },
             version = l("version"), deleted = d.f["deleted"] == true,
             ack = (d.f["ack"] as? Map<String, Any?>).orEmpty().mapValues { (it.value as? Number)?.toLong() ?: 0L },
+            note = s("note"),
         )
     }
 
@@ -320,9 +322,11 @@ object Friends {
         }
         val members = names.keys.toList()
         val version = if (existing != null) prefs().getLong("ver:$existing", 1L) + 1 else 1L
+        val cleanNote = stripSplitNote(t.note).orEmpty().trim()
         val doc = fields + mapOf(
             "createdBy" to u.uid, "members" to members, "names" to names, "currency" to t.currency, "date" to t.date,
             "title" to (t.merchant ?: stripSplitNote(t.note)).orEmpty().removePrefix("代墊：").ifBlank { "共用帳" },
+            "note" to cleanNote,
             "category" to cat, "version" to version, "deleted" to false, "updatedAt" to System.currentTimeMillis(),
             "ack" to mapOf(u.uid to version),
             "payer" to (fields["payer"] ?: ""), "from" to (fields["from"] ?: ""), "to" to (fields["to"] ?: ""),
@@ -391,15 +395,16 @@ object Friends {
                     id = target?.id ?: 0, type = TxnType.TRANSFER, amount = s.total, currency = s.currency,
                     accountId = if (s.to == u) person else own, toAccountId = if (s.to == u) own else person,
                     merchant = if (s.to == u) "收回 ${s.nameOf(other)} 欠款" else "償還 ${s.nameOf(other)} 欠款", date = s.date,
-                    note = s.title.takeIf { it.isNotBlank() },
+                    note = s.note.takeIf { it.isNotBlank() } ?: s.title.takeIf { it.isNotBlank() },
                 )
                 repo.saveTxn(t)
             }
             s.payer == u -> {
                 val shares = s.parts.filter { it.key != u && it.value > 0 }.map { (k, v) -> personFor(k, s.nameOf(k)) to v }
-                val base = target?.copy(type = TxnType.EXPENSE, amount = s.total, date = s.date, currency = s.currency)
+                val syncedNote = s.note.takeIf { it.isNotBlank() } ?: target?.note
+                val base = target?.copy(type = TxnType.EXPENSE, amount = s.total, date = s.date, currency = s.currency, note = syncedNote)
                     ?: TxnEntity(type = TxnType.EXPENSE, amount = s.total, currency = s.currency, accountId = accountId ?: return null,
-                        categoryId = cat, merchant = s.title, date = s.date)
+                        categoryId = cat, merchant = s.title, note = syncedNote, date = s.date)
                 repo.saveWithSplits(base, shares)
             }
             else -> {
@@ -407,10 +412,11 @@ object Friends {
                 val mine = s.parts[u] ?: 0L
                 if (mine <= 0) { target?.let { repo.deleteTxn(it.id) }; unbind(s.id); ack(s); return null }
                 // 合併到自己記過的那筆：改成「由對方付、只記我的部分」（原本從自己帳戶扣的錢不再算）
+                val syncedNote = s.note.takeIf { it.isNotBlank() } ?: target?.note
                 val t = target?.copy(type = TxnType.EXPENSE, amount = mine, accountId = person, toAccountId = null, currency = s.currency,
-                    merchant = target.merchant ?: s.title, categoryId = target.categoryId ?: cat)
+                    merchant = target.merchant ?: s.title, categoryId = target.categoryId ?: cat, note = syncedNote)
                     ?: TxnEntity(type = TxnType.EXPENSE, amount = mine, currency = s.currency, accountId = person, categoryId = cat,
-                        merchant = s.title, date = s.date)
+                        merchant = s.title, note = syncedNote, date = s.date)
                 if (target != null) repo.deleteSplitRows(repo.splitsOf(target))
                 repo.saveTxn(t)
             }

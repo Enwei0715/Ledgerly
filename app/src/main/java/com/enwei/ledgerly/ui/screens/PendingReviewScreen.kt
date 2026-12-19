@@ -505,8 +505,13 @@ fun PendingReviewScreen(
                                         )
                                     }
 
+                                    val shareSub = if (share.note.isNotBlank() && share.note != share.title) {
+                                        "${Friends.describe(share)}\n${share.note}"
+                                    } else {
+                                        Friends.describe(share)
+                                    }
                                     Text(
-                                        text = Friends.describe(share),
+                                        text = shareSub,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                         maxLines = 2,

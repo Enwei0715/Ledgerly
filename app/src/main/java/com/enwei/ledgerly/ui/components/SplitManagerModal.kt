@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -659,67 +660,97 @@ fun SplitManagerModal(
         }
 
         linkingCloudFriend?.let { cf ->
-            GlassAlertDialog(
-                onDismissRequest = { linkingCloudFriend = null },
-                title = { Text(strings.tr("連結既有對象", "Link to Existing Contact", "既存の相手と連携")) },
-                text = {
-                    Column(
+            val currentLinkedId = remember(cf.uid, linkTick) { Friends.personOf(cf.uid) }
+            GlassModalSheet(onDismissRequest = { linkingCloudFriend = null }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SheetTitle(
+                        title = strings.tr("變更同步對象", "Change Sync Contact", "同期先を変更"),
+                        subtitle = strings.tr(
+                            "選擇要與雲端好友「${cf.name}」同步的本地對象",
+                            "Choose which local contact syncs with ${cf.name}",
+                            "${cf.name} と同期する相手を選択",
+                        ),
+                    )
+                    FrostedGlassCard(
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .heightIn(max = 300.dp),
                     ) {
-                        Text(
-                            text = "${strings.tr("選擇綁定對象", "Link to a local contact", "連携する相手を選択")}: ${cf.name}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        friends.forEach { acc ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        onLinkCloudFriend(cf, acc.accountId)
-                                        linkTick++
-                                        haptics.confirm()
-                                        linkingCloudFriend = null
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = 4.dp),
+                        ) {
+                            itemsIndexed(friends, key = { _, acc -> "link_opt_${cf.uid}_${acc.accountId}" }) { idx, acc ->
+                                val isCurrent = acc.accountId == currentLinkedId
+                                Row(
                                     modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(accentPrimary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onLinkCloudFriend(cf, acc.accountId)
+                                            linkTick++
+                                            haptics.confirm()
+                                            linkingCloudFriend = null
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(accentPrimary.copy(alpha = if (isCurrent) 0.24f else 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = singleAvatarChar(acc.name),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentPrimary,
+                                        )
+                                    }
                                     Text(
-                                        text = singleAvatarChar(acc.name),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentPrimary,
+                                        text = acc.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = colors.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isCurrent) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accentPrimary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                if (idx < friends.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        thickness = 0.5.dp,
+                                        color = colors.outlineVariant.copy(alpha = 0.30f),
                                     )
                                 }
-                                Text(
-                                    text = acc.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
                             }
                         }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { linkingCloudFriend = null }) {
-                        Text(strings.tr("取消", "Cancel", "キャンセル"))
+                    OutlinedButton(
+                        onClick = { linkingCloudFriend = null },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
                     }
-                },
-                confirmButton = {},
-            )
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
         }
 
         renamingFriend?.let { target ->

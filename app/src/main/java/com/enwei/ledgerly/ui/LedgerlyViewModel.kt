@@ -1279,6 +1279,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                             },
                         )
                     }
+                    if (Cloud.user.value != null) {
+                        Friends.afterSave(savedId, total = minor)
+                    }
                     return@launch
                 }
             }
@@ -1493,10 +1496,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val pid = if (incoming) row.accountId else row.toAccountId
                 accMap[pid]?.name?.let { it to row.amount }
             }
-            val equalEach = com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(totalMinor, friendShares.size).first
-            val customMap = if (friendShares.any { it.second != equalEach }) {
-                friendShares.associate { (n, m) -> n to (m / 100L).toString() }
-            } else emptyMap()
+            // 編輯既有分帳時一律保留原本存下來的每人金額（含我自己的部分），避免重開編輯就被重新平分
+            val customMap = buildMap<String, String> {
+                put("\u0000me", fmtAmount(t.amount))
+                friendShares.forEach { (n, m) -> put(n, fmtAmount(m)) }
+            }
             return@withContext QuickAddSeed(
                 mode = if (incoming) "Income" else "Expense",
                 merchant = t.merchant.orEmpty(),
@@ -1531,7 +1535,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 splitOn = payerName.isNotBlank() && t.type == TxnType.EXPENSE,
                 splitFriends = listOfNotNull(payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE }),
                 splitPayer = payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE },
-                splitCustom = emptyMap(),
+                splitCustom = if (payerName.isNotBlank() && t.type == TxnType.EXPENSE) {
+                    mapOf("\u0000me" to fmtAmount(t.amount), payerName to "0")
+                } else emptyMap(),
             )
         }
 
@@ -1545,15 +1551,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 accMap[fid]?.name?.let { it to row.amount }
             }
             val assetId = if (isExpAdv) lead.accountId else lead.toAccountId
-            val equalEach = if (friendShares.isNotEmpty()) {
-                com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(totalMinor, friendShares.size).first
-            } else 0L
-            val customMap = buildMap {
+            val customMap = buildMap<String, String> {
                 if (friendShares.isNotEmpty()) {
                     put("\u0000me", "0")
-                    if (friendShares.any { it.second != equalEach }) {
-                        friendShares.forEach { (n, m) -> put(n, (m / 100L).toString()) }
-                    }
+                    friendShares.forEach { (n, m) -> put(n, fmtAmount(m)) }
                 }
             }
             return@withContext QuickAddSeed(

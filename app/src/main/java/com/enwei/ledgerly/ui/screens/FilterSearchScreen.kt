@@ -111,11 +111,13 @@ fun FilterSearchScreen(
 
     var query by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf("ALL") }
+    var selectedTypes by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedTimeRange by remember { mutableStateOf("ALL") }
-    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory ?: "") }
-    var selectedSub by remember(selectedCategory) { mutableStateOf("") }
-    var selectedAccount by remember { mutableStateOf("") }
+    var selectedCategories by remember(initialCategory) {
+        mutableStateOf(if (initialCategory.isNullOrBlank()) emptySet() else setOf(initialCategory))
+    }
+    var selectedSubs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedAccounts by remember { mutableStateOf<Set<String>>(emptySet()) }
     var drawerOpen by remember { mutableStateOf(!initialCategory.isNullOrBlank()) }
     var deepMatches by remember { mutableStateOf<List<UiTransaction>>(emptyList()) }
 
@@ -124,7 +126,7 @@ fun FilterSearchScreen(
     }
 
     val chartEntrance = remember { Animatable(0f) }
-    LaunchedEffect(selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount) {
+    LaunchedEffect(selectedTypes, selectedTimeRange, selectedCategories, selectedSubs, selectedAccounts) {
         chartEntrance.snapTo(0f)
         chartEntrance.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
     }
@@ -161,7 +163,7 @@ fun FilterSearchScreen(
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
 
-    val filtered = remember(mergedSource, debouncedQuery, selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount, selectedYmPrefix) {
+    val filtered = remember(mergedSource, debouncedQuery, selectedTypes, selectedTimeRange, selectedCategories, selectedSubs, selectedAccounts, selectedYmPrefix) {
         val q = debouncedQuery.trim()
         // 金額搜尋：「500」「500-1000」「500~1000」「>500」「<300」
         val amountRule: ((Double) -> Boolean)? = run {
@@ -180,16 +182,16 @@ fun FilterSearchScreen(
                 tx.categoryMain.contains(q, ignoreCase = true) ||
                 tx.categorySub.contains(q, ignoreCase = true) ||
                 tx.note.contains(q, ignoreCase = true)
-            val matchType = selectedType == "ALL" || tx.kind == selectedType
+            val matchType = selectedTypes.isEmpty() || tx.kind in selectedTypes
             val matchTime = when (selectedTimeRange) {
                 "MONTH" -> tx.dateIso.startsWith(selectedYmPrefix)
                 "3M" -> tx.dateIso >= threeMonthCutoff
                 "YEAR" -> tx.dateIso.startsWith(yearPrefix)
                 else -> true
             }
-            val matchCat = (selectedCategory.isBlank() || tx.categoryMain == selectedCategory) &&
-                (selectedSub.isBlank() || tx.categorySub == selectedSub)
-            val matchAcc = selectedAccount.isBlank() || tx.accountName == selectedAccount
+            val matchCat = (selectedCategories.isEmpty() || tx.categoryMain in selectedCategories) &&
+                (selectedSubs.isEmpty() || tx.categorySub in selectedSubs)
+            val matchAcc = selectedAccounts.isEmpty() || tx.accountName in selectedAccounts
             matchQ && matchType && matchTime && matchCat && matchAcc
         }
     }
@@ -211,9 +213,10 @@ fun FilterSearchScreen(
         showBackButton = true,
         onClose = onClose,
         headerExtra = {
-            val activeFilterCount = (if (selectedType != "ALL") 1 else 0) +
-                (if (selectedCategory.isNotBlank()) 1 else 0) +
-                (if (selectedAccount.isNotBlank()) 1 else 0) +
+            val activeFilterCount = selectedTypes.size +
+                selectedCategories.size +
+                selectedSubs.size +
+                selectedAccounts.size +
                 (if (selectedTimeRange != "ALL") 1 else 0)
             SlimActionPill(
                 onClick = {
@@ -293,7 +296,7 @@ fun FilterSearchScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = accentPrimary,
                             )
-                            if (selectedType != "ALL" || selectedCategory.isNotBlank() || selectedAccount.isNotBlank() || selectedTimeRange != "ALL") {
+                            if (selectedTypes.isNotEmpty() || selectedCategories.isNotEmpty() || selectedSubs.isNotEmpty() || selectedAccounts.isNotEmpty() || selectedTimeRange != "ALL") {
                                 Text(
                                     text = strings.resetAll,
                                     style = MaterialTheme.typography.labelSmall,
@@ -304,10 +307,11 @@ fun FilterSearchScreen(
                                         .clickable {
                                             filterFocus.clearFocus(force = true)
                                             filterKeyboard?.hide()
-                                            selectedType = "ALL"
+                                            selectedTypes = emptySet()
                                             selectedTimeRange = "ALL"
-                                            selectedCategory = ""
-                                            selectedAccount = ""
+                                            selectedCategories = emptySet()
+                                            selectedSubs = emptySet()
+                                            selectedAccounts = emptySet()
                                         }
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
@@ -337,8 +341,14 @@ fun FilterSearchScreen(
                                     GlassFilterPill(
                                         label = label,
                                         count = cnt,
-                                        selected = selectedType == typeKey,
-                                        onClick = { selectedType = typeKey },
+                                        selected = if (typeKey == "ALL") selectedTypes.isEmpty() else typeKey in selectedTypes,
+                                        onClick = {
+                                            selectedTypes = when {
+                                                typeKey == "ALL" -> emptySet()
+                                                typeKey in selectedTypes -> selectedTypes - typeKey
+                                                else -> selectedTypes + typeKey
+                                            }
+                                        },
                                         horizontalPadding = 11.dp,
                                     )
                                 }
@@ -400,16 +410,28 @@ fun FilterSearchScreen(
                                         GlassFilterPill(
                                             label = cat,
                                             count = cnt,
-                                            selected = selectedCategory == cat,
-                                            onClick = { selectedCategory = if (selectedCategory == cat) "" else cat },
+                                            selected = cat in selectedCategories,
+                                            onClick = {
+                                                val nextCats = if (cat in selectedCategories) selectedCategories - cat else selectedCategories + cat
+                                                selectedCategories = nextCats
+                                                if (nextCats.isEmpty()) {
+                                                    selectedSubs = emptySet()
+                                                } else {
+                                                    val validSubs = mergedSource.asSequence()
+                                                        .filter { it.categoryMain in nextCats }
+                                                        .map { it.categorySub }
+                                                        .toSet()
+                                                    selectedSubs = selectedSubs.intersect(validSubs)
+                                                }
+                                            },
                                             horizontalPadding = 11.dp,
                                         )
                                     }
                                 }
-                                // 選了主分類：再列出它的子分類，可以篩到細項
-                                val subs = remember(mergedSource, selectedCategory) {
-                                    if (selectedCategory.isBlank()) emptyList()
-                                    else mergedSource.filter { it.categoryMain == selectedCategory && it.categorySub.isNotBlank() && it.categorySub != selectedCategory }
+                                // 選了主分類：再列出它們的子分類，可複選篩到細項
+                                val subs = remember(mergedSource, selectedCategories) {
+                                    if (selectedCategories.isEmpty()) emptyList()
+                                    else mergedSource.filter { it.categoryMain in selectedCategories && it.categorySub.isNotBlank() && it.categorySub != it.categoryMain }
                                         .groupingBy { it.categorySub }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
                                 }
                                 if (subs.isNotEmpty()) {
@@ -418,8 +440,8 @@ fun FilterSearchScreen(
                                             GlassFilterPill(
                                                 label = "└ $sub",
                                                 count = cnt,
-                                                selected = selectedSub == sub,
-                                                onClick = { selectedSub = if (selectedSub == sub) "" else sub },
+                                                selected = sub in selectedSubs,
+                                                onClick = { selectedSubs = if (sub in selectedSubs) selectedSubs - sub else selectedSubs + sub },
                                                 horizontalPadding = 11.dp,
                                             )
                                         }
@@ -443,8 +465,8 @@ fun FilterSearchScreen(
                                         GlassFilterPill(
                                             label = acc,
                                             count = cnt,
-                                            selected = selectedAccount == acc,
-                                            onClick = { selectedAccount = if (selectedAccount == acc) "" else acc },
+                                            selected = acc in selectedAccounts,
+                                            onClick = { selectedAccounts = if (acc in selectedAccounts) selectedAccounts - acc else selectedAccounts + acc },
                                             horizontalPadding = 11.dp,
                                         )
                                     }
@@ -598,10 +620,11 @@ fun FilterSearchScreen(
                         onAction = {
                             query = ""
                             debouncedQuery = ""
-                            selectedType = "ALL"
+                            selectedTypes = emptySet()
                             selectedTimeRange = "ALL"
-                            selectedCategory = ""
-                            selectedAccount = ""
+                            selectedCategories = emptySet()
+                            selectedSubs = emptySet()
+                            selectedAccounts = emptySet()
                         },
                     )
                 }

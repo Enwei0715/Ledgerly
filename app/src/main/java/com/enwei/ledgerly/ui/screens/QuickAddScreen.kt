@@ -1483,7 +1483,7 @@ fun QuickAddScreen(
                                                                 },
                                                             ) {
                                                                 Row(
-                                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                                    modifier = Modifier.padding(horizontal = 8.dp),
                                                                     verticalAlignment = Alignment.CenterVertically,
                                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                                 ) {
@@ -1492,20 +1492,23 @@ fun QuickAddScreen(
                                                                         style = MaterialTheme.typography.labelMedium,
                                                                         fontWeight = FontWeight.SemiBold,
                                                                         color = colors.onSurface,
-                                                                        textAlign = TextAlign.End,
+                                                                        textAlign = TextAlign.Center,
+                                                                        minFontSize = 10.sp,
                                                                         modifier = Modifier.weight(1f),
                                                                     )
                                                                     Icon(
                                                                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                                         contentDescription = null,
                                                                         tint = colors.onSurfaceVariant,
-                                                                        modifier = Modifier.size(14.dp),
+                                                                        modifier = Modifier.size(13.dp),
                                                                     )
                                                                     FitText(
                                                                         text = pt,
                                                                         style = MaterialTheme.typography.labelMedium,
                                                                         fontWeight = FontWeight.SemiBold,
                                                                         color = colors.onSurface,
+                                                                        textAlign = TextAlign.Center,
+                                                                        minFontSize = 10.sp,
                                                                         modifier = Modifier.weight(1f),
                                                                     )
                                                                 }
@@ -1717,7 +1720,6 @@ fun QuickAddScreen(
                                                                         style = MaterialTheme.typography.labelMedium,
                                                                         fontWeight = FontWeight.SemiBold,
                                                                         color = colors.onSurface,
-                                                                        marqueeOnOverflow = true,
                                                                     )
                                                                 }
                                                                 Icon(
@@ -1771,7 +1773,6 @@ fun QuickAddScreen(
                                                                         style = MaterialTheme.typography.labelMedium,
                                                                         fontWeight = FontWeight.SemiBold,
                                                                         color = colors.onSurface,
-                                                                        marqueeOnOverflow = true,
                                                                     )
                                                                 }
                                                                 Icon(
@@ -1869,6 +1870,7 @@ fun QuickAddScreen(
                                                             subtleColor = colors.onSurfaceVariant,
                                                             allLabel = strings.tr("全部", "All", "すべて"),
                                                             allTag = "acc_all_button",
+                                                            showAllButton = false,
                                                             onPick = { name ->
                                                                 haptics.tap()
                                                                 selectedAccount = name
@@ -1948,7 +1950,7 @@ fun QuickAddScreen(
                                             }
                                         }
                                     }
-                                    val suggestedNotes = remember(state.transactions, catMain, catSub, merchant) {
+                                    val allScoredNotes = remember(state.transactions, catMain, catSub, merchant) {
                                         val mKey = merchant.trim()
                                         val scoreMap = LinkedHashMap<String, Pair<Int, Int>>() // note -> (score, firstSeenIdx)
                                         state.transactions.forEachIndexed { idx, tx ->
@@ -1969,15 +1971,20 @@ fun QuickAddScreen(
                                         }
                                         scoreMap.entries
                                             .sortedWith(compareByDescending<Map.Entry<String, Pair<Int, Int>>> { it.value.first }.thenBy { it.value.second })
-                                            .take(12)
                                             .map { it.key }
                                     }
-                                    val inlineNoteCompletion = remember(noteFocused, note, suggestedNotes) {
-                                        if (!noteFocused || note.isBlank()) null
-                                        else suggestedNotes.firstOrNull { cand ->
-                                            cand.startsWith(note, ignoreCase = true) && cand.length > note.length
+                                    val suggestedNotes = remember(allScoredNotes) { allScoredNotes.take(12) }
+                                    val inlineNoteCompletion = remember(noteFocused, note, allScoredNotes) {
+                                        val q = note.trim()
+                                        if (!noteFocused || q.isEmpty()) null
+                                        else allScoredNotes.firstOrNull { cand ->
+                                            cand.startsWith(q, ignoreCase = true) && cand.length > q.length
+                                        } ?: allScoredNotes.firstOrNull { cand ->
+                                            cand.contains(q, ignoreCase = true) && !cand.equals(q, ignoreCase = true)
                                         }
                                     }
+                                    val inlineIsPrefix = inlineNoteCompletion != null &&
+                                        inlineNoteCompletion.startsWith(note, ignoreCase = true)
                                     val noteBox: @Composable (Modifier) -> Unit = { mod ->
                                         Surface(
                                             modifier = mod.height(44.dp),
@@ -2006,7 +2013,7 @@ fun QuickAddScreen(
                                                             color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                                             maxLines = 1,
                                                         )
-                                                    } else if (inlineNoteCompletion != null) {
+                                                    } else if (inlineNoteCompletion != null && inlineIsPrefix) {
                                                         val ghostText = androidx.compose.ui.text.buildAnnotatedString {
                                                             pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.Transparent))
                                                             append(inlineNoteCompletion.take(note.length))
@@ -2039,26 +2046,64 @@ fun QuickAddScreen(
                                                     )
                                                 }
                                                 if (inlineNoteCompletion != null) {
-                                                    Surface(
-                                                        onClick = {
-                                                            haptics.tap()
-                                                            note = inlineNoteCompletion
-                                                            noteField = TextFieldValue(inlineNoteCompletion, TextRange(inlineNoteCompletion.length))
-                                                            focusManager.clearFocus(force = true)
-                                                            noteFocused = false
-                                                            keyboardController?.hide()
-                                                        },
-                                                        shape = CircleShape,
-                                                        color = accentPrimary.copy(alpha = 0.16f),
-                                                        modifier = Modifier.size(26.dp),
-                                                    ) {
-                                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.Check,
-                                                                contentDescription = strings.tr("套用推薦", "Accept suggestion", "候補を適用"),
-                                                                tint = accentPrimary,
-                                                                modifier = Modifier.size(15.dp),
-                                                            )
+                                                    if (inlineIsPrefix) {
+                                                        Surface(
+                                                            onClick = {
+                                                                haptics.tap()
+                                                                note = inlineNoteCompletion
+                                                                noteField = TextFieldValue(inlineNoteCompletion, TextRange(inlineNoteCompletion.length))
+                                                                focusManager.clearFocus(force = true)
+                                                                noteFocused = false
+                                                                keyboardController?.hide()
+                                                            },
+                                                            shape = CircleShape,
+                                                            color = accentPrimary.copy(alpha = 0.16f),
+                                                            modifier = Modifier.size(26.dp),
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Check,
+                                                                    contentDescription = strings.tr("套用推薦", "Accept suggestion", "候補を適用"),
+                                                                    tint = accentPrimary,
+                                                                    modifier = Modifier.size(15.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        Surface(
+                                                            onClick = {
+                                                                haptics.tap()
+                                                                note = inlineNoteCompletion
+                                                                noteField = TextFieldValue(inlineNoteCompletion, TextRange(inlineNoteCompletion.length))
+                                                                focusManager.clearFocus(force = true)
+                                                                noteFocused = false
+                                                                keyboardController?.hide()
+                                                            },
+                                                            shape = CircleShape,
+                                                            color = accentPrimary.copy(alpha = 0.14f),
+                                                            border = BorderStroke(0.5.dp, accentPrimary.copy(alpha = 0.35f)),
+                                                            modifier = Modifier.widthIn(max = 112.dp).height(26.dp),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 7.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = inlineNoteCompletion,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false),
+                                                                )
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Check,
+                                                                    contentDescription = strings.tr("套用推薦", "Accept suggestion", "候補を適用"),
+                                                                    tint = accentPrimary,
+                                                                    modifier = Modifier.size(13.dp),
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 } else if (suggestedNotes.isNotEmpty()) {
@@ -4669,7 +4714,7 @@ fun QuickAddScreen(
         isDark = ext.isDark,
     ) {
         val mKey = merchant.trim()
-        val sheetNotes = remember(state.transactions, catMain, catSub, merchant) {
+        val sheetNotes = remember(state.transactions, catMain, catSub, merchant, note) {
             val scoreMap = LinkedHashMap<String, Pair<Int, Int>>()
             state.transactions.forEachIndexed { idx, tx ->
                 val n = tx.note.trim()
@@ -4684,10 +4729,16 @@ fun QuickAddScreen(
                 if (prev == null) scoreMap[n] = contextBonus to idx
                 else scoreMap[n] = (prev.first + contextBonus) to minOf(prev.second, idx)
             }
-            scoreMap.entries
+            val ranked = scoreMap.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Pair<Int, Int>>> { it.value.first }.thenBy { it.value.second })
-                .take(16)
                 .map { it.key }
+            val q = note.trim()
+            if (q.isNotEmpty()) {
+                val matched = ranked.filter { it.contains(q, ignoreCase = true) }
+                if (matched.isNotEmpty()) matched.take(16) else ranked.take(16)
+            } else {
+                ranked.take(16)
+            }
         }
         val hasContextMatch = remember(state.transactions, catMain, catSub, merchant) {
             state.transactions.any { tx ->
@@ -5171,8 +5222,8 @@ private fun TransferEndPill(
     ) {
         // 與借貸列同一套：一行、左標籤右名稱、同字級（labelMedium）
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -5214,6 +5265,7 @@ private fun QuickPickRow(
     modifier: Modifier = Modifier,
     isDimmed: (String) -> Boolean = { false },
     allTag: String = "quick_pick_all",
+    showAllButton: Boolean = true,
     autoScroll: Boolean = true,
     leading: @Composable (chipW: androidx.compose.ui.unit.Dp, gap: androidx.compose.ui.unit.Dp) -> Unit = { _, _ -> },
 ) {
@@ -5234,10 +5286,9 @@ private fun QuickPickRow(
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
+            Box(modifier = if (showAllButton) Modifier else Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier
-                    .width(chipW * 3 + gap * 2)
+                modifier = (if (showAllButton) Modifier.width(chipW * 3 + gap * 2) else Modifier.fillMaxWidth())
                     .horizontalEdgeFeather(
                         leftFade = if (scroll.canScrollBackward) 18.dp else 0.dp,
                         rightFade = if (scroll.canScrollForward) 24.dp else 0.dp,
@@ -5258,11 +5309,13 @@ private fun QuickPickRow(
                         color = if (sel) selectedTone.copy(alpha = 0.14f) else tint,
                         border = if (sel) BorderStroke(0.85.dp, selectedTone.copy(alpha = 0.6f)) else BorderStroke(0.6.dp, rim),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 7.dp)) {
                             FitText(
                                 text = name,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                minFontSize = 10.sp,
                                 color = if (isDimmed(name)) subtleColor.copy(alpha = 0.55f) else textColor,
                             )
                         }
@@ -5279,7 +5332,7 @@ private fun QuickPickRow(
                         modifier = Modifier.size(20.dp).background(textColor.copy(alpha = 0.08f), CircleShape))
                 }
             }
-            Surface(
+            if (showAllButton) Surface(
                 onClick = onAll,
                 modifier = Modifier
                     .width(chipW)

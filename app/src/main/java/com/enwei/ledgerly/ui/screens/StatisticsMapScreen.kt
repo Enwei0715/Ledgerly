@@ -36,7 +36,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -783,6 +782,17 @@ fun StatisticsMapScreen(
                                             },
                                         )
                                     }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            if (selectedSliceName != null) {
+                                                haptics.toggle()
+                                                selectedSliceName = null
+                                                subPick = null
+                                            }
+                                        },
+                                    )
                                     .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -857,10 +867,11 @@ fun StatisticsMapScreen(
                                                     val cy = size.height / 2f
                                                     val dist = hypot(offset.x - cx, offset.y - cy)
                                                     val rOuter = min(cx, cy)
-                                                    if (dist < rOuter * 0.42f) {
+                                                    if (dist < rOuter * 0.44f || dist > rOuter * 1.02f) {
                                                         if (selectedSliceName != null) {
                                                             haptics.toggle()
                                                             selectedSliceName = null
+                                                            subPick = null
                                                         }
                                                     } else {
                                                         var deg = (atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble()) * 180.0 / PI).toFloat()
@@ -980,7 +991,7 @@ fun StatisticsMapScreen(
                                         )
                                         if (pickedSlice != null) {
                                             Text(
-                                                text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點中心還原", "Tap to reset", "中央をタップで戻す"),
+                                                text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點空白處還原", "Tap blank area to reset", "空白をタップで戻す"),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -2189,21 +2200,13 @@ private fun InsightKpiTile(
                         moteColor = colors.onSurface.copy(alpha = 0.80f),
                     )
                 } else {
-                    Text(
+                    FitText(
                         text = value,
                         style = MaterialTheme.typography.titleMedium.tabular,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 1400,
-                                repeatDelayMillis = 2000,
-                                velocity = 26.dp,
-                            ),
+                        minFontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
