@@ -397,6 +397,7 @@ private fun WelcomeHeroScene(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
     val featureTint = if (isDark) ext.brandLime else colors.primary
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -428,7 +429,7 @@ private fun WelcomeHeroScene(
                     .testTag("onboarding_skip_btn"),
             ) {
                 Text(
-                    text = if (isZh) "略過" else "Skip",
+                    text = strings.tr("略過", "Skip", "スキップ"),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant.copy(alpha = 0.85f),
                     fontWeight = FontWeight.Medium,
@@ -443,18 +444,18 @@ private fun WelcomeHeroScene(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = if (isZh) "歡迎來到" else "WELCOME TO",
+                    text = strings.tr("歡迎來到", "WELCOME TO", "ようこそ"),
                     style = MaterialTheme.typography.labelMedium,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = if (isZh) 2.5.sp else 1.8.sp,
+                    letterSpacing = if (strings.languageCode in listOf(1, 3, 4)) 2.5.sp else 1.8.sp,
                     color = if (isDark) ext.brandLime.copy(alpha = 0.88f) else colors.primary.copy(alpha = 0.88f),
                 )
 
                 Spacer(Modifier.height(6.dp))
 
                 ShimmerTitleText(
-                    text = if (isZh) "帳理 Ledgerly" else "Ledgerly",
+                    text = strings.tr("帳理 Ledgerly", "Ledgerly", "Ledgerly"),
                     isDark = isDark,
                     fontSize = if (compactWidth) 32.sp else 36.sp,
                 )
@@ -462,7 +463,7 @@ private fun WelcomeHeroScene(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = if (isZh) "簡單記帳，把時間留給重要的人事物" else "Simple bookkeeping, more time for what matters",
+                    text = strings.tr("簡單記帳，把時間留給重要的人事物", "Simple bookkeeping, more time for what matters", "シンプル記帳で、大切なことに時間を"),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = if (compactWidth) 14.5.sp else 15.5.sp,
                         lineHeight = 22.sp,
@@ -481,19 +482,19 @@ private fun WelcomeHeroScene(
                 ) {
                     FeatureGlassBadge(
                         icon = Icons.Rounded.Bolt,
-                        label = if (isZh) "單手快記" else "Quick Log",
+                        label = strings.tr("單手快記", "Quick Log", "片手記録"),
                         tint = featureTint,
                         isDark = isDark,
                     )
                     FeatureGlassBadge(
                         icon = Icons.Rounded.Shield,
-                        label = if (isZh) "預算守護" else "Budget",
+                        label = strings.tr("預算守護", "Budget", "予算管理"),
                         tint = featureTint,
                         isDark = isDark,
                     )
                     FeatureGlassBadge(
                         icon = Icons.AutoMirrored.Rounded.ShowChart,
-                        label = if (isZh) "台股顧問" else "Stocks",
+                        label = strings.tr("投資追蹤", "Stocks", "株式"),
                         tint = featureTint,
                         isDark = isDark,
                     )
@@ -524,7 +525,7 @@ private fun WelcomeHeroScene(
                 ) {
                     val ctaFg = if (isDark) ext.brandForest else Color.White
                     Text(
-                        text = if (isZh) "開始使用" else "Get Started",
+                        text = strings.tr("開始使用", "Get Started", "はじめる"),
                         style = MaterialTheme.typography.titleMedium,
                         color = ctaFg,
                         fontWeight = FontWeight.SemiBold,
@@ -639,6 +640,7 @@ private fun OnboardingWizardScene(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -690,7 +692,7 @@ private fun OnboardingWizardScene(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ParticleMorphText(
-                            text = if (isZh) "步驟 " else "Step ",
+                            text = "${strings.tr("步驟", "Step", "ステップ")} ",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = activeAccentText,
                         )
@@ -720,7 +722,7 @@ private fun OnboardingWizardScene(
                             .testTag("onboarding_skip_btn"),
                     ) {
                         ParticleMorphText(
-                            text = if (isZh) "略過" else "Skip",
+                            text = strings.tr("略過", "Skip", "スキップ"),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurfaceVariant.copy(alpha = 0.85f),
                         )
@@ -860,7 +862,7 @@ private fun OnboardingWizardScene(
                                 modifier = Modifier.size(17.dp),
                             )
                             ParticleMorphText(
-                                text = if (isZh) "上一步" else "Back",
+                                text = strings.tr("上一步", "Back", "戻る"),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.onSurface,
                                 maxLines = 1,
@@ -892,9 +894,9 @@ private fun OnboardingWizardScene(
                     ) {
                         ParticleMorphText(
                             text = if (step == 3) {
-                                if (isZh) "完成" else "Done"
+                                strings.tr("完成", "Done", "完了")
                             } else {
-                                if (isZh) "下一步" else "Next"
+                                strings.tr("下一步", "Next", "次へ")
                             },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 15.5.sp,
@@ -1439,6 +1441,7 @@ private fun WizardStepTwo(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
     val activeBg = if (isDark) ext.brandLime else ext.brandForest
     val activeFg = if (isDark) ext.brandForest else Color.White
 
@@ -1447,12 +1450,12 @@ private fun WizardStepTwo(
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         ParticleMorphText(
-            text = if (isZh) "設定記帳節奏" else "Set Your Pace",
+            text = strings.tr("設定記帳節奏", "Set Your Pace", "記帳スタイルを設定"),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = colors.onBackground,
         )
         ParticleMorphText(
-            text = if (isZh) "調整每月預算、自動記帳與單手操作習慣" else "Budget, auto-log, and hand preference",
+            text = strings.tr("調整每月預算、自動記帳與單手操作習慣", "Budget, auto-log, and hand preference", "予算・自動記帳・片手操作を調整"),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             maxLines = 1,
@@ -1480,7 +1483,7 @@ private fun WizardStepTwo(
             } ?: SupportedCurrencies.first()
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "每月總預算上限 (${curSpec.symbol})" else "Monthly Budget Cap (${curSpec.symbol})",
+                    text = "${strings.tr("每月總預算上限", "Monthly Budget Cap", "月間予算上限")} (${curSpec.symbol})",
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
@@ -1502,7 +1505,7 @@ private fun WizardStepTwo(
             // 2. Smart Logging toggle card
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "智慧記帳" else "Smart Logging",
+                    text = strings.tr("智慧記帳", "Smart Logging", "スマート記帳"),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
@@ -1522,11 +1525,11 @@ private fun WizardStepTwo(
                 var showUnhide by remember { mutableStateOf(false) }
                 OnboardingGlassToggleRow(
                     icon = Icons.Rounded.NotificationsActive,
-                    title = if (isZh) "通知自動記帳" else "Notification Auto-Log",
+                    title = strings.tr("通知自動記帳", "Notification Auto-Log", "通知自動記帳"),
                     subtitle = when {
-                        !settings.featureNotif -> if (isZh) "辨識刷卡與行動支付通知" else "Detect card & e-pay alerts"
-                        notifConnected -> if (isZh) "已取得通知讀取權限" else "Notification access granted"
-                        else -> if (isZh) "還需要通知讀取權限，點一下前往開啟" else "Needs notification access — tap to grant"
+                        !settings.featureNotif -> strings.tr("辨識刷卡與行動支付通知", "Detect card & e-pay alerts", "決済通知を自動検出")
+                        notifConnected -> strings.tr("已取得通知讀取權限", "Notification access granted", "通知アクセス許可済み")
+                        else -> strings.tr("還需要通知讀取權限，點一下前往開啟", "Needs notification access — tap to grant", "通知アクセス許可が必要です")
                     },
                     checked = settings.featureNotif && notifConnected,
                     isDark = isDark,
@@ -1541,9 +1544,9 @@ private fun WizardStepTwo(
                     val unhidden = remember(notifTick, showUnhide) { com.enwei.ledgerly.net.AdbUnlock.granted(ctxN) }
                     OnboardingGlassToggleRow(
                         icon = Icons.Rounded.NotificationsActive,
-                        title = if (isZh) "解除通知隱藏" else "Unhide notifications",
-                        subtitle = if (unhidden) (if (isZh) "已完成，隱藏的付款通知也能記帳" else "Done")
-                        else (if (isZh) "Android 15 會隱藏部分銀行通知，設定一次即可" else "Android 15 hides some bank notices"),
+                        title = strings.tr("解除通知隱藏", "Unhide notifications", "通知の非表示解除"),
+                        subtitle = if (unhidden) strings.tr("已完成，隱藏的付款通知也能記帳", "Done", "完了")
+                        else strings.tr("Android 15 會隱藏部分銀行通知，設定一次即可", "Android 15 hides some bank notices", "Android 15の一部通知を表示"),
                         checked = unhidden,
                         isDark = isDark,
                         onCheckedChange = {
@@ -1556,21 +1559,24 @@ private fun WizardStepTwo(
                 if (askAccess) {
                     com.enwei.ledgerly.ui.components.GlassAlertDialog(
                         onDismissRequest = { askAccess = false },
-                        title = { Text(if (isZh) "開啟通知讀取權限？" else "Allow notification access?") },
+                        title = { Text(strings.tr("開啟通知讀取權限？", "Allow notification access?", "通知アクセスを許可しますか？")) },
                         text = {
                             Text(
-                                if (isZh) "帳理需要讀取銀行與支付 App 的通知，才能自動幫你記帳。通知內容只在手機上辨識，不會上傳。要現在前往系統設定開啟嗎？"
-                                else "Ledgerly reads bank and payment notifications on your phone to log them automatically. Nothing is uploaded. Open system settings now?",
+                                strings.tr(
+                                    "帳理需要讀取銀行與支付 App 的通知，才能自動幫你記帳。通知內容只在手機上辨識，不會上傳。要現在前往系統設定開啟嗎？",
+                                    "Ledgerly reads bank and payment notifications on your phone to log them automatically. Nothing is uploaded. Open system settings now?",
+                                    "決済通知を端末内のみで解析し自動記帳します。データは送信されません。設定を開きますか？",
+                                ),
                             )
                         },
                         confirmButton = {
                             androidx.compose.material3.Button(onClick = {
                                 askAccess = false
                                 com.enwei.ledgerly.notify.TxnNotificationListener.openSettings(ctxN)
-                            }) { Text(if (isZh) "前往開啟" else "Open settings") }
+                            }) { Text(strings.tr("前往開啟", "Open settings", "設定を開く")) }
                         },
                         dismissButton = {
-                            androidx.compose.material3.OutlinedButton(onClick = { askAccess = false }) { Text(if (isZh) "稍後再說" else "Later") }
+                            androidx.compose.material3.OutlinedButton(onClick = { askAccess = false }) { Text(strings.tr("稍後再說", "Later", "後で")) }
                         },
                     )
                 }
@@ -1579,7 +1585,7 @@ private fun WizardStepTwo(
             // 3. Optional Feature Modules (Stocks & AI)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "自訂啟用模組" else "Feature Modules",
+                    text = strings.tr("自訂啟用模組", "Feature Modules", "機能モジュール"),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
@@ -1587,8 +1593,8 @@ private fun WizardStepTwo(
 
                 OnboardingGlassToggleRow(
                     icon = Icons.AutoMirrored.Rounded.ShowChart,
-                    title = if (isZh) "台美股投資追蹤" else "Stocks & Portfolio",
-                    subtitle = if (isZh) "顯示股市分頁與 K 線走勢" else "Enable Stocks tab & K-line",
+                    title = strings.tr("台美股投資追蹤", "Stocks & Portfolio", "株式・ポートフォリオ"),
+                    subtitle = strings.tr("顯示股市分頁與 K 線走勢", "Enable Stocks tab & K-line", "株式タブとチャートを表示"),
                     checked = settings.featureStocks,
                     isDark = isDark,
                     onCheckedChange = { checked ->
@@ -1598,8 +1604,8 @@ private fun WizardStepTwo(
 
                 OnboardingGlassToggleRow(
                     icon = Icons.Rounded.AutoAwesome,
-                    title = if (isZh) "AI 財務與選股分析" else "AI Insights",
-                    subtitle = if (isZh) "智慧整理消費與持股診斷" else "Smart spend & portfolio briefs",
+                    title = strings.tr("AI 財務與選股分析", "AI Insights", "AI 分析"),
+                    subtitle = strings.tr("智慧整理消費與持股診斷", "Smart spend & portfolio briefs", "支出と保有株の要約"),
                     checked = settings.aiEnabled,
                     isDark = isDark,
                     onCheckedChange = { checked ->
@@ -1611,16 +1617,16 @@ private fun WizardStepTwo(
             // 4. Handedness placed comfortably in lower-middle thumb zone (no redundant right label)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "單手操作慣用手" else "One-Handed Preference",
+                    text = strings.tr("單手操作慣用手", "One-Handed Preference", "片手操作"),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
                 )
 
-                val handOptions = remember(isZh) {
+                val handOptions = remember(strings.languageCode) {
                     listOf(
-                        true to (if (isZh) "左手模式" else "Left-Handed"),
-                        false to (if (isZh) "右手模式" else "Right-Handed"),
+                        true to strings.tr("左手模式", "Left-Handed", "左手"),
+                        false to strings.tr("右手模式", "Right-Handed", "右手"),
                     )
                 }
                 val handIndex = if (settings.leftHanded) 0 else 1
@@ -2256,27 +2262,28 @@ private fun WizardStepThree(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
     val activeBg = if (isDark) ext.brandLime else ext.brandForest
     val activeFg = if (isDark) ext.brandForest else Color.White
     val accentFg = if (isDark) ext.brandLime else colors.primary
     val isCloudLinked = cloudUser != null
     val effectiveName = displayName.trim().ifEmpty {
         cloudUser?.name?.ifBlank { null }
-            ?: if (isZh) "尚未設定名稱" else "Guest User"
+            ?: strings.tr("尚未設定名稱", "Guest User", "ゲスト")
     }
     val effectiveEmail = cloudUser?.email?.ifBlank { null }
         ?: displayEmail.trim().ifEmpty {
-            if (isZh) "尚未登入 Google 帳號" else "Not signed in"
+            strings.tr("尚未登入 Google 帳號", "Not signed in", "未ログイン")
         }
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         ParticleMorphText(
-            text = if (isZh) "建立個人資訊" else "Your Profile",
+            text = strings.tr("建立個人資訊", "Your Profile", "プロフィール"),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = colors.onBackground,
         )
         ParticleMorphText(
-            text = if (isZh) "設定顯示名稱並開啟雲端同步備份" else "Set your display name and cloud backup",
+            text = strings.tr("設定顯示名稱並開啟雲端同步備份", "Set your display name and cloud backup", "表示名とバックアップを設定"),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             maxLines = 1,
@@ -2350,9 +2357,9 @@ private fun WizardStepThree(
                     )
                     Text(
                         text = if (isCloudLinked) {
-                            if (isZh) "已同步" else "Synced"
+                            strings.tr("已同步", "Synced", "同期済み")
                         } else {
-                            if (isZh) "未登入" else "Not signed in"
+                            strings.tr("未登入", "Not signed in", "未ログイン")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = if (isCloudLinked) accentFg else colors.onSurfaceVariant,
@@ -2382,7 +2389,7 @@ private fun WizardStepThree(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "顯示名稱" else "Display Name",
+                    text = strings.tr("顯示名稱", "Display Name", "表示名"),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
@@ -2390,14 +2397,14 @@ private fun WizardStepThree(
                 CompactGlassField(
                     value = displayName,
                     onValueChange = onNameChange,
-                    placeholder = if (isZh) "請輸入你的暱稱" else "Enter your nickname",
+                    placeholder = strings.tr("請輸入你的暱稱", "Enter your nickname", "ニックネームを入力"),
                     isDark = isDark,
                 )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = if (isZh) "電子郵件（用於雲端備份）" else "Email (Cloud Backup)",
+                    text = strings.tr("電子郵件（用於雲端備份）", "Email (Cloud Backup)", "メール（バックアップ用）"),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
@@ -2440,16 +2447,16 @@ private fun WizardStepThree(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = if (isZh) "Google 雲端同步" else "Google Cloud Sync",
+                            text = strings.tr("Google 雲端同步", "Google Cloud Sync", "Google クラウド同期"),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.onSurface,
                             fontWeight = FontWeight.SemiBold,
                         )
                         FitText(
                             text = if (isCloudLinked) {
-                                cloudUser?.email ?: if (isZh) "備份帳本與好友分帳" else "Backup & Friend Split Sync"
+                                cloudUser?.email ?: strings.tr("備份帳本與好友分帳", "Backup & Friend Split Sync", "バックアップと割り勘同期")
                             } else {
-                                if (isZh) "登入以啟用雲端還原與分帳" else "Sign in for Drive restore & sync"
+                                strings.tr("登入以啟用雲端還原與分帳", "Sign in for Drive restore & sync", "ログインして復元と同期を有効化")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
@@ -2459,9 +2466,9 @@ private fun WizardStepThree(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (isCloudLinked) {
-                        if (isZh) "已連結" else "Connected"
+                        strings.tr("已連結", "Connected", "連携済み")
                     } else {
-                        if (isZh) "登入" else "Sign In"
+                        strings.tr("登入", "Sign In", "ログイン")
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = accentFg,

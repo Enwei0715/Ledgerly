@@ -748,6 +748,25 @@ fun LedgerHomeScreen(
                                                         // 空的軌道也有一圈細框，淺色背景上才看得出來
                                                         .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                                                 )
+                                            } else if (masked) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.08f else 0.09f))
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    SpoilerText(
+                                                        text = "████████████████████████",
+                                                        masked = true,
+                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                        color = colors.onSurface,
+                                                        contentAlignment = Alignment.Center,
+                                                        moteColor = colors.onSurface.copy(alpha = 0.72f),
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                                                    )
+                                                }
                                             } else {
                                                 if (spentPct > 0) {
                                                     val spentFg = if (ext.isDark) colors.onError else Color.White
@@ -772,7 +791,7 @@ fun LedgerHomeScreen(
                                                     }
                                                 }
                                                 if (savedPct > 0) {
-                                                    val remLabel = if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "剩餘 $savedPct%"
+                                                    val remLabel = strings.tr("剩餘 $savedPct%", "Left $savedPct%", "残り $savedPct%")
                                                     val remFg = if (ext.isDark) ext.brandForest else Color.White
                                                     Box(
                                                         modifier = Modifier
@@ -895,9 +914,9 @@ fun LedgerHomeScreen(
                                                 val p = (expense / miniBudgetCap * 100.0).roundToInt()
                                                 strings.tr("預算 $p%", "Budget $p%", "予算 $p%")
                                             } else if (savedPct > 0) {
-                                                if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "餘 $savedPct%"
+                                                strings.tr("餘 $savedPct%", "Left $savedPct%", "残 $savedPct%")
                                             } else {
-                                                if (strings.locale == AppLocale.EN_TWD) "Spent $spentPct%" else "已支 $spentPct%"
+                                                strings.tr("已支 $spentPct%", "Spent $spentPct%", "支 $spentPct%")
                                             }
                                             Text(
                                                 text = miniBadgeText,
@@ -1030,7 +1049,7 @@ fun LedgerHomeScreen(
                     if (!state.isLoaded) {
                         item {
                             FrostedFlowLoadingCard(
-                                caption = if (strings.locale == AppLocale.EN_TWD) "Loading ledger cards…" else "正在載入帳本與卡片資料…",
+                                caption = strings.tr("正在載入帳本與卡片資料…", "Loading ledger cards…", "家計簿を読み込み中…"),
                             )
                         }
                     } else if (groupedByDate.isEmpty()) {
@@ -1526,65 +1545,29 @@ fun LedgerHomeScreen(
             }
             3 -> {
                 val hasGroupedSplit = picked.any { it.splitGroupCount > 1 }
-                GlassAlertDialog(
-                    onDismissRequest = { batchPick = 0 },
-                    title = {
-                        Text(
-                            text = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
+                com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+                    title = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
+                    message = if (hasGroupedSplit) {
+                        strings.tr("所選項目包含分帳群組，預設將連同關聯分帳一起刪除。", "Selection includes split entries. Linked split cards will be deleted together by default.", "選択項目に割り勘グループが含まれます。関連する割り勘も一緒に削除されます。")
+                    } else {
+                        strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。")
                     },
-                    text = {
-                        Text(
-                            text = if (hasGroupedSplit) {
-                                strings.tr("所選項目包含分帳群組，預設將連同關聯分帳一起刪除。", "Selection includes split entries. Linked split cards will be deleted together by default.", "選択項目に割り勘グループが含まれます。関連する割り勘も一緒に削除されます。")
-                            } else {
-                                strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                    confirmLabel = if (hasGroupedSplit) strings.tr("刪除含關聯分帳", "Delete with Split Group", "グループごと削除")
+                    else strings.tr("確認刪除", "Delete", "削除"),
+                    onConfirm = {
+                        haptics.warning()
+                        onDeleteMany(picked, true)
+                        selectedIds.clear()
                     },
-                    confirmButton = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = {
-                                    haptics.warning()
-                                    onDeleteMany(picked, true)
-                                    batchPick = 0
-                                    selectedIds.clear()
-                                },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
-                                modifier = Modifier.fillMaxWidth().height(44.dp),
-                            ) {
-                                Text(
-                                    text = if (hasGroupedSplit) strings.tr("刪除含關聯分帳", "Delete with Split Group", "グループごと削除")
-                                    else strings.tr("確認刪除", "Delete", "削除"),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            if (hasGroupedSplit) {
-                                TextButton(
-                                    onClick = {
-                                        haptics.warning()
-                                        onDeleteMany(picked, false)
-                                        batchPick = 0
-                                        selectedIds.clear()
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(strings.tr("僅刪除所選項目", "Delete Selected Only", "選択項目のみ削除"), color = colors.onSurfaceVariant)
-                                }
-                            }
-                            TextButton(
-                                onClick = { batchPick = 0 },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurfaceVariant)
-                            }
+                    secondaryLabel = if (hasGroupedSplit) strings.tr("僅刪除所選", "Selected Only", "選択のみ削除") else null,
+                    onSecondary = if (hasGroupedSplit) {
+                        {
+                            haptics.warning()
+                            onDeleteMany(picked, false)
+                            selectedIds.clear()
                         }
-                    },
+                    } else null,
+                    onDismiss = { batchPick = 0 },
                 )
             }
         }
@@ -1721,53 +1704,20 @@ fun LedgerHomeScreen(
     }
 
     pendingSplitDeleteTx?.let { target ->
-        GlassAlertDialog(
-            onDismissRequest = { pendingSplitDeleteTx = null },
-            title = {
-                Text(
-                    text = strings.tr("刪除整組分帳？（共 ${target.splitGroupCount} 筆）", "Delete Split Group (${target.splitGroupCount} entries)?", "割り勘グループを削除（全 ${target.splitGroupCount} 件）？"),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
+        com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
+            title = strings.tr("刪除整組分帳？（共 ${target.splitGroupCount} 筆）", "Delete Split Group (${target.splitGroupCount} entries)?", "割り勘グループを削除（全 ${target.splitGroupCount} 件）？"),
+            message = strings.tr("這筆屬於同一筆分帳的關聯紀錄，預設將整組一起刪除，也可以只刪這一筆。", "This card is part of a split group. You can delete the entire group together or only this card.", "この項目は同じ割り勘に紐づいています。グループ全体またはこの項目のみ削除できます。"),
+            confirmLabel = strings.tr("刪除整組（${target.splitGroupCount} 筆）", "Delete Group (${target.splitGroupCount})", "グループ全体を削除"),
+            onConfirm = {
+                haptics.warning()
+                onDeleteSplitGroup(target)
             },
-            text = {
-                Text(
-                    text = strings.tr("這筆屬於同一筆分帳的關聯紀錄，預設將整組一起刪除，也可以只刪這一筆。", "This card is part of a split group. You can delete the entire group together or only this card.", "この項目は同じ割り勘に紐づいています。グループ全体またはこの項目のみ削除できます。"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
+            secondaryLabel = strings.tr("僅刪除此筆", "This Entry Only", "この項目のみ"),
+            onSecondary = {
+                haptics.warning()
+                onDeleteTransaction(target)
             },
-            confirmButton = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = {
-                            haptics.warning()
-                            onDeleteSplitGroup(target)
-                            pendingSplitDeleteTx = null
-                        },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                    ) {
-                        Text(strings.tr("刪除整組（${target.splitGroupCount} 筆）", "Delete Whole Group (${target.splitGroupCount})", "グループ全体を削除"), fontWeight = FontWeight.SemiBold)
-                    }
-                    TextButton(
-                        onClick = {
-                            haptics.warning()
-                            onDeleteTransaction(target)
-                            pendingSplitDeleteTx = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.tr("僅刪除此筆", "Delete This Entry Only", "この項目のみ削除"), color = colors.onSurfaceVariant)
-                    }
-                    TextButton(
-                        onClick = { pendingSplitDeleteTx = null },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurfaceVariant)
-                    }
-                }
-            },
+            onDismiss = { pendingSplitDeleteTx = null },
         )
     }
 
@@ -1790,7 +1740,7 @@ fun LedgerHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = if (isBudgetZh) "編輯本月預算 (${state.settings.baseCurrency})" else "Edit Monthly Budget (${state.settings.baseCurrency})",
+                    text = "${strings.tr("編輯本月預算", "Edit Monthly Budget", "月間予算を編集")} (${state.settings.baseCurrency})",
                     style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,
                 )
@@ -1869,9 +1819,9 @@ private fun formatDayHeading(dateIso: String, strings: LedgerlyStrings): String 
     val todayIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
     val yestIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
     val parsed = runCatching { LocalDate.parse(dateIso) }.getOrNull() ?: return dateIso
-    val mdLabel = when (strings.locale) {
-        AppLocale.EN_TWD -> "${strings.monthAbbr.getOrElse(parsed.monthValue - 1) { "Dec" }} ${parsed.dayOfMonth}"
-        else -> "${parsed.monthValue}月${parsed.dayOfMonth}日"
+    val mdLabel = when (strings.languageCode) {
+        1, 3, 4 -> "${parsed.monthValue}月${parsed.dayOfMonth}日"
+        else -> "${strings.monthAbbr.getOrElse(parsed.monthValue - 1) { "Dec" }} ${parsed.dayOfMonth}"
     }
     return when (dateIso) {
         todayIso -> "${strings.todayLabel} $mdLabel"

@@ -284,29 +284,7 @@ class MainActivity : FragmentActivity() {
 
             val baseDensity = LocalDensity.current
             val uiScale = state.settings.uiScale.coerceIn(0.88f, 1.12f)
-            val animatedUiScale by animateFloatAsState(
-                targetValue = uiScale,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-                label = "system_ui_scale",
-            )
-            val uiScaleBreath = remember { Animatable(1f) }
-            val uiScaleAlpha = remember { Animatable(1f) }
-            var lastUiScale by remember { mutableStateOf(uiScale) }
-            LaunchedEffect(uiScale) {
-                if (kotlin.math.abs(uiScale - lastUiScale) > 0.005f) {
-                    lastUiScale = uiScale
-                    val alphaJob = launch {
-                        uiScaleAlpha.animateTo(0.90f, tween(90, easing = FastOutSlowInEasing))
-                        uiScaleAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-                    }
-                    uiScaleBreath.animateTo(0.986f, tween(90, easing = FastOutSlowInEasing))
-                    uiScaleBreath.animateTo(
-                        1f,
-                        spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
-                    )
-                    alphaJob.join()
-                }
-            }
+            val themeTransition = remember { com.enwei.ledgerly.ui.effects.ThemeTransitionController() }
             // 介面大小與跨機統一基準寬度：所有直式手機都以 362dp 等比例縮放，確保大／小螢幕與不同系統 DPI 下比例一致
             val cfg = androidx.compose.ui.platform.LocalConfiguration.current
             val screenWdp = cfg.screenWidthDp
@@ -316,9 +294,9 @@ class MainActivity : FragmentActivity() {
             } else {
                 baseDensity.density
             }
-            val scaledDensity = remember(baseDensity, refDensity, animatedUiScale) {
+            val scaledDensity = remember(baseDensity, refDensity, uiScale) {
                 Density(
-                    density = refDensity * animatedUiScale,
+                    density = refDensity * uiScale,
                     fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.05f),
                 )
             }
@@ -333,16 +311,9 @@ class MainActivity : FragmentActivity() {
                     LocalDensity provides scaledDensity,
                     LocalLedgerlyHaptics provides haptics,
                     LocalLedgerlyStrings provides strings,
+                    com.enwei.ledgerly.ui.effects.LocalThemeTransition provides themeTransition,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = uiScaleBreath.value
-                                scaleY = uiScaleBreath.value
-                                alpha = uiScaleAlpha.value
-                            },
-                    ) {
+                    com.enwei.ledgerly.ui.effects.ThemeTransitionHost(controller = themeTransition) {
                         MainRoot(
                             state = state,
                             isDark = isDark,
@@ -1391,6 +1362,7 @@ private fun MainRoot(
                     SheetPopup.Calendar -> CalendarScreen(
                         state = state,
                         onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
+                        onEditTransaction = { tx -> editTxn(tx) },
                         onClose = popPopup,
                     )
 
@@ -1398,6 +1370,7 @@ private fun MainRoot(
                         state = state,
                         initialCategory = popup.initialCategory,
                         onSearchHistory = { q -> viewModel.searchHistory(q) },
+                        onEditTransaction = { tx -> editTxn(tx) },
                         onClose = popPopup,
                     )
 

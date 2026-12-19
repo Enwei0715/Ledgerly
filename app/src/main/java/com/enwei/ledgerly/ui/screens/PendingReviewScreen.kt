@@ -675,7 +675,7 @@ fun PendingReviewScreen(
                                                 verticalPadding = 7.dp,
                                             ) {
                                                 Text(
-                                                    text = if (isZh) "是廣告" else "Ad",
+                                                    text = strings.tr("是廣告", "Ad", "広告"),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = colors.onSurfaceVariant,
                                                 )
@@ -745,13 +745,13 @@ fun PendingReviewScreen(
                         shape = CircleShape,
                         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
                         modifier = Modifier.weight(1f).height(48.dp),
-                    ) { Text(if (isZh) "略過所選" else "Skip selected", color = colors.onSurface) }
+                    ) { Text(strings.tr("略過所選", "Skip selected", "選択をスキップ"), color = colors.onSurface) }
                     androidx.compose.material3.Button(
                         onClick = { haptics.confirm(); onConfirmIds(picked.toList()); picked.clear() },
                         shape = CircleShape,
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accentPrimary),
                         modifier = Modifier.weight(1f).height(48.dp),
-                    ) { Text((if (isZh) "確認所選" else "Confirm") + " (${picked.size})", fontWeight = FontWeight.SemiBold) }
+                    ) { Text("${strings.tr("確認所選", "Confirm", "確認")} (${picked.size})", fontWeight = FontWeight.SemiBold) }
                 }
             } else if (filtered.isNotEmpty()) {
                 LiquidGlassSurface(

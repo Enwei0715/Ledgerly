@@ -225,7 +225,7 @@ fun SplitLedgerScreen(
     val oneMonthCutoff = remember { LocalDate.now().minusMonths(1).toString() }
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
-    val periodBadgeLabel = remember(splitRange, isZh, customStartDate, customEndDate) {
+    val periodBadgeLabel = remember(splitRange, strings.languageCode, customStartDate, customEndDate) {
         when (splitRange) {
             "3M" -> strings.tr("近 3 個月", "3 Months", "直近 3 か月")
             "YEAR" -> strings.tr("今年", "This Year", "今年")
@@ -283,8 +283,8 @@ fun SplitLedgerScreen(
             )
             HeaderGlassPill(
                 onClick = { periodPickerOpen = !periodPickerOpen },
-                tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.56f,
+                tint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f),
+                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
                 horizontalPadding = 10.dp,
                 verticalPadding = 5.dp,
             ) {
@@ -1282,8 +1282,9 @@ fun SplitLedgerScreen(
                                 Column(Modifier.weight(1f)) {
                                     FitText(text = name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                                     // 分法不是均分時：算出的金額放在名字下面，右邊留給輸入框
-                                    if (mode != SplitMode.EQUAL) Text(
-                                        text = strings.money(allocation.getOrElse(idx) { 0L } / 100.0, masked = masked),
+                                    if (mode != SplitMode.EQUAL) SpoilerMoneyText(
+                                        amount = allocation.getOrElse(idx) { 0L } / 100.0,
+                                        masked = masked,
                                         style = MaterialTheme.typography.labelSmall.tabular,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -1326,12 +1327,11 @@ fun SplitLedgerScreen(
                                         },
                                     )
                                 }
-                                if (mode == SplitMode.EQUAL) Text(
-                                    text = strings.money(allocation.getOrElse(idx) { 0L } / 100.0, masked = masked),
+                                if (mode == SplitMode.EQUAL) SpoilerMoneyText(
+                                    amount = allocation.getOrElse(idx) { 0L } / 100.0,
+                                    masked = masked,
                                     style = MaterialTheme.typography.bodyMedium.tabular,
                                     color = if (name == me) colors.onSurfaceVariant else colors.onSurface,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
                                 )
                             }
                             if (idx < participants.lastIndex) {
@@ -1681,11 +1681,7 @@ fun SplitLedgerScreen(
                                     onClick = {
                                         if (myCode.isNotBlank()) {
                                             haptics.confirm()
-                                            val shareText = if (isZh) {
-                                                "來 Ledgerly 一起記分帳！輸入好友代碼 $myCode 或點開連結加我為好友：\n$inviteUri"
-                                            } else {
-                                                "Join me on Ledgerly split ledger! Code: $myCode\n$inviteUri"
-                                            }
+                                            val shareText = "${strings.tr("來 Ledgerly 一起記分帳！好友代碼", "Join me on Ledgerly split ledger! Code", "Ledgerlyで割り勘しましょう！コード")}: $myCode\n$inviteUri"
                                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
                                                 putExtra(Intent.EXTRA_TEXT, shareText)

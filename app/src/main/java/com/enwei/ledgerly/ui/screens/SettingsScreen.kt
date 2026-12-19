@@ -78,6 +78,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -193,6 +195,8 @@ import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.LocalThemeTransition
+import com.enwei.ledgerly.ui.effects.ParticleMorphText
 import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
 import com.enwei.ledgerly.ui.effects.pressableScale
 import com.enwei.ledgerly.ui.theme.AppLocale
@@ -252,6 +256,7 @@ fun SettingsScreen(
     val ext = LedgerlyTheme.colors
     val strings = LedgerlyStringsCurrent
     val haptics = LocalLedgerlyHaptics.current
+    val themeTransition = LocalThemeTransition.current
     val scope = rememberCoroutineScope()
     val isZh = strings.locale == AppLocale.ZH_TW_TWD
 
@@ -710,12 +715,11 @@ fun SettingsScreen(
                 val miniInT = ((collapseProgress - 0.56f) / 0.44f).coerceIn(0f, 1f)
 
                 val cloudUser = state.cloudUser
-                val syncTimeText = remember(cloudUser?.uid, driveState.last, state.newsData.lastSyncMs) {
-                    val lastMs = if (cloudUser != null) maxOf(driveState.last, state.newsData.lastSyncMs) else 0L
-                    if (lastMs > 0L) {
-                        Instant.ofEpochMilli(lastMs)
+                val driveBackupTimeText = remember(cloudUser?.uid, driveState.last) {
+                    if (cloudUser != null && driveState.last > 0L) {
+                        Instant.ofEpochMilli(driveState.last)
                             .atZone(ZoneId.systemDefault())
-                            .format(DateTimeFormatter.ofPattern("HH:mm"))
+                            .format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
                     } else null
                 }
 
@@ -920,11 +924,11 @@ fun SettingsScreen(
                                                     }
                                                 }
                                                 FitText(
-                                                    text = cloudUser?.email ?: if (isZh) {
-                                                        "登入以啟用雲端還原與分帳"
-                                                    } else {
-                                                        "Sign in for cloud restore & splits"
-                                                    },
+                                                    text = cloudUser?.email ?: strings.tr(
+                                                        "登入以啟用雲端還原與分帳",
+                                                        "Sign in for cloud restore & splits",
+                                                        "ログインして復元と割り勘を有効化",
+                                                    ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
                                                 )
@@ -942,6 +946,7 @@ fun SettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            val hasBackupIssue = cloudUser != null && (driveState.needsAuth || driveState.error.isNotBlank())
                                             Row(
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -949,27 +954,41 @@ fun SettingsScreen(
                                                         pressedScale = 0.97f,
                                                         shape = CircleShape,
                                                         haptic = HapticStyle.NONE,
-                                                        onClick = onSyncNews,
+                                                        onClick = {
+                                                            if (cloudUser != null && !driveBusy) onDriveBackupNow()
+                                                        },
                                                     )
                                                     .padding(vertical = 2.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Icon(
-                                                    imageVector = if (cloudUser == null) Icons.Rounded.Cloud else if (syncTimeText != null && !state.isSyncing) Icons.Rounded.CloudDone else Icons.Rounded.Sync,
+                                                    imageVector = when {
+                                                        cloudUser == null -> Icons.Rounded.Cloud
+                                                        driveBusy -> Icons.Rounded.Sync
+                                                        hasBackupIssue -> Icons.Rounded.CloudOff
+                                                        driveBackupTimeText != null -> Icons.Rounded.CloudDone
+                                                        else -> Icons.Rounded.CloudQueue
+                                                    },
                                                     contentDescription = null,
-                                                    tint = accentPrimary,
+                                                    tint = when {
+                                                        hasBackupIssue -> colors.error
+                                                        cloudUser == null || driveBackupTimeText == null -> colors.onSurfaceVariant
+                                                        else -> accentPrimary
+                                                    },
                                                     modifier = Modifier.size(15.dp),
                                                 )
                                                 FitText(
                                                     text = when {
                                                         cloudUser == null -> strings.tr("資料只存在這支手機", "Stored on this phone only", "この端末のみに保存")
-                                                        state.isSyncing -> strings.tr("同步中…", "Syncing…", "同期中…")
-                                                        syncTimeText != null -> strings.tr("已同步 $syncTimeText", "Synced $syncTimeText", "同期済み $syncTimeText")
-                                                        else -> strings.tr("同步伺服器", "Sync server", "サーバー同期")
+                                                        driveBusy -> strings.tr("雲端備份中…", "Backing up…", "バックアップ中…")
+                                                        driveState.needsAuth -> strings.tr("需重新授權雲端", "Drive auth needed", "再認証が必要")
+                                                        driveState.error.isNotBlank() -> strings.tr("備份未完成 · 點此重試", "Backup failed · Retry", "失敗・タップで再試行")
+                                                        driveBackupTimeText != null -> strings.tr("已備份 $driveBackupTimeText", "Backed up $driveBackupTimeText", "保存済 $driveBackupTimeText")
+                                                        else -> strings.tr("尚未備份 · 點此備份", "Not backed up yet", "未バックアップ")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSurfaceVariant,
+                                                    color = if (hasBackupIssue) colors.error else colors.onSurfaceVariant,
                                                 )
                                             }
 
@@ -1053,10 +1072,16 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    val miniBackupIssue = cloudUser != null && (driveState.needsAuth || driveState.error.isNotBlank())
                                     Icon(
-                                        imageVector = if (cloudUser != null) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
+                                        imageVector = when {
+                                            cloudUser == null -> Icons.Rounded.Cloud
+                                            miniBackupIssue -> Icons.Rounded.CloudOff
+                                            driveBackupTimeText != null -> Icons.Rounded.CloudDone
+                                            else -> Icons.Rounded.CloudQueue
+                                        },
                                         contentDescription = null,
-                                        tint = accentPrimary,
+                                        tint = if (miniBackupIssue) colors.error else accentPrimary,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     FitText(
@@ -1066,9 +1091,9 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.onSurface,
                                     )
-                                    if (syncTimeText != null && cloudUser != null) {
+                                    if (driveBackupTimeText != null && cloudUser != null && !miniBackupIssue) {
                                         Text(
-                                            text = syncTimeText,
+                                            text = driveBackupTimeText,
                                             style = MaterialTheme.typography.labelSmall.tabular,
                                             color = colors.onSurfaceVariant,
                                         )
@@ -1116,8 +1141,8 @@ fun SettingsScreen(
                 // 3 個分頁固定在帳號卡下方
                 val tabs = listOf(
                     strings.tr("一般", "General", "一般"),
-                    strings.tr("記帳與資料", "Ledger & Data", "記帳とデータ"),
-                    strings.tr("安全", "Security", "セキュリティ"),
+                    strings.tr("記帳與資料", "Ledger & Data", "記帳・データ"),
+                    strings.tr("安全", "Security", "安全"),
                 )
                 GlassSegmentedControl(
                     options = tabs,
@@ -1168,21 +1193,30 @@ fun SettingsScreen(
                                 title = strings.tr("跟隨系統", "System", "システム"),
                                 previewMode = 0,
                                 selected = state.settings.themeMode !in listOf(1, 2),
-                                onClick = { onUpdateSettings { it.copy(themeMode = 0) } },
+                                onClick = {
+                                    val act = { onUpdateSettings { it.copy(themeMode = 0) } }
+                                    themeTransition?.runCrossfade(act) ?: act()
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             ThemeModePreviewCard(
                                 title = strings.lightMode,
                                 previewMode = 1,
                                 selected = state.settings.themeMode == 1,
-                                onClick = { onToggleThemeDark(false) },
+                                onClick = {
+                                    val act = { onToggleThemeDark(false) }
+                                    themeTransition?.runCrossfade(act) ?: act()
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             ThemeModePreviewCard(
                                 title = strings.darkMode,
                                 previewMode = 2,
                                 selected = state.settings.themeMode == 2,
-                                onClick = { onToggleThemeDark(true) },
+                                onClick = {
+                                    val act = { onToggleThemeDark(true) }
+                                    themeTransition?.runCrossfade(act) ?: act()
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -1221,15 +1255,18 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(
+                                ParticleMorphText(
                                     text = strings.tr("主題色調", "Theme Color", "テーマカラー"),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 ThemePaletteGrid(
                                     selected = LedgerlyThemePalette.fromKey(state.settings.themePreset),
                                     onSelect = { chosen ->
-                                        onUpdateSettings { it.copy(themePreset = chosen.key) }
+                                        val act = { onUpdateSettings { it.copy(themePreset = chosen.key) } }
+                                        themeTransition?.runCrossfade(act) ?: act()
                                     },
                                 )
                             }
@@ -1273,10 +1310,12 @@ fun SettingsScreen(
                                                 Icon(Icons.Rounded.AspectRatio, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(16.dp))
                                             }
                                         }
-                                        FitText(
+                                        ParticleMorphText(
                                             text = strings.tr("介面縮放", "UI Scale", "表示サイズ"),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     run {
@@ -1339,7 +1378,8 @@ fun SettingsScreen(
                                                                 haptic = HapticStyle.TOGGLE,
                                                                 onClick = {
                                                                     haptics.toggle()
-                                                                    onUpdateSettings { it.copy(uiScale = scaleVal) }
+                                                                    val act = { onUpdateSettings { it.copy(uiScale = scaleVal) } }
+                                                                    themeTransition?.runCrossfade(act) ?: act()
                                                                 },
                                                             ),
                                                         contentAlignment = Alignment.Center,
@@ -3193,11 +3233,15 @@ private fun ThemeModePreviewCard(
                     }
                 }
             }
-            FitText(
+            ParticleMorphText(
                 text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
                 color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -3266,11 +3310,14 @@ private fun HandModePreviewCard(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                FitText(
+                ParticleMorphText(
                     text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
                     color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 FitText(
                     text = subtitle,
@@ -3308,7 +3355,13 @@ private fun SettingsPermissionRow(
             Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(16.dp)) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            FitText(text = title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            ParticleMorphText(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 2)
         }
         Surface(
@@ -3368,16 +3421,20 @@ private fun SettingsToggleRow(
                 modifier = Modifier.padding(end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                FitText(
+                ParticleMorphText(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    FitText(
+                    ParticleMorphText(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -3437,16 +3494,20 @@ private fun SettingsNavRow(
                 modifier = Modifier.padding(end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                FitText(
+                ParticleMorphText(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    FitText(
+                    ParticleMorphText(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

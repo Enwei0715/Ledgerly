@@ -59,6 +59,7 @@ fun CustomPeriodRangeRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val strings = LedgerlyStringsCurrent
     val accent = if (ext.isDark) ext.brandLime else ext.brandForest
 
     Row(
@@ -67,14 +68,14 @@ fun CustomPeriodRangeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PeriodDateEndpointPill(
-            prefix = if (isZh) "起" else "From",
+            prefix = strings.tr("起", "From", "開始"),
             date = startDate,
             accent = accent,
             onClick = onPickStart,
             modifier = Modifier.weight(1f),
         )
         PeriodDateEndpointPill(
-            prefix = if (isZh) "迄" else "To",
+            prefix = strings.tr("迄", "To", "終了"),
             date = endDate,
             accent = accent,
             onClick = onPickEnd,
@@ -160,7 +161,7 @@ fun ThemedDatePickerDialog(
     val daysInMonth = displayedYm.lengthOfMonth()
     val totalCells = ((leading + daysInMonth + 6) / 7) * 7
     val weeks = totalCells / 7
-    val dayHeaders = if (isZh) listOf("日", "一", "二", "三", "四", "五", "六") else listOf("S", "M", "T", "W", "T", "F", "S")
+    val dayHeaders = strings.weekdays
 
     GlassAlertDialog(
         onDismissRequest = onDismiss,
@@ -222,7 +223,7 @@ fun ThemedDatePickerDialog(
                     }
 
                     Text(
-                        text = if (isZh) "${displayedYm.year} 年 ${displayedYm.monthValue} 月" else "%04d/%02d".format(displayedYm.year, displayedYm.monthValue),
+                        text = if (strings.languageCode in listOf(1, 3, 4)) "${displayedYm.year} 年 ${displayedYm.monthValue} 月" else "%04d/%02d".format(displayedYm.year, displayedYm.monthValue),
                         style = MaterialTheme.typography.titleSmall.tabular,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,

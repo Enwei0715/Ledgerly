@@ -594,7 +594,6 @@ fun QuickAddRadialMenuOverlay(
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     val strings = LedgerlyStringsCurrent
-    val isZh = strings.locale.name.startsWith("ZH")
     val density = LocalDensity.current
     val radiusPx = with(density) { 132.dp.toPx() }
     val arcOffsets = remember(radiusPx, isLeftHandMode) { radialArcOffsetsPx(radiusPx, isLeftHandMode) }
@@ -681,14 +680,20 @@ fun QuickAddRadialMenuOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                     ) {
+                        val modeLabel = when (item.key) {
+                            "Expense" -> strings.expense
+                            "Income" -> strings.income
+                            "Transfer" -> strings.transfer
+                            else -> strings.iou
+                        }
                         Icon(
                             imageVector = item.icon,
-                            contentDescription = if (isZh) item.labelZh else item.labelEn,
+                            contentDescription = modeLabel,
                             tint = if (isHovered) onAccent else accent,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = if (isZh) item.labelZh else item.labelEn,
+                            text = modeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp,

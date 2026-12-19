@@ -206,10 +206,10 @@ fun CategoryManagerModal(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isZh) {
-                        if (editMode) "編輯分類" else "類別管理"
+                    text = if (editMode) {
+                        strings.tr("編輯分類", "Edit Categories", "カテゴリ編集")
                     } else {
-                        if (editMode) "Edit Categories" else "Categories"
+                        strings.tr("類別管理", "Categories", "カテゴリ管理")
                     },
                     style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     color = colors.onSurface,

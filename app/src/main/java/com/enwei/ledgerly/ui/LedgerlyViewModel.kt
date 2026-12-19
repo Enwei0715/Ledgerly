@@ -2218,6 +2218,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
     fun signOutCloud() {
         Cloud.signOut()
+        DriveBackup.resetOnSignOut()
         statusMsg.value = "已登出 Google 雲端帳號"
     }
 
@@ -2332,7 +2333,15 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             }
         val latest = remotes.firstOrNull()
         if (latest == null) {
-            if (userInitiated) statusMsg.value = "Google 雲端硬碟尚無歷史備份檔案"
+            if (userInitiated) {
+                statusMsg.value = "Google 雲端硬碟尚無歷史備份檔案"
+            } else {
+                val hasLocal = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
+                if (hasLocal) {
+                    val r = DriveBackup.backupNow(context, token)
+                    if (r.isSuccess) statusMsg.value = "已為此帳號建立第一份 Google 雲端備份"
+                }
+            }
             return
         }
         val tmp = runCatching { withContext(Dispatchers.IO) { DriveBackup.download(context, token, latest.id) } }
@@ -2347,6 +2356,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val hasLocalTxns = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
             if (!userInitiated && !hasLocalTxns) {
                 withContext(Dispatchers.IO) { FullBackupIO.restore(repo, backup, snapshot = false) }
+                DriveBackup.markRestored(latest.modified)
                 tmp.delete()
                 statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
             } else {
@@ -2394,6 +2404,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val hasLocalTxns = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
                 if (!cur.forcePromptAfterUnlock && !hasLocalTxns) {
                     withContext(Dispatchers.IO) { FullBackupIO.restore(repo, backup, snapshot = false) }
+                    DriveBackup.markRestored(cur.modifiedTime)
                     cur.tempFile.delete()
                     pendingDriveRestorePrompt.value = null
                     statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
@@ -2421,6 +2432,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.IO) {
                     FullBackupIO.restore(repo, cur.backup, snapshot = true)
                 }
+                DriveBackup.markRestored(cur.modifiedTime)
                 cur.tempFile.delete()
                 pendingDriveRestorePrompt.value = null
                 statusMsg.value = "已從 Google 雲端硬碟還原備份（${cur.txCount} 筆交易）"

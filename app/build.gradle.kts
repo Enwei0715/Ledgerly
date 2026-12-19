@@ -59,7 +59,7 @@ android {
             // 贊助連結（只在 GitHub 版顯示；空字串＝不顯示）
             buildConfigField("String", "SPONSOR_URL", "\"\"")
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                abiFilters += listOf("arm64-v8a")
             }
         }
         create("play") {
@@ -148,12 +148,15 @@ dependencies {
     implementation("androidx.sqlite:sqlite-ktx:2.4.0")
     implementation(libs.work.runtime)
     implementation(libs.okhttp)
+    // OpenFreeMap vector tiles + 3D buildings (OpenGL ES backend for broad Android compatibility & TextureView Compose support; 12.3.1 matches Kotlin 2.0.x)
+    implementation("org.maplibre.gl:android-sdk-opengl:12.3.1")
     // 試驗：用手機自己的無線偵錯解除通知隱藏（spike/adb-unlock）
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation(libs.junit)

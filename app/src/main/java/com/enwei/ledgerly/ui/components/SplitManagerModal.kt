@@ -132,7 +132,7 @@ fun SplitManagerModal(
                         modifier = Modifier.size(20.dp),
                     )
                     FitText(
-                        text = if (isZh) "分帳對象管理" else "Split Friends",
+                        text = strings.tr("分帳對象管理", "Split Friends", "割り勘フレンド"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = colors.onSurface,
                     )
@@ -161,7 +161,7 @@ fun SplitManagerModal(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (isZh) "QR / 代碼" else "QR / Code",
+                                text = strings.tr("QR / 代碼", "QR / Code", "QR / コード"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
@@ -188,14 +188,14 @@ fun SplitManagerModal(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = if (isZh) "App 好友" else "App Friends",
+                            text = strings.tr("App 好友", "App Friends", "Appフレンド"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = accentPrimary,
                         )
                     }
                     Text(
-                        text = if (isZh) "自動同步" else "Auto Sync",
+                        text = strings.tr("自動同步", "Auto Sync", "自動同期"),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -253,9 +253,9 @@ fun SplitManagerModal(
                                         )
                                         Text(
                                             text = if (linkedAcc != null) {
-                                                if (isZh) "同步：${linkedAcc.name}" else "Synced: ${linkedAcc.name}"
+                                                "${strings.tr("同步", "Synced", "同期")}: ${linkedAcc.name}"
                                             } else {
-                                                if (isZh) "未綁定" else "Unlinked"
+                                                strings.tr("未綁定", "Unlinked", "未連携")
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (linkedAcc != null) accentPrimary else colors.onSurfaceVariant,
@@ -283,7 +283,7 @@ fun SplitManagerModal(
                                             ),
                                         ) {
                                             Text(
-                                                text = if (isZh) "直接使用" else "Use",
+                                                text = strings.tr("直接使用", "Use", "使う"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = accentOnPrimary,
@@ -316,7 +316,7 @@ fun SplitManagerModal(
                                                     modifier = Modifier.size(13.dp),
                                                 )
                                                 Text(
-                                                    text = if (linkedAcc == null) (if (isZh) "連結" else "Link") else (if (isZh) "變更" else "Change"),
+                                                    text = if (linkedAcc == null) strings.tr("連結", "Link", "連携") else strings.tr("變更", "Change", "変更"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurface,
                                                     maxLines = 1,
@@ -349,7 +349,7 @@ fun SplitManagerModal(
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = if (isZh) "本地對象" else "Local Contacts",
+                    text = strings.tr("本地對象", "Local Contacts", "ローカル相手"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurfaceVariant,
@@ -378,7 +378,7 @@ fun SplitManagerModal(
                     ) {
                         if (newNameInput.isEmpty()) {
                             Text(
-                                text = if (isZh) "新增對象名稱" else "New contact name",
+                                text = strings.tr("新增對象名稱", "New contact name", "相手名を入力"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
@@ -427,7 +427,7 @@ fun SplitManagerModal(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = if (isZh) "新增" else "Add",
+                            text = strings.tr("新增", "Add", "追加"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (canAdd) accentOnPrimary else colors.onSurfaceVariant,
@@ -463,13 +463,13 @@ fun SplitManagerModal(
                             )
                         }
                         Text(
-                            text = if (isZh) "尚無本地對象" else "No Local Contacts",
+                            text = strings.tr("尚無本地對象", "No Local Contacts", "ローカル相手なし"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
                         )
                         Text(
-                            text = if (isZh) "輸入名稱即可新增" else "Enter a name above to add",
+                            text = strings.tr("輸入名稱即可新增", "Enter a name above to add", "名前を入力して追加"),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -490,9 +490,9 @@ fun SplitManagerModal(
                             val bal = f.netSigned
                             val settled = abs(bal) < 1.0
                             val statusText = when {
-                                settled -> if (isZh) "已結清" else "Settled"
-                                bal > 0 -> "${if (isZh) "應收" else "Owed"} ${strings.money(bal, signed = false)}"
-                                else -> "${if (isZh) "應付" else "Owe"} ${strings.money(abs(bal), signed = false)}"
+                                settled -> strings.tr("已結清", "Settled", "精算済み")
+                                bal > 0 -> "${strings.tr("應收", "Owed", "受取")} ${strings.money(bal, signed = false)}"
+                                else -> "${strings.tr("應付", "Owe", "支払")} ${strings.money(abs(bal), signed = false)}"
                             }
                             val statusColor = when {
                                 settled -> colors.onSurfaceVariant
@@ -570,7 +570,7 @@ fun SplitManagerModal(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Edit,
-                                            contentDescription = if (isZh) "重新命名" else "Rename",
+                                            contentDescription = strings.tr("重新命名", "Rename", "名前変更"),
                                             tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(17.dp),
                                         )
@@ -584,7 +584,7 @@ fun SplitManagerModal(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = if (isZh) "刪除" else "Delete",
+                                            contentDescription = strings.tr("刪除", "Delete", "削除"),
                                             tint = colors.error,
                                             modifier = Modifier.size(17.dp),
                                         )
@@ -608,7 +608,7 @@ fun SplitManagerModal(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (isZh) "完成" else "Done", color = colors.onSurface)
+                Text(strings.tr("完成", "Done", "完了"), color = colors.onSurface)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -616,22 +616,18 @@ fun SplitManagerModal(
         usingCloudFriend?.let { cf ->
             GlassAlertDialog(
                 onDismissRequest = { usingCloudFriend = null },
-                title = { Text(if (isZh) "設為分帳好友" else "Use as Split Friend") },
+                title = { Text(strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isZh) {
-                                "建立「${cf.name}」的同步分帳帳戶："
-                            } else {
-                                "Create a synced split contact for ${cf.name}:"
-                            },
+                            text = "${strings.tr("建立同步分帳帳戶", "Create a synced split contact", "同期フレンドを作成")}: ${cf.name}",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                         OutlinedTextField(
                             value = cloudDirectNameDraft,
                             onValueChange = { cloudDirectNameDraft = it },
-                            label = { Text(if (isZh) "顯示名稱" else "Display Name") },
+                            label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -639,7 +635,7 @@ fun SplitManagerModal(
                 },
                 dismissButton = {
                     TextButton(onClick = { usingCloudFriend = null }) {
-                        Text(if (isZh) "取消" else "Cancel")
+                        Text(strings.tr("取消", "Cancel", "キャンセル"))
                     }
                 },
                 confirmButton = {
@@ -656,7 +652,7 @@ fun SplitManagerModal(
                             contentColor = accentOnPrimary,
                         ),
                     ) {
-                        Text(if (isZh) "建立並同步" else "Create & Sync")
+                        Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"))
                     }
                 },
             )
@@ -665,7 +661,7 @@ fun SplitManagerModal(
         linkingCloudFriend?.let { cf ->
             GlassAlertDialog(
                 onDismissRequest = { linkingCloudFriend = null },
-                title = { Text(if (isZh) "連結既有對象" else "Link to Existing Contact") },
+                title = { Text(strings.tr("連結既有對象", "Link to Existing Contact", "既存の相手と連携")) },
                 text = {
                     Column(
                         modifier = Modifier
@@ -674,11 +670,7 @@ fun SplitManagerModal(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = if (isZh) {
-                                "選擇要綁定至「${cf.name}」的對象："
-                            } else {
-                                "Link to a local contact for ${cf.name}:"
-                            },
+                            text = "${strings.tr("選擇綁定對象", "Link to a local contact", "連携する相手を選択")}: ${cf.name}",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -723,7 +715,7 @@ fun SplitManagerModal(
                 },
                 dismissButton = {
                     TextButton(onClick = { linkingCloudFriend = null }) {
-                        Text(if (isZh) "取消" else "Cancel")
+                        Text(strings.tr("取消", "Cancel", "キャンセル"))
                     }
                 },
                 confirmButton = {},
@@ -733,19 +725,19 @@ fun SplitManagerModal(
         renamingFriend?.let { target ->
             GlassAlertDialog(
                 onDismissRequest = { renamingFriend = null },
-                title = { Text(if (isZh) "修改對象名稱" else "Rename Contact") },
+                title = { Text(strings.tr("修改對象名稱", "Rename Contact", "名前を変更")) },
                 text = {
                     OutlinedTextField(
                         value = renameDraft,
                         onValueChange = { renameDraft = it },
-                        label = { Text(if (isZh) "對象名稱" else "Contact Name") },
+                        label = { Text(strings.tr("對象名稱", "Contact Name", "相手名")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 },
                 dismissButton = {
                     TextButton(onClick = { renamingFriend = null }) {
-                        Text(if (isZh) "取消" else "Cancel")
+                        Text(strings.tr("取消", "Cancel", "キャンセル"))
                     }
                 },
                 confirmButton = {
@@ -768,39 +760,15 @@ fun SplitManagerModal(
         }
 
         deletingFriend?.let { target ->
-            GlassAlertDialog(
-                onDismissRequest = { deletingFriend = null },
-                title = { Text(if (isZh) "確認刪除對象？" else "Delete Split Contact?") },
-                text = {
-                    Text(
-                        text = if (isZh) {
-                            "刪除「${target.name}」後，歷史交易明細仍會保留。"
-                        } else {
-                            "Remove \"${target.name}\"? Historical transactions will remain."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+            ConfirmDeleteDialog(
+                title = strings.tr("確認刪除對象？", "Delete Split Contact?", "相手を削除しますか？"),
+                message = "${target.name} — ${strings.tr("刪除後歷史明細仍會保留。", "Historical transactions will remain.", "履歴は残ります。")}",
+                confirmLabel = strings.tr("確認刪除", "Delete", "削除"),
+                onConfirm = {
+                    haptics.warning()
+                    onDeleteFriend(target.accountId)
                 },
-                dismissButton = {
-                    TextButton(onClick = { deletingFriend = null }) {
-                        Text(if (isZh) "取消" else "Cancel")
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            haptics.warning()
-                            onDeleteFriend(target.accountId)
-                            deletingFriend = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.error,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(if (isZh) "確認刪除" else "Delete", fontWeight = FontWeight.SemiBold)
-                    }
-                },
+                onDismiss = { deletingFriend = null },
             )
         }
     }

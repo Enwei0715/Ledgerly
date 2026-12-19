@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,6 +45,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -232,7 +234,7 @@ fun StatisticsMapScreen(
             else -> state.monthTransactions
         }.filter { it.accountId?.toString() !in state.settings.statsExcluded }
     }
-    val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, isZh, customStartDate, customEndDate) {
+    val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, strings.languageCode, customStartDate, customEndDate) {
         when (statsRange) {
             "3M" -> strings.tr("近 3 個月", "3 Months", "直近 3 か月")
             "YEAR" -> strings.tr("今年", "This Year", "今年")
@@ -312,13 +314,15 @@ fun StatisticsMapScreen(
     val merchantGeo = remember(state.monthTransactions) { PlaceHints.merchantGeo() }
 
     fun coordsFor(t: com.enwei.ledgerly.ui.UiTransaction): Pair<Double, Double>? {
+        fun valid(p: Pair<Double, Double>?): Pair<Double, Double>? =
+            p?.takeIf { (la, lo) -> la.isFinite() && lo.isFinite() && la in -90.0..90.0 && lo in -180.0..180.0 }
         val m = t.merchantLocation.trim()
         if (m.isNotBlank()) {
-            merchantPins[m]?.let { return it }
-            merchantGeo[m]?.let { return it }
-            storeMapCoords[m]?.let { return it }
+            valid(merchantPins[m])?.let { return it }
+            valid(merchantGeo[m])?.let { return it }
+            valid(storeMapCoords[m])?.let { return it }
         }
-        return samples[t.id]?.let { it.lat to it.lon }
+        return valid(samples[t.id]?.let { it.lat to it.lon })
     }
 
     fun placeLabelFor(t: com.enwei.ledgerly.ui.UiTransaction, preferDistrict: Boolean = false): String {
@@ -433,8 +437,8 @@ fun StatisticsMapScreen(
             )
             HeaderGlassPill(
                 onClick = { periodPickerOpen = !periodPickerOpen },
-                tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.56f,
+                tint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f),
+                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
                 horizontalPadding = 10.dp,
                 verticalPadding = 5.dp,
             ) {
@@ -1073,67 +1077,58 @@ fun StatisticsMapScreen(
 
             // Fixed Top Map Panel (Map tab stays locked cleanly at top while merchant list scrolls below)
             if (selectedTab == 2) {
-                LiquidGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    tint = glassCardTint,
-                    blurRadius = 20.dp,
-                    borderHighlightAlpha = glassBorderAlpha,
-                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(248.dp)
-                        .padding(top = 4.dp, bottom = 6.dp),
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(0.75.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark), RoundedCornerShape(22.dp)),
                 ) {
-                    LiquidGlassBackdrop(modifier = Modifier.fillMaxSize()) { mapBackdropMod ->
-                        LedgerlyTileMap(
-                            pins = resolvedPins,
-                            dark = ext.isDark,
-                            selectedPinId = selectedPinId,
-                            focusTick = focusTick,
-                            userLocation = userLocation,
-                            fallbackCenter = fallbackCenter,
-                            fallbackZoom = 14.5,
-                            interactive = true,
-                            twoFingerTransformOnly = true,
-                            showControls = true,
-                            onSelectPin = { pin -> selectedPinId = pin?.id },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(mapBackdropMod),
-                        )
+                    LedgerlyTileMap(
+                        pins = resolvedPins,
+                        dark = ext.isDark,
+                        selectedPinId = selectedPinId,
+                        focusTick = focusTick,
+                        userLocation = userLocation,
+                        fallbackCenter = fallbackCenter,
+                        fallbackZoom = 14.5,
+                        interactive = true,
+                        twoFingerTransformOnly = true,
+                        showControls = true,
+                        onSelectPin = { pin -> selectedPinId = pin?.id },
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                        LiquidGlassSurface(
-                            shape = CircleShape,
-                            tint = if (ext.isDark) Color(0x9913261E) else Color(0xBFFFFFFF),
-                            blurRadius = 18.dp,
-                            borderHighlightAlpha = if (ext.isDark) 0.22f else 0.72f,
-                            shadowElevation = 0.dp,
-                            showGlossyHighlight = false,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(12.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = if (ext.isDark) Color(0xCC13261E) else Color(0xE6FFFFFF),
+                        border = BorderStroke(0.75.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = null,
-                                    tint = if (ext.isDark) BrandLime else BrandForest,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (isZh) {
-                                        if (resolvedPins.isEmpty()) "即時地圖" else "消費足跡  ${resolvedPins.size} 個地點"
-                                    } else {
-                                        if (resolvedPins.isEmpty()) "Live Map" else "Footprints  ${resolvedPins.size} spots"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (ext.isDark) Color.White else BrandForest,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = if (ext.isDark) BrandLime else BrandForest,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (isZh) {
+                                    if (resolvedPins.isEmpty()) "即時地圖" else "消費足跡  ${resolvedPins.size} 個地點"
+                                } else {
+                                    if (resolvedPins.isEmpty()) "Live Map" else "Footprints  ${resolvedPins.size} spots"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (ext.isDark) Color.White else BrandForest,
+                            )
                         }
                     }
                 }
@@ -1436,7 +1431,9 @@ fun StatisticsMapScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     InsightKpiTile(
@@ -1448,7 +1445,7 @@ fun StatisticsMapScreen(
                                         maskValue = true,
                                         maskDetail = true,
                                         glassCardTint = glassCardTint,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                     InsightKpiTile(
                                         dotColor = colors.secondary,
@@ -1459,11 +1456,13 @@ fun StatisticsMapScreen(
                                         maskValue = false,
                                         maskDetail = topCatSum > 0.0,
                                         glassCardTint = glassCardTint,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                 }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     InsightKpiTile(
@@ -1475,7 +1474,7 @@ fun StatisticsMapScreen(
                                         maskValue = false,
                                         maskDetail = false,
                                         glassCardTint = glassCardTint,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                     InsightKpiTile(
                                         dotColor = colors.error,
@@ -1486,7 +1485,7 @@ fun StatisticsMapScreen(
                                         maskValue = peakSum > 0.0,
                                         maskDetail = false,
                                         glassCardTint = glassCardTint,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
                                 }
                             }
@@ -1654,12 +1653,23 @@ fun StatisticsMapScreen(
                                                 shape = CircleShape,
                                                 color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
                                             ) {
-                                                Text(
-                                                    text = strings.tr("最高 ${strings.money(maxDayAmt, masked = masked)}", "Peak ${strings.money(maxDayAmt, masked = masked)}", "最高 ${strings.money(maxDayAmt, masked = masked)}"),
-                                                    style = MaterialTheme.typography.labelSmall.tabular,
-                                                    color = accentPrimary,
+                                                Row(
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                                )
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Text(
+                                                        text = strings.tr("最高", "Peak", "最高"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = accentPrimary,
+                                                    )
+                                                    SpoilerMoneyText(
+                                                        amount = maxDayAmt,
+                                                        masked = masked,
+                                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                                        color = accentPrimary,
+                                                    )
+                                                }
                                             }
                                         }
                                         Canvas(
@@ -1701,11 +1711,22 @@ fun StatisticsMapScreen(
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
                                             )
-                                            Text(
-                                                text = strings.tr("虛線為日均 ${strings.money(dailyAvg, masked = masked)}", "Dashed avg ${strings.money(dailyAvg, masked = masked)}", "点線は日平均 ${strings.money(dailyAvg, masked = masked)}"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Text(
+                                                    text = strings.tr("虛線為日均", "Dashed avg", "点線は日平均"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                                SpoilerMoneyText(
+                                                    amount = dailyAvg,
+                                                    masked = masked,
+                                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
                                             Text(
                                                 text = dailyTotals.last().first.takeLast(5),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
@@ -1795,11 +1816,11 @@ fun StatisticsMapScreen(
                                 LedgerlyEmptyState(
                                     icon = Icons.Rounded.Map,
                                     title = strings.tr("此期間尚無消費地點足跡", "No Location Footprints Yet", "この期間の支出場所はまだありません"),
-                                    description = if (isZh) {
-                                        "在快速記帳或通知紀錄加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。"
-                                    } else {
-                                        "Add merchant names with location hints to plot spending clusters on the live map."
-                                    },
+                                    description = strings.tr(
+                                        "在快速記帳或通知紀錄加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。",
+                                        "Add merchant names with location hints to plot spending clusters on the live map.",
+                                        "店名と位置情報を追加すると地図に表示されます。",
+                                    ),
                                     shimmerHint = strings.emptyHomeShimmer,
                                 )
                             }
@@ -2129,9 +2150,9 @@ private fun InsightKpiTile(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2149,21 +2170,38 @@ private fun InsightKpiTile(
                     color = colors.onSurfaceVariant,
                 )
             }
-            if (maskValue) {
-                com.enwei.ledgerly.ui.components.SpoilerText(
-                    text = value,
-                    masked = masked,
-                    style = MaterialTheme.typography.titleMedium.tabular.copy(fontWeight = FontWeight.Bold),
-                    color = colors.onSurface,
-                    moteColor = colors.onSurface.copy(alpha = 0.80f),
-                )
-            } else {
-                FitText(
-                    text = value,
-                    style = MaterialTheme.typography.titleMedium.tabular,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (maskValue) {
+                    com.enwei.ledgerly.ui.components.SpoilerText(
+                        text = value,
+                        masked = masked,
+                        style = MaterialTheme.typography.titleMedium.tabular.copy(fontWeight = FontWeight.Bold),
+                        color = colors.onSurface,
+                        moteColor = colors.onSurface.copy(alpha = 0.80f),
+                    )
+                } else {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.titleMedium.tabular,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1400,
+                                repeatDelayMillis = 2000,
+                                velocity = 26.dp,
+                            ),
+                    )
+                }
             }
             if (maskDetail) {
                 com.enwei.ledgerly.ui.components.SpoilerText(

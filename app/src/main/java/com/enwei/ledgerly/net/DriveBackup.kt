@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +47,7 @@ object DriveBackup {
     data class Remote(val id: String, val modified: Long, val size: Long, val device: String)
 
     private fun prefs() = LedgerlyApp.instance.getSharedPreferences("drive_backup", Context.MODE_PRIVATE)
+    private val uploadLock = Mutex()
     private val _state = MutableStateFlow(read())
     val state: StateFlow<State> = _state
 
@@ -54,6 +57,14 @@ object DriveBackup {
         _state.value = s
     }
     fun setEnabled(on: Boolean) = save(_state.value.copy(enabled = on, error = if (on) _state.value.error else "", needsAuth = false))
+
+    /** 還原成功後標記本機已和雲端同步，讓後續新增／修改交易都能立刻觸發自動備份 */
+    fun markRestored(modifiedMs: Long) = save(
+        State(enabled = true, last = modifiedMs.coerceAtLeast(1L), error = "", needsAuth = false),
+    )
+
+    /** 登出時重設狀態，避免切換 Google 帳號後沿用舊帳號的備份時間 */
+    fun resetOnSignOut() = save(State(enabled = false, last = 0L, error = "", needsAuth = false))
 
     /** 需要使用者在畫面上同意授權 */
     class NeedsConsent(val result: AuthorizationResult) : IOException("需要授權 Google 雲端硬碟")
@@ -152,13 +163,43 @@ object DriveBackup {
     }
 
     /** 立即備份（畫面上按的，或背景定期）；成功或失敗都記下狀態 */
-    suspend fun backupNow(ctx: Context, token: String? = null): Result<Unit> {
+    suspend fun backupNow(ctx: Context, token: String? = null): Result<Unit> = uploadLock.withLock {
         val r = runCatching { upload(ctx, token ?: token(ctx)) }
         r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
         val s = _state.value
         save(if (r.isSuccess) s.copy(last = System.currentTimeMillis(), error = "", needsAuth = false)
             else s.copy(error = com.enwei.ledgerly.ui.friendlyError(r.exceptionOrNull()!!), needsAuth = r.exceptionOrNull() is NeedsConsent))
-        return r
+        r
+    }
+
+    /** 資料變動後的自動備份：避免覆蓋空帳本，且當本機從未備份但雲端已有舊檔時先擋下提醒使用者 */
+    suspend fun backupAfterChange(ctx: Context): Result<Unit> = uploadLock.withLock {
+        val cur = _state.value
+        if (!cur.enabled || Cloud.user.value == null || cur.needsAuth) return@withLock Result.success(Unit)
+        if (LedgerlyApp.repo.db.txns().all().isEmpty()) return@withLock Result.success(Unit)
+        var blockedByRemote = false
+        val r = runCatching {
+            val tok = token(ctx)
+            if (_state.value.last <= 0L) {
+                val remotes = list(tok)
+                if (remotes.isNotEmpty()) {
+                    blockedByRemote = true
+                    val msg = "雲端已有舊備份，請先點「雲端還原」或手動按「雲端備份」覆蓋"
+                    save(_state.value.copy(error = msg, needsAuth = false))
+                    throw IOException(msg)
+                }
+            }
+            upload(ctx, tok)
+        }
+        r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+        if (!blockedByRemote) {
+            val s = _state.value
+            save(
+                if (r.isSuccess) s.copy(last = System.currentTimeMillis(), error = "", needsAuth = false)
+                else s.copy(error = com.enwei.ledgerly.ui.friendlyError(r.exceptionOrNull()!!), needsAuth = r.exceptionOrNull() is NeedsConsent),
+            )
+        }
+        r
     }
 
     /** 背景：開啟且距上次成功超過約一天才備份 */

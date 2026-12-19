@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class LedgerlyApp : Application() {
     lateinit var repo: Repository
         private set
+    private var changeBackupJob: kotlinx.coroutines.Job? = null
     /** 投資助理的新聞資料集 */
     lateinit var news: com.enwei.ledgerly.data.NewsDataset
         private set
@@ -90,7 +91,15 @@ class LedgerlyApp : Application() {
         com.enwei.ledgerly.work.RulesWorker.schedule(this)
         // 商店地圖：每週在 Wi-Fi 下檢查；查詢時才讀進記憶體
         com.enwei.ledgerly.net.StoreMapClient.init(this)
+        com.enwei.ledgerly.net.EdgeNotifClient.init(this)
         com.enwei.ledgerly.work.PlacesWorker.schedule(this)
+        appScope.launch {
+            repo.settings.flow.map { it.featureNotif }.distinctUntilChanged().collect { enabled ->
+                if (enabled && !com.enwei.ledgerly.net.EdgeNotifClient.downloaded(this@LedgerlyApp)) {
+                    com.enwei.ledgerly.work.PlacesWorker.scheduleEdgeModel(this@LedgerlyApp)
+                }
+            }
+        }
         appScope.launch { runCatching { com.enwei.ledgerly.net.FeedClient.syncRules(this@LedgerlyApp, repo.settings.value.aiWifiOnly) } }
         // 每日報告與推薦檢討：依使用者設定的時間排程，設定一改就重排
         appScope.launch {
@@ -117,12 +126,23 @@ class LedgerlyApp : Application() {
         }
         com.enwei.ledgerly.work.StockAlertWorker.schedule(this)
         com.enwei.ledgerly.work.BackupWorker.schedule(this)
-        // 交易、帳戶、分類、週期一有變動就排一次延遲備份，避免只靠每日備份而遺漏當天的資料
+        // 交易、帳戶、分類、週期、股票一有變動：前景 10 秒防抖立即上傳 Google 雲端，並排程 25 秒背景保底
         repo.db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer(
-            arrayOf("transactions", "accounts", "categories", "recurring"),
+            arrayOf("transactions", "accounts", "categories", "recurring", "stock_trades"),
         ) {
             override fun onInvalidated(tables: Set<String>) {
                 com.enwei.ledgerly.work.BackupWorker.runAfterChange(this@LedgerlyApp)
+                changeBackupJob?.cancel()
+                changeBackupJob = appScope.launch {
+                    kotlinx.coroutines.delay(10_000L)
+                    val st = com.enwei.ledgerly.net.DriveBackup.state.value
+                    if (st.enabled && com.enwei.ledgerly.net.Cloud.user.value != null && !st.needsAuth) {
+                        val r = com.enwei.ledgerly.net.DriveBackup.backupAfterChange(this@LedgerlyApp)
+                        if (r.isSuccess) {
+                            com.enwei.ledgerly.work.BackupWorker.cancelPendingChange(this@LedgerlyApp)
+                        }
+                    }
+                }
             }
         })
         // 一次性：舊版寫在商家欄的往來說法清掉（改為依方向自動顯示）

@@ -302,7 +302,7 @@ fun QuickAddScreen(
     val today = remember { LocalDate.now() }
     val nowTime = remember { LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")) }
 
-    val quickDateOptions = remember(today, nowTime, isZh) {
+    val quickDateOptions = remember(today, nowTime, strings.languageCode) {
         val f = DateTimeFormatter.ISO_LOCAL_DATE
         listOf(
             (strings.tr("現在", "Now", "今")) to (today.format(f) to nowTime),
@@ -352,12 +352,46 @@ fun QuickAddScreen(
         label = "quick_add_cursor_alpha",
     )
 
+    val baseCurrency = state.settings.baseCurrency.ifBlank { "TWD" }.uppercase()
+    val quickCurrencies = remember(baseCurrency) {
+        (listOf(baseCurrency) + listOf("TWD", "JPY", "USD", "KRW", "EUR", "HKD", "CNY")).distinct().take(4)
+    }
     var mode by remember(editingTxId, initialMode) { mutableStateOf(initialMode.ifBlank { "Expense" }) }
     var amountStr by remember(editingTxId, initialAmount) { mutableStateOf(initialAmount.ifBlank { "0" }) }
-    var currencyIdx by remember(editingTxId) { mutableStateOf(0) } // 0 = TWD, 1 = JPY, 2 = USD
+    var currencyIdx by remember(editingTxId, baseCurrency) { mutableIntStateOf(0) }
+    val selectedCurrency = quickCurrencies.getOrElse(currencyIdx) { baseCurrency }
     var merchant by remember(editingTxId, initialMerchant) { mutableStateOf(initialMerchant) }
-    var catMain by remember(editingTxId, initialCatMain) { mutableStateOf(initialCatMain.ifBlank { "餐飲" }) }
-    var catSub by remember(editingTxId, initialCatSub) { mutableStateOf(initialCatSub.ifBlank { "餐飲" }) }
+    val smartDefaultCat = remember(editingTxId, initialCatMain, initialMode, state.transactions) {
+        if (editingTxId == null && initialCatMain.isBlank() && initialMode.ifBlank { "Expense" } == "Expense") {
+            fun hourBucket(h: Int): Int = when (h) {
+                in 5..10 -> 0
+                in 11..14 -> 1
+                in 15..17 -> 2
+                in 18..21 -> 3
+                else -> 4
+            }
+            val nowBucket = hourBucket(java.time.LocalTime.now().hour)
+            val counts = HashMap<Pair<String, String>, Int>()
+            state.transactions.asSequence()
+                .filter { it.kind == "EXPENSE" && it.categoryMain.isNotBlank() }
+                .forEach { tx ->
+                    val h = tx.timeText.substringBefore(':').toIntOrNull() ?: return@forEach
+                    if (hourBucket(h) == nowBucket) {
+                        val key = tx.categoryMain to tx.categorySub.ifBlank { tx.categoryMain }
+                        counts[key] = (counts[key] ?: 0) + 1
+                    }
+                }
+            counts.maxByOrNull { it.value }?.takeIf { it.value >= 2 }?.key ?: ("餐飲" to "餐飲")
+        } else {
+            null
+        }
+    }
+    var catMain by remember(editingTxId, initialCatMain) {
+        mutableStateOf(initialCatMain.ifBlank { smartDefaultCat?.first ?: "餐飲" })
+    }
+    var catSub by remember(editingTxId, initialCatSub) {
+        mutableStateOf(initialCatSub.ifBlank { smartDefaultCat?.second ?: "餐飲" })
+    }
     var selectedAccount by remember(state.defaultAccountName, accountNames, initialAccount) {
         mutableStateOf(
             initialAccount.takeIf { it.isNotBlank() && it in accountNames }
@@ -594,18 +628,39 @@ fun QuickAddScreen(
     }
 
     val numericInput = evalAmount(amountStr)
-    val jpyPerTwd = state.fxRates["JPY"] ?: 4.65
-    val usdPerTwd = state.fxRates["USD"] ?: 0.031
-    val twdAmount = when (currencyIdx) {
-        1 -> (numericInput / jpyPerTwd).roundToInt().toDouble()
-        2 -> (numericInput / usdPerTwd).roundToInt().toDouble()
-        else -> numericInput
+    val fxConverter = remember(baseCurrency, state.fxRates) {
+        val fallbackPerTwd = mapOf(
+            "TWD" to 1.0,
+            "JPY" to 4.65,
+            "USD" to 0.031,
+            "KRW" to 43.0,
+            "EUR" to 0.029,
+            "HKD" to 0.24,
+            "CNY" to 0.225,
+        )
+        val basePerTwd = fallbackPerTwd[baseCurrency] ?: 1.0
+        val effectiveRates = fallbackPerTwd.mapValues { (cur, r) ->
+            state.fxRates[cur]?.takeIf { it > 0.0 } ?: (r / basePerTwd)
+        } + state.fxRates.filterValues { it > 0.0 }
+        com.enwei.ledgerly.core.FxConverter(baseCurrency, effectiveRates)
     }
-    val curSymbol = when (currencyIdx) {
-        1 -> "¥"
-        2 -> "US$"
-        else -> "NT$"
+    fun symbolOf(cur: String): String = when (cur.uppercase()) {
+        "TWD" -> "NT$"
+        "JPY" -> "¥"
+        "USD" -> "US$"
+        "KRW" -> "₩"
+        "EUR" -> "€"
+        "HKD" -> "HK$"
+        "CNY" -> "CN¥"
+        else -> cur
     }
+    fun convertToBase(amount: Double, fromCur: String): Double {
+        if (fromCur.equals(baseCurrency, ignoreCase = true)) return amount
+        val minor = com.enwei.ledgerly.core.Money.toMinor(amount)
+        return com.enwei.ledgerly.core.Money.toDouble(fxConverter.convert(minor, fromCur, baseCurrency))
+    }
+    val twdAmount = convertToBase(numericInput, selectedCurrency)
+    val curSymbol = symbolOf(selectedCurrency)
 
     val scope = rememberCoroutineScope()
     val dismissThresholdPx = with(density) { 124.dp.toPx() }
@@ -952,7 +1007,7 @@ fun QuickAddScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
                                 Text(
-                                    text = if (Mapbox.tilesEnabled) "© Mapbox © OSM" else "© OpenStreetMap",
+                                    text = "© OpenFreeMap · OSM",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = colors.onSurfaceVariant.copy(alpha = 0.85f),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1046,7 +1101,7 @@ fun QuickAddScreen(
                                                         pressedScale = 0.94f,
                                                         shape = CircleShape,
                                                         haptic = HapticStyle.NONE,
-                                                        onClick = { currencyIdx = (currencyIdx + 1) % 3 },
+                                                        onClick = { currencyIdx = (currencyIdx + 1) % quickCurrencies.size },
                                                     )
                                                     .testTag("quick_add_currency_toggle"),
                                             ) {
@@ -1109,9 +1164,9 @@ fun QuickAddScreen(
                                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                                             )
                                         }
-                                        if (currencyIdx != 0) {
+                                        if (!selectedCurrency.equals(baseCurrency, ignoreCase = true)) {
                                             FitText(
-                                                text = "≈ NT$ ${twdAmount.roundToInt()}",
+                                                text = "≈ ${symbolOf(baseCurrency)} ${formatCalc(twdAmount)}",
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -2126,11 +2181,7 @@ fun QuickAddScreen(
                                                         onClick = {
                                                             if (hasSaved) return@pressableScale
                                                             val freshNum = evalAmount(amountStr)
-                                                            val freshTwd = when (currencyIdx) {
-                                                                1 -> (freshNum / jpyPerTwd).roundToInt().toDouble()
-                                                                2 -> (freshNum / usdPerTwd).roundToInt().toDouble()
-                                                                else -> freshNum
-                                                            }
+                                                            val freshTwd = convertToBase(freshNum, selectedCurrency)
                                                             if (freshTwd <= 0.0) {
                                                                 haptics.warning()
                                                                 scope.launch {
@@ -2178,10 +2229,10 @@ fun QuickAddScreen(
                                                                 else -> if (isSplit) "SPLIT" else "EXPENSE"
                                                             }.let { k -> if (k == "INCOME" && isSplit) "SPLIT_IN" else k
                                                             }
-                                                            val fxNote = when (currencyIdx) {
-                                                                1 -> "¥${formatCalc(freshNum)} FX"
-                                                                2 -> "US$${formatCalc(freshNum)} FX"
-                                                                else -> ""
+                                                            val fxNote = if (!selectedCurrency.equals(baseCurrency, ignoreCase = true)) {
+                                                                "${curSymbol}${formatCalc(freshNum)} FX"
+                                                            } else {
+                                                                ""
                                                             }
                                                             onSave(
                                                                 kind,
@@ -2234,7 +2285,7 @@ fun QuickAddScreen(
                                                     )
                                                     Text(
                                                         text = if (editingTxId != null) {
-                                                            if (strings.locale == AppLocale.ZH_TW_TWD) "更新" else "Update"
+                                                            if (editingTxId != null) strings.tr("更新", "Update", "更新") else strings.saveLabel
                                                         } else {
                                                             strings.saveLabel
                                                         },
@@ -2425,10 +2476,10 @@ fun QuickAddScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isZh) {
-                        if (catEditMode) "編輯分類" else "選擇分類"
+                    text = if (catEditMode) {
+                        strings.tr("編輯分類", "Edit Categories", "カテゴリ編集")
                     } else {
-                        if (catEditMode) "Edit Categories" else "Category"
+                        strings.tr("選擇分類", "Category", "カテゴリ")
                     },
                     style = MaterialTheme.typography.headlineSmall,
                     color = sheetFg,
@@ -2947,7 +2998,7 @@ fun QuickAddScreen(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (strings.locale == AppLocale.ZH_TW_TWD) "管理" else "Manage",
+                                text = strings.tr("管理", "Manage", "管理"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = sheetFg,
@@ -4103,6 +4154,52 @@ fun QuickAddScreen(
         var isSearchingPlaces by remember { mutableStateOf(false) }
         var googleSearchError by remember(merchantDraft, showMerchantSheet) { mutableStateOf<String?>(null) }
 
+        val savedPins = remember(showMerchantSheet) {
+            if (showMerchantSheet) PlaceHints.merchantPins() else emptyMap()
+        }
+        val historyMerchants = remember(state.transactions, savedPins, showMerchantSheet) {
+            if (!showMerchantSheet) {
+                emptyList()
+            } else {
+                val bookkeepingTags = listOf("代墊", "代收", "還款", "轉帳", "收款", "分帳", "共用帳", "不明")
+                val byKey = linkedMapOf<String, Triple<String, Int, Long>>()
+                state.transactions
+                    .asSequence()
+                    .filter { it.kind == "EXPENSE" || it.kind == "INCOME" }
+                    .forEach { tx ->
+                        val name = tx.merchantLocation.trim()
+                        if (name.isBlank() || bookkeepingTags.any { name.startsWith(it) }) return@forEach
+                        val k = name.lowercase()
+                        val prev = byKey[k]
+                        val ts = tx.raw.date
+                        if (prev == null) {
+                            byKey[k] = Triple(name, 1, ts)
+                        } else {
+                            val displayName = if (ts >= prev.third) name else prev.first
+                            byKey[k] = Triple(displayName, prev.second + 1, maxOf(prev.third, ts))
+                        }
+                    }
+                savedPins.keys.forEach { pinName ->
+                    val clean = pinName.trim()
+                    if (clean.isBlank() || bookkeepingTags.any { clean.startsWith(it) }) return@forEach
+                    val k = clean.lowercase()
+                    if (k !in byKey) {
+                        byKey[k] = Triple(clean, 1, 0L)
+                    }
+                }
+                byKey.values
+                    .map { (name, count, lastMs) ->
+                        HistoryMerchantEntry(
+                            name = name,
+                            count = count,
+                            lastEpochMs = lastMs,
+                            coords = savedPins[name] ?: savedPins.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value,
+                        )
+                    }
+                    .sortedWith(compareByDescending<HistoryMerchantEntry> { it.count }.thenByDescending { it.lastEpochMs })
+            }
+        }
+
         LaunchedEffect(showMerchantSheet) {
             if (showMerchantSheet) {
                 nearbyPlaces = withContext(Dispatchers.IO) {
@@ -4119,12 +4216,12 @@ fun QuickAddScreen(
                 isSearchingPlaces = false
                 return@LaunchedEffect
             }
-            // 打字停一下才查，避免每個字都用掉內建 Google 的每日額度
-            delay(600)
+            // Only query free offline/local store map or user's own API key during typing —
+            // NEVER burn built-in Google Places API quota automatically while typing!
+            delay(450)
             isSearchingPlaces = true
             searchResults = withContext(Dispatchers.IO) {
-                // 商店地圖找不到（或還沒下載）時，改用內建 Google 搜尋，額度由 ApiMeter 把關
-                PlaceSearch.search(q, mapCenter, limit = 6, allowBuiltIn = true)
+                PlaceSearch.search(q, mapCenter, limit = 6, allowBuiltIn = false)
             }
             isSearchingPlaces = false
         }
@@ -4134,6 +4231,13 @@ fun QuickAddScreen(
             merchant = place.name
             mapCenter = place.lat to place.lon
             PlaceHints.setMerchantPin(place.name, place.lat, place.lon, via = "搜尋")
+            showMerchantSheet = false
+        }
+
+        fun pickHistoryMerchant(item: HistoryMerchantEntry) {
+            haptics.confirm()
+            merchant = item.name
+            item.coords?.let { mapCenter = it }
             showMerchantSheet = false
         }
 
@@ -4261,7 +4365,100 @@ fun QuickAddScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val cleanDraft = merchantDraft.trim()
-                if (cleanDraft.isNotEmpty()) {
+                val matchedHistory = remember(cleanDraft, historyMerchants) {
+                    if (cleanDraft.isEmpty()) {
+                        emptyList()
+                    } else {
+                        historyMerchants
+                            .filter { it.name.contains(cleanDraft, ignoreCase = true) }
+                            .sortedWith(
+                                compareBy<HistoryMerchantEntry> {
+                                    when {
+                                        it.name.equals(cleanDraft, ignoreCase = true) -> 0
+                                        it.name.startsWith(cleanDraft, ignoreCase = true) -> 1
+                                        else -> 2
+                                    }
+                                }.thenByDescending { it.count }.thenByDescending { it.lastEpochMs },
+                            )
+                            .take(8)
+                    }
+                }
+                val hasExactHistoryMatch = cleanDraft.isNotEmpty() &&
+                    matchedHistory.firstOrNull()?.name?.equals(cleanDraft, ignoreCase = true) == true
+                val historyNamesLower = remember(matchedHistory) { matchedHistory.map { it.name.lowercase() }.toSet() }
+                val dedupSearchResults = remember(searchResults, historyNamesLower) {
+                    searchResults.filter { it.name.trim().lowercase() !in historyNamesLower }
+                }
+
+                // 1. PRIORITY #1 when typing: Past user-entered merchant records (0ms, 0 API tokens)
+                if (cleanDraft.isNotEmpty() && matchedHistory.isNotEmpty()) {
+                    Text(
+                        text = strings.tr("過去輸入紀錄", "Past Merchants", "過去の入力履歴"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentPrimary,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        matchedHistory.forEach { item ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressableScale(
+                                        pressedScale = 0.97f,
+                                        shape = RoundedCornerShape(14.dp),
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { pickHistoryMerchant(item) },
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (item.name.equals(cleanDraft, ignoreCase = true)) {
+                                    accentPrimary.copy(alpha = 0.16f)
+                                } else {
+                                    glassPillTint
+                                },
+                                border = BorderStroke(
+                                    0.65.dp,
+                                    if (item.name.equals(cleanDraft, ignoreCase = true)) SolidColor(accentPrimary.copy(alpha = 0.55f)) else pillGlassRim,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.coords != null) Icons.Rounded.LocationOn else Icons.Rounded.History,
+                                            contentDescription = null,
+                                            tint = if (item.coords != null) accentPrimary else sheetSubtle,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        FitText(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sheetFg,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "${item.count}×",
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        color = sheetSubtle,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Direct custom name button (placed right after exact/matching history)
+                if (cleanDraft.isNotEmpty() && !hasExactHistoryMatch) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4295,6 +4492,61 @@ fun QuickAddScreen(
                         }
                     }
                 }
+
+                // 3. Free offline/local place search results (deduplicated against matched history)
+                if (cleanDraft.isNotEmpty() && dedupSearchResults.isNotEmpty()) {
+                    Text(strings.tr("地點搜尋結果", "Search Results", "検索結果"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dedupSearchResults.forEach { place ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressableScale(
+                                        pressedScale = 0.97f,
+                                        shape = RoundedCornerShape(14.dp),
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { pickPlace(place) },
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                color = glassPillTint,
+                                border = BorderStroke(0.6.dp, pillGlassRim),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        FitText(
+                                            text = place.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = sheetFg,
+                                        )
+                                        if (place.address.isNotBlank()) {
+                                            FitText(
+                                                text = place.address,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = sheetSubtle,
+                                            )
+                                        }
+                                    }
+                                    place.meters?.let { m ->
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (m >= 1000f) "${"%.1f".format(m / 1000f)}km" else "${m.roundToInt()}m",
+                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                            color = accentPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Explicit on-demand Google Places lookup button (saves API quota!)
                 if (cleanDraft.length >= 2 && !PlaceSearch.userKey) {
                     val signedInGoogle = com.enwei.ledgerly.net.Cloud.user.value != null
                     if (signedInGoogle) {
@@ -4356,83 +4608,51 @@ fun QuickAddScreen(
                     }
                 }
 
-                if (searchResults.isNotEmpty()) {
-                    Text(strings.tr("地點搜尋結果", "Search Results", "検索結果"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        searchResults.forEach { place ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .pressableScale(
-                                        pressedScale = 0.97f,
-                                        shape = RoundedCornerShape(14.dp),
-                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                        onClick = { pickPlace(place) },
-                                    ),
-                                shape = RoundedCornerShape(14.dp),
-                                color = glassPillTint,
-                                border = BorderStroke(0.6.dp, pillGlassRim),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        FitText(
-                                            text = place.name,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = sheetFg,
-                                        )
-                                        if (place.address.isNotBlank()) {
-                                            FitText(
-                                                text = place.address,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = sheetSubtle,
-                                            )
+                // When input is empty: show top frequent/recent history FIRST, then free nearby places
+                if (cleanDraft.isEmpty()) {
+                    Text(strings.tr("常用與最近商家", "Recent Merchants", "最近の店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
+                    if (historyMerchants.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            historyMerchants.take(8).chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    pair.forEach { entry ->
+                                        MerchantPresetChip(entry.name, Modifier.weight(1f)) {
+                                            pickHistoryMerchant(entry)
                                         }
                                     }
-                                    place.meters?.let { m ->
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = if (m >= 1000f) "${"%.1f".format(m / 1000f)}km" else "${m.roundToInt()}m",
-                                            style = MaterialTheme.typography.labelSmall.tabular,
-                                            color = accentPrimary,
-                                        )
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            recentMerchants.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    pair.forEach { m ->
+                                        MerchantPresetChip(m, Modifier.weight(1f)) {
+                                            merchant = it
+                                            showMerchantSheet = false
+                                        }
                                     }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
-                } else if (nearbyPlaces.isNotEmpty()) {
-                    Text(strings.tr("附近店家", "Nearby", "近くの店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        nearbyPlaces.take(4).chunked(2).forEach { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                pair.forEach { p ->
-                                    MerchantPresetChip(p.name, Modifier.weight(1f)) {
-                                        pickPlace(p)
-                                    }
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
 
-                Text(strings.tr("常用與最近商家", "Recent Merchants", "最近の店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    recentMerchants.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            pair.forEach { m ->
-                                MerchantPresetChip(m, Modifier.weight(1f)) {
-                                    merchant = it
-                                    showMerchantSheet = false
+                    if (nearbyPlaces.isNotEmpty()) {
+                        Text(strings.tr("附近店家", "Nearby", "近くの店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            nearbyPlaces.take(4).chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    pair.forEach { p ->
+                                        MerchantPresetChip(p.name, Modifier.weight(1f)) {
+                                            pickPlace(p)
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -4781,6 +5001,13 @@ private fun QuickAddGlassOverlay(
         }
     }
 }
+
+private data class HistoryMerchantEntry(
+    val name: String,
+    val count: Int,
+    val lastEpochMs: Long,
+    val coords: Pair<Double, Double>?,
+)
 
 @Composable
 private fun MerchantPresetChip(

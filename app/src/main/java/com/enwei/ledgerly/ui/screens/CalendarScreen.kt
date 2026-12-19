@@ -78,10 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.ui.LedgerlyUiState
+import com.enwei.ledgerly.ui.UiTransaction
 import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.TransactionRow
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalScrollbar
@@ -102,6 +104,7 @@ import java.time.YearMonth
 fun CalendarScreen(
     state: LedgerlyUiState,
     onSelectPeriod: (year: Int, month: Int) -> Unit,
+    onEditTransaction: (UiTransaction) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -111,6 +114,10 @@ fun CalendarScreen(
     val masked = state.settings.privacyMask
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
+    val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f)
+    val accentPrimary = if (ext.isDark) ext.brandLime else ext.brandForest
+    val accentOnPrimary = if (ext.isDark) ext.brandForest else Color.White
 
     val ym = remember(state.selectedYear, state.selectedMonth) {
         YearMonth.of(state.selectedYear, state.selectedMonth)
@@ -293,19 +300,19 @@ fun CalendarScreen(
             )
             com.enwei.ledgerly.ui.components.HeaderGlassPill(
                 onClick = { periodPickerOpen = !periodPickerOpen },
-                tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
-                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.56f,
+                tint = glassPillTint,
+                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
             ) {
                 Text(
                     text = state.selectedPeriodLabel,
                     style = MaterialTheme.typography.labelMedium.tabular,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (ext.isDark) ext.brandLime else ext.brandForest,
+                    color = accentPrimary,
                 )
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = "Select Month",
-                    tint = if (ext.isDark) ext.brandLime else ext.brandForest,
+                    tint = accentPrimary,
                     modifier = Modifier
                         .size(15.dp)
                         .graphicsLayer { rotationZ = periodChevronRot },
@@ -392,7 +399,7 @@ fun CalendarScreen(
 
                         LiquidGlassSurface(
                             shape = RoundedCornerShape(22.dp),
-                            tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.80f),
+                            tint = glassCardTint,
                             blurRadius = 20.dp,
                             borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
                             shadowElevation = 0.dp,
@@ -542,50 +549,60 @@ fun CalendarScreen(
                                                             onClick = { selectedDay = dayNum },
                                                         )
                                                         .background(
-                                                            if (selected) ext.brandForest.copy(alpha = 0.92f) else Color.Transparent,
+                                                            if (selected) accentPrimary.copy(alpha = if (ext.isDark) 0.24f else 0.90f) else Color.Transparent,
                                                         )
                                                         .then(
-                                                            if (selected) Modifier.border(0.75.dp, ext.brandLime.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                                                            if (selected) Modifier.border(0.85.dp, accentPrimary.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
                                                             else Modifier,
                                                         )
                                                         .padding(top = 3.dp, bottom = 2.dp, start = 1.dp, end = 1.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
                                                     verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.Top),
                                                 ) {
+                                                    val selectedDayFg = if (ext.isDark) colors.onSurface else accentOnPrimary
                                                     Text(
                                                         text = dayNum.toString(),
                                                         style = MaterialTheme.typography.titleSmall.tabular.copy(fontSize = 14.sp, lineHeight = 16.sp),
                                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                                        color = if (selected) ext.brandLime else colors.onSurface,
+                                                        color = if (selected) selectedDayFg else colors.onSurface,
                                                     )
                                                     if (netMode) {
                                                         if (inc > 0.0 || exp > 0.0) {
-                                                            Text(
-                                                                text = if (masked) "•" else strings.plain(net, signed = true),
-                                                                fontSize = 9.5.sp,
-                                                                lineHeight = 10.sp,
-                                                                maxLines = 1,
-                                                                color = if (selected) Color.White else if (net >= 0) ext.success else colors.error,
+                                                            val netColor = if (selected) selectedDayFg else if (net >= 0) ext.success else colors.error
+                                                            SpoilerText(
+                                                                text = strings.plain(net, signed = true),
+                                                                masked = masked,
+                                                                style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 9.sp, lineHeight = 10.sp),
+                                                                color = netColor,
+                                                                minFontSize = 7.sp,
+                                                                contentAlignment = Alignment.Center,
+                                                                moteColor = netColor.copy(alpha = 0.88f),
                                                             )
                                                         }
                                                     } else {
                                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                             if (exp > 0.0) {
-                                                                Text(
-                                                                    text = if (masked) "•" else "-${exp.toInt()}",
-                                                                    fontSize = 9.sp,
-                                                                    lineHeight = 10.sp,
-                                                                    maxLines = 1,
-                                                                    color = if (selected) Color(0xFFFFB4AB) else colors.error,
+                                                                val expColor = if (selected) (if (ext.isDark) Color(0xFFFFB4AB) else Color(0xFFFFD6D1)) else colors.error
+                                                                SpoilerText(
+                                                                    text = "-${exp.toInt()}",
+                                                                    masked = masked,
+                                                                    style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                                                                    color = expColor,
+                                                                    minFontSize = 7.sp,
+                                                                    contentAlignment = Alignment.Center,
+                                                                    moteColor = expColor.copy(alpha = 0.88f),
                                                                 )
                                                             }
                                                             if (inc > 0.0) {
-                                                                Text(
-                                                                    text = if (masked) "•" else "+${inc.toInt()}",
-                                                                    fontSize = 9.sp,
-                                                                    lineHeight = 10.sp,
-                                                                    maxLines = 1,
-                                                                    color = if (selected) ext.brandLime else ext.success,
+                                                                val incColor = if (selected) (if (ext.isDark) ext.brandLime else Color(0xFFD9FFCA)) else ext.success
+                                                                SpoilerText(
+                                                                    text = "+${inc.toInt()}",
+                                                                    masked = masked,
+                                                                    style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                                                                    color = incColor,
+                                                                    minFontSize = 7.sp,
+                                                                    contentAlignment = Alignment.Center,
+                                                                    moteColor = incColor.copy(alpha = 0.88f),
                                                                 )
                                                             }
                                                         }
@@ -648,9 +665,8 @@ fun CalendarScreen(
                                         color = if (selectedDayNet >= 0) ext.success else colors.error,
                                     )
                                 } else {
-                                    val isCalZh = strings.locale.name.startsWith("ZH")
                                     Text(
-                                        text = if (isCalZh) "${selectedDayTx.size} 筆" else "${selectedDayTx.size} items",
+                                        text = strings.tr("${selectedDayTx.size} 筆", "${selectedDayTx.size} items", "${selectedDayTx.size} 件"),
                                         style = MaterialTheme.typography.labelLarge.tabular,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -664,7 +680,7 @@ fun CalendarScreen(
             // Selected Day Ledger (Balanced compact empty card matching side margins, or Scrollbar Transaction List)
             if (!state.isLoaded) {
                 FrostedFlowLoadingCard(
-                    caption = if (strings.locale.name.startsWith("ZH")) "載入日曆明細中…" else "Loading calendar entries…",
+                    caption = strings.tr("載入日曆明細中…", "Loading calendar entries…", "カレンダー明細を読み込み中…"),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             } else if (selectedDayTx.isEmpty()) {
@@ -687,9 +703,9 @@ fun CalendarScreen(
                     }
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.CalendarToday,
-                        title = if (strings.locale.name.startsWith("ZH")) "當日尚無紀錄" else "No entries on this day",
-                        description = if (strings.locale.name.startsWith("ZH")) "點選右下角 + 即可快速記帳，或點選上方有紀錄的日期檢視明細。" else "Tap + to record a transaction, or pick a highlighted day above.",
-                        shimmerHint = if (strings.locale.name.startsWith("ZH")) "點選其他高亮日期可切換檢視" else "Select any marked date above",
+                        title = strings.tr("當日尚無紀錄", "No entries on this day", "この日の記録はありません"),
+                        description = strings.tr("點選右下角 + 即可快速記帳，或點選上方有紀錄的日期檢視明細。", "Tap + to record a transaction, or pick a highlighted day above.", "右下の＋で記録するか、印のある日付を選択してください。"),
+                        shimmerHint = strings.tr("點選其他高亮日期可切換檢視", "Select any marked date above", "印のある日付を選択"),
                         fillHeight = false,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -736,7 +752,11 @@ fun CalendarScreen(
                     }
                     itemsIndexed(selectedDayTx, key = { _, tx -> tx.id }) { idx, tx ->
                         Column {
-                            TransactionRow(tx = tx, masked = masked)
+                            TransactionRow(
+                                tx = tx,
+                                masked = masked,
+                                onClick = { onEditTransaction(tx) },
+                            )
                             if (idx < selectedDayTx.lastIndex) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(start = 52.dp),

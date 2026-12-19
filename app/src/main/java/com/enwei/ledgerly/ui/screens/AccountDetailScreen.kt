@@ -433,14 +433,33 @@ fun AccountDetailScreen(
                                 val used = kotlin.math.abs(minOf(selectedAcc.balance, 0.0))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(
-                                            strings.tr("可用額度 ", "Available ", "利用可能 ") + if (masked) "••••" else strings.money(limit - used),
-                                            style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurface,
-                                        )
-                                        Text(
-                                            strings.tr("額度 ", "Limit ", "限度額 ") + if (masked) "••••" else strings.compact(limit),
-                                            style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurfaceVariant,
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                strings.tr("可用額度", "Available", "利用可能"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.onSurface,
+                                            )
+                                            SpoilerMoneyText(
+                                                amount = limit - used,
+                                                masked = masked,
+                                                style = MaterialTheme.typography.labelMedium.tabular,
+                                                color = colors.onSurface,
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                strings.tr("額度", "Limit", "限度額"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            SpoilerMoneyText(
+                                                amount = limit,
+                                                masked = masked,
+                                                compact = true,
+                                                style = MaterialTheme.typography.labelMedium.tabular,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                     androidx.compose.material3.LinearProgressIndicator(
                                         progress = { (used / limit).toFloat().coerceIn(0f, 1f) },

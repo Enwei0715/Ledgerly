@@ -28,6 +28,14 @@
 -keep class net.zetetic.** { *; }
 -dontwarn net.zetetic.**
 
+# MapLibre Native Android SDK (OpenFreeMap vector + 3D buildings)
+-dontwarn org.maplibre.**
+-keep class org.maplibre.android.** { *; }
+
+# ONNX Runtime Android（本地 Edge AI 通知辨識）
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
 # R8 的最佳化把 Repository.ingestNotification（大型 suspend 函式）編譯成 Android 無法驗證的程式碼，2.3.9 一開就閃退（VerifyError）。
 # 關閉最佳化（仍保留縮減與混淆）。
 -dontoptimize

@@ -48,9 +48,29 @@ suspend fun Repository.previewNotification(
         return (enabled && broker != null) to lines.joinToString("\n")
     }
     var aiParsed = aiOverride != null
-    val p = aiOverride ?: parseNotice(learned, pkg, title, text)
-        ?: (if (!aiHandled && enabled && com.enwei.ledgerly.net.GroqAi.enabled) com.enwei.ledgerly.net.GroqAi.parseNotification(title, text)?.also { aiParsed = true } else null)
-        ?: return false to "看不出是交易（找不到金額，或沒有「消費／付款／入帳」等字樣）。若這是交易通知，按「設定辨識方式」。"
+    var edgeNote: String? = null
+    var p = aiOverride ?: parseNotice(learned, pkg, title, text)
+    if (p == null && !aiHandled && !isRedacted(text)) {
+        when (val d = com.enwei.ledgerly.net.EdgeNotifClient.classify(pkg, title, text, s.baseCurrency)) {
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Parsed -> {
+                p = d.transaction
+                aiParsed = true
+                edgeNote = "（本地 Edge AI 判讀：${d.intent} · ${(d.confidence * 100).toInt()}%，先放入「待確認」）"
+            }
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Ignored -> {
+                if (d.confidence >= 0.85f) {
+                    return false to "本地 Edge AI 判讀為非交易通知（信心 ${(d.confidence * 100).toInt()}%）"
+                }
+            }
+            else -> Unit
+        }
+    }
+    if (p == null && !aiHandled && enabled && com.enwei.ledgerly.net.GroqAi.enabled) {
+        p = com.enwei.ledgerly.net.GroqAi.parseNotification(title, text)?.also { aiParsed = true }
+    }
+    if (p == null) {
+        return false to "看不出是交易（找不到金額，或沒有「消費／付款／入帳」等字樣）。若這是交易通知，按「設定辨識方式」。"
+    }
     val accounts = db.accounts().all().filter { !it.archived }
     val raw0 = listOfNotNull(title, text).joinToString("\n")
     val account = resolveAccount(pkg, p, raw0, learned, bankSrc, accounts)
@@ -90,7 +110,7 @@ suspend fun Repository.previewNotification(
         "$what ${Money.format(p.amountMinor, p.currency)} ${p.currency}",
         "帳戶：${account?.name ?: "（未指定，請設定預設帳戶）"}" + (p.cardLast4?.let { "（卡號末四碼 $it）" } ?: ""),
         p.merchant?.let { "商家：$it" + (aiName?.let { n -> " → AI 命名「$n」" } ?: "") },
-        if (aiParsed) "（規則看不懂，由 AI 判讀；記帳時放到「待確認」，確認後會自動學會這種格式）" else null,
+        edgeNote ?: if (aiParsed) "（規則看不懂，由 AI 判讀；記帳時放到「待確認」，確認後會自動學會這種格式）" else null,
         "分類：" + (cat ?: "無法判斷（沒有商家名稱或沒有相似紀錄），記帳後可在通知上一鍵選分類"),
         p.occurredAt?.let { "交易時間：${it.toLocalDate()} ${"%02d:%02d".format(it.hour, it.minute)}" },
         learned?.let { l -> "（依你教過的格式辨識：${l.label}" + (l.toAccountId?.let { id -> accounts.firstOrNull { it.id == id }?.let { a -> if (l.parsedKind == ParsedKind.TRANSFER_IN) "，從「${a.name}」" else "，到「${a.name}」" } } ?: "") + "）" },
@@ -313,8 +333,29 @@ private suspend fun Repository.classifyNotificationBatch(notices: List<Repositor
         if (!enabled) return@mapIndexedNotNull null
         Triple(index, notice.title, notice.text)
     }
-    return if (candidates.isNotEmpty()) com.enwei.ledgerly.net.GroqAi.parseNotificationBatch(candidates)
-    else com.enwei.ledgerly.net.GroqAi.NotificationBatchResult(emptyMap(), emptySet())
+    val edgeParsed = HashMap<Int, ParsedTransaction>()
+    val edgeHandled = HashSet<Int>()
+    val groqCandidates = ArrayList<Triple<Int, String?, String?>>()
+    for (cand in candidates) {
+        val (idx, title, text) = cand
+        val pkg = notices[idx].pkg
+        when (val d = com.enwei.ledgerly.net.EdgeNotifClient.classify(pkg, title, text, s.baseCurrency)) {
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Parsed -> {
+                edgeParsed[idx] = d.transaction
+                edgeHandled += idx
+            }
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Ignored -> {
+                if (d.confidence >= 0.85f) edgeHandled += idx else groqCandidates += cand
+            }
+            else -> groqCandidates += cand
+        }
+    }
+    val groq = if (groqCandidates.isNotEmpty()) com.enwei.ledgerly.net.GroqAi.parseNotificationBatch(groqCandidates)
+        else com.enwei.ledgerly.net.GroqAi.NotificationBatchResult(emptyMap(), emptySet())
+    return com.enwei.ledgerly.net.GroqAi.NotificationBatchResult(
+        parsed = edgeParsed + groq.parsed,
+        handled = edgeHandled + groq.handled,
+    )
 }
 
 private fun amountInText(text: String, minor: Long): Boolean =
@@ -406,7 +447,20 @@ suspend fun Repository.ingestNotification(
     }
     var parsed = if (fill != null) null else aiOverride ?: parseNotice(learned, pkg, title, text)
     var aiParsed = aiOverride != null
-    if (fill == null && parsed == null && !aiHandled && enabled && !isRedacted(text) && com.enwei.ledgerly.net.GroqAi.enabled) {
+    var edgeIgnored = false
+    if (fill == null && parsed == null && !aiHandled && enabled && !isRedacted(text)) {
+        when (val d = com.enwei.ledgerly.net.EdgeNotifClient.classify(pkg, title, text, s.baseCurrency)) {
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Parsed -> {
+                parsed = d.transaction
+                aiParsed = true
+            }
+            is com.enwei.ledgerly.core.edge.EdgeNotifDecoder.EdgeDecision.Ignored -> {
+                if (d.confidence >= 0.85f) edgeIgnored = true
+            }
+            else -> Unit
+        }
+    }
+    if (fill == null && parsed == null && !edgeIgnored && !aiHandled && enabled && !isRedacted(text) && com.enwei.ledgerly.net.GroqAi.enabled) {
         parsed = com.enwei.ledgerly.net.GroqAi.parseNotification(title, text)
         aiParsed = parsed != null
     }
@@ -415,6 +469,7 @@ suspend fun Repository.ingestNotification(
         val promoLike = NotificationParser.isPromo(listOfNotNull(title, text).joinToString("\n"))
         if (enabled) {
             val result = when {
+                edgeIgnored -> "EDGE_IGNORE"
                 !online && com.enwei.ledgerly.net.GroqAi.enabled && !isRedacted(text) && !promoLike -> "OFFLINE"
                 promoLike -> "PROMO"
                 else -> "UNPARSED"

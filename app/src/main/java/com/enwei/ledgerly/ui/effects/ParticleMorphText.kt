@@ -29,6 +29,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -54,11 +57,14 @@ fun ParticleMorphText(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    autoFit: Boolean = true,
+    minFontSize: TextUnit = 10.sp,
 ) {
     val density = LocalDensity.current
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var settledText by remember { mutableStateOf(text) }
     var outgoingText by remember { mutableStateOf(text) }
+    var fittedStyle by remember(settledText, style) { mutableStateOf(style) }
     val progress = remember { Animatable(1f) }
 
     val baseTypeface = remember(style.fontWeight) {
@@ -110,19 +116,31 @@ fun ParticleMorphText(
         if (isMorphing && outAlpha > 0.005f) {
             Text(
                 text = outgoingText,
-                style = style,
+                style = fittedStyle,
                 color = color,
                 maxLines = maxLines,
+                softWrap = maxLines > 1,
                 overflow = overflow,
                 modifier = Modifier.graphicsLayer { alpha = outAlpha },
             )
         }
         Text(
             text = settledText,
-            style = style,
+            style = fittedStyle,
             color = color,
             maxLines = maxLines,
+            softWrap = maxLines > 1,
             overflow = overflow,
+            onTextLayout = { result ->
+                if (autoFit && maxLines == 1 && result.didOverflowWidth) {
+                    val sz = fittedStyle.fontSize
+                    if (sz.isSpecified && sz.value > minFontSize.value + 0.1f) {
+                        fittedStyle = fittedStyle.copy(
+                            fontSize = (sz.value * 0.92f).coerceAtLeast(minFontSize.value).sp,
+                        )
+                    }
+                }
+            },
             modifier = Modifier.graphicsLayer { alpha = inAlpha },
         )
 

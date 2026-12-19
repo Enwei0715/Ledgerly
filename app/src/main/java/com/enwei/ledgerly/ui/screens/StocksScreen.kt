@@ -220,19 +220,21 @@ fun StocksScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(3) } // 0 根、1 搜尋框、2 推薦清單
     var searchFocused by remember { mutableStateOf(false) }
-    var stockSearchActive by remember { mutableStateOf(false) }
-    val isStockSearchMode = selectedTab != 2 && (stockSearchActive || searchFocused || searchQuery.isNotBlank())
+    var searchActive by remember { mutableStateOf(false) }
+    val isAnySearchFocused = searchActive || searchFocused || searchQuery.isNotBlank()
+    val isStockSearchMode = selectedTab != 2 && isAnySearchFocused
+    val isNewsSearchMode = selectedTab == 2 && isAnySearchFocused
     val exitStockSearch: () -> Unit = {
         searchQuery = ""
-        stockSearchActive = false
-        searchFocusManager.clearFocus()
+        searchActive = false
+        searchFocusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
-    BackHandler(enabled = isStockSearchMode) {
+    BackHandler(enabled = isAnySearchFocused) {
         exitStockSearch()
     }
-    LaunchedEffect(stockSearchActive) {
-        if (stockSearchActive && selectedTab != 2) {
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
             searchFocusRequester.requestFocus()
             keyboardController?.show()
         }
@@ -336,10 +338,17 @@ fun StocksScreen(
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val root = searchCoords[0]
                             if (searchFocused && root != null && root.isAttached && selectedTab == 2) {
-                                val inside = listOf(searchCoords[1], searchCoords[2]).any { c ->
-                                    c != null && c.isAttached && root.localBoundingBoxOf(c).contains(down.position)
+                                val insideSearch = searchCoords[1]?.let { c ->
+                                    c.isAttached && root.localBoundingBoxOf(c).contains(down.position)
+                                } == true
+                                val insideResults = searchCoords[2]?.let { c ->
+                                    c.isAttached && root.localBoundingBoxOf(c).contains(down.position)
+                                } == true
+                                if (!insideSearch && !insideResults) {
+                                    searchActive = false
+                                    searchFocusManager.clearFocus()
+                                    keyboardController?.hide()
                                 }
-                                if (!inside) searchFocusManager.clearFocus()
                             }
                         }
                     }
@@ -435,7 +444,7 @@ fun StocksScreen(
                 val pctStr = String.format("%+.2f%%", state.portfolioGainPct)
                 val gainStr = strings.money(gain, signed = true, masked = masked)
                 AnimatedVisibility(
-                    visible = !isStockSearchMode,
+                    visible = !isAnySearchFocused,
                     enter = expandVertically(tween(200)) + fadeIn(tween(180)),
                     exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
                 ) {
@@ -800,32 +809,54 @@ fun StocksScreen(
                                 }
                             }
                             if (segments.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(24.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    segments.forEach { (label, weightVal, colorPair) ->
-                                        val (bg, fg) = colorPair
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(weightVal.coerceAtLeast(32f))
-                                                .fillMaxHeight()
-                                                .clip(CircleShape)
-                                                .background(bg),
+                                if (masked) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(24.dp)
+                                            .clip(CircleShape)
+                                            .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.08f else 0.09f))
+                                            .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SpoilerText(
+                                            text = "████████████████████████",
+                                            masked = true,
+                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                            color = colors.onSurface,
                                             contentAlignment = Alignment.Center,
-                                        ) {
-                                            SpoilerText(
-                                                text = label,
-                                                masked = masked,
-                                                style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                                                color = fg,
+                                            moteColor = colors.onSurface.copy(alpha = 0.72f),
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(24.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        segments.forEach { (label, weightVal, colorPair) ->
+                                            val (bg, fg) = colorPair
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(weightVal.coerceAtLeast(32f))
+                                                    .fillMaxHeight()
+                                                    .clip(CircleShape)
+                                                    .background(bg),
                                                 contentAlignment = Alignment.Center,
-                                                minFontSize = 9.sp,
-                                                moteColor = fg.copy(alpha = 0.88f),
-                                                modifier = Modifier.padding(horizontal = 8.dp),
-                                            )
+                                            ) {
+                                                SpoilerText(
+                                                    text = label,
+                                                    masked = false,
+                                                    style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                                    color = fg,
+                                                    contentAlignment = Alignment.Center,
+                                                    minFontSize = 9.sp,
+                                                    moteColor = fg.copy(alpha = 0.88f),
+                                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -926,7 +957,7 @@ fun StocksScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = hPad)
-                        .padding(top = if (isStockSearchMode) 6.dp else 0.dp),
+                        .padding(top = if (isAnySearchFocused) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -944,7 +975,7 @@ fun StocksScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            if (selectedTab != 2) stockSearchActive = true
+                            searchActive = true
                             searchFocusRequester.requestFocus()
                             keyboardController?.show()
                         },
@@ -959,7 +990,7 @@ fun StocksScreen(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Search",
-                            tint = colors.onSurfaceVariant,
+                            tint = if (isAnySearchFocused) accentPrimary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                         Box(
@@ -968,7 +999,11 @@ fun StocksScreen(
                         ) {
                             if (searchQuery.isEmpty()) {
                                 FitText(
-                                    text = strings.tr("搜尋台美日韓股代號", "Search TW/US/JP/KR stocks", "台湾／米国／日本／韓国の銘柄を検索"),
+                                    text = if (selectedTab == 2) {
+                                        strings.tr("搜尋新聞關鍵字、題材或代號", "Search news, topics, or tickers", "ニュース・テーマ・銘柄を検索")
+                                    } else {
+                                        strings.tr("搜尋台美日韓股代號", "Search TW/US/JP/KR stocks", "台湾／米国／日本／韓国の銘柄を検索")
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -984,7 +1019,7 @@ fun StocksScreen(
                                     .focusRequester(searchFocusRequester)
                                     .onFocusChanged { f ->
                                         searchFocused = f.isFocused
-                                        if (f.isFocused && selectedTab != 2) stockSearchActive = true
+                                        if (f.isFocused) searchActive = true
                                     },
                             )
                         }
@@ -1006,7 +1041,7 @@ fun StocksScreen(
                         }
                     }
                 }
-                AnimatedVisibility(visible = isStockSearchMode) {
+                AnimatedVisibility(visible = isAnySearchFocused) {
                     Text(
                         text = strings.tr("取消", "Cancel", "キャンセル"),
                         style = MaterialTheme.typography.labelLarge,
@@ -1263,8 +1298,8 @@ fun StocksScreen(
                                             onClick = {
                                                 searchFocusManager.clearFocus(force = true)
                                                 keyboardController?.hide()
-                                                stockSearchActive = false
-                                                if (index != 2) searchQuery = ""
+                                                searchActive = false
+                                                searchQuery = ""
                                                 selectedTab = index
                                             },
                                         ),
@@ -1283,8 +1318,11 @@ fun StocksScreen(
                 }
 
                 // Dynamic Feather List Stage below Tabs
+                val listImeBottomDp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                val listBottomPad = if (isNewsSearchMode && listImeBottomDp > 40.dp) listImeBottomDp + 16.dp else bottomClearance
                 Box(
                     modifier = Modifier
+                        .onGloballyPositioned { if (selectedTab == 2) searchCoords[2] = it }
                         .weight(1f)
                         .fillMaxWidth()
                         .nestedScroll(stocksNestedScroll)
@@ -1299,7 +1337,7 @@ fun StocksScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 10.dp, bottom = bottomClearance),
+                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 10.dp, bottom = listBottomPad),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         when (selectedTab) {
@@ -1354,10 +1392,10 @@ fun StocksScreen(
                                                         style = MaterialTheme.typography.labelMedium,
                                                         color = colors.onSurfaceVariant,
                                                     )
-                                                    Text(
-                                                        text = strings.money(totalDiv, masked = masked),
-                                                        style = MaterialTheme.typography.titleLarge.tabular,
-                                                        fontWeight = FontWeight.Bold,
+                                                    SpoilerMoneyText(
+                                                        amount = totalDiv,
+                                                        masked = masked,
+                                                        style = MaterialTheme.typography.titleLarge.tabular.copy(fontWeight = FontWeight.Bold),
                                                         color = colors.onSurface,
                                                     )
                                                 }
@@ -1447,11 +1485,15 @@ fun StocksScreen(
                                     }
                                 }
                                 item {
-                                    val filterLabels = if (isZh) {
-                                        listOf("全部", "持股相關", "自選相關", "台股", "美股", "日韓", "我的關注")
-                                    } else {
-                                        listOf("All", "Holdings", "Watchlist", "TW", "US", "JP/KR", "Following")
-                                    }
+                                    val filterLabels = listOf(
+                                        strings.tr("全部", "All", "すべて"),
+                                        strings.tr("持股相關", "Holdings", "保有"),
+                                        strings.tr("自選相關", "Watchlist", "注目"),
+                                        strings.tr("台股", "TW", "台湾"),
+                                        strings.tr("美股", "US", "米国"),
+                                        strings.tr("日韓", "JP/KR", "日韓"),
+                                        strings.tr("我的關注", "Following", "フォロー"),
+                                    )
                                     com.enwei.ledgerly.ui.components.ScrollHintRow(
                                         modifier = Modifier
                                             .fillMaxWidth(),
@@ -1508,9 +1550,17 @@ fun StocksScreen(
                                 } else {
                                     item {
                                         Text(
-                                            text = strings.tr("最近 3 天 · 共 ${filteredNews.size} 則，和你有關的排在前面", "Last 3 days · ${filteredNews.size}, yours first", "直近 3 日 · ${filteredNews.size} 件"),
+                                            text = if (newsQ.isNotBlank()) {
+                                                strings.tr(
+                                                    "新聞搜尋「$newsQ」· 找到 ${filteredNews.size} 則",
+                                                    "News matching \"$newsQ\" · ${filteredNews.size}",
+                                                    "「$newsQ」のニュース · ${filteredNews.size} 件",
+                                                )
+                                            } else {
+                                                strings.tr("最近 3 天 · 共 ${filteredNews.size} 則，和你有關的排在前面", "Last 3 days · ${filteredNews.size}, yours first", "直近 3 日 · ${filteredNews.size} 件")
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant,
+                                            color = if (newsQ.isNotBlank()) accentPrimary else colors.onSurfaceVariant,
                                             modifier = Modifier.padding(start = 4.dp),
                                         )
                                     }
@@ -2105,13 +2155,13 @@ private fun StockHoldingCard(
                         style = MaterialTheme.typography.titleSmall.tabular,
                         color = colors.onSurface,
                     )
-                    Text(
-                        text = if (masked) "••%" else String.format("%+.1f%%", stock.unrealizedPct),
-                        style = MaterialTheme.typography.labelSmall.tabular,
+                    SpoilerText(
+                        text = String.format("%+.1f%%", stock.unrealizedPct),
+                        masked = masked,
+                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
                         color = gainColor,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
+                        contentAlignment = Alignment.CenterEnd,
+                        moteColor = gainColor.copy(alpha = 0.88f),
                     )
                 }
             }
@@ -2131,10 +2181,12 @@ private fun StockHoldingCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    SpoilerText(
                         text = "${stock.shares.toInt()} ${strings.tr("股", "sh", "株")}",
+                        masked = masked,
                         style = MaterialTheme.typography.labelSmall.tabular,
                         color = colors.onSurfaceVariant,
+                        moteColor = colors.onSurfaceVariant.copy(alpha = 0.85f),
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2145,11 +2197,11 @@ private fun StockHoldingCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                         )
-                        Text(
-                            text = strings.money(stock.avgCost),
+                        SpoilerMoneyText(
+                            amount = stock.avgCost,
+                            masked = masked,
                             style = MaterialTheme.typography.labelSmall.tabular,
                             color = colors.onSurface,
-                            maxLines = 1,
                         )
                     }
                 }

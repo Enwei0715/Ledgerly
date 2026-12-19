@@ -110,6 +110,7 @@ import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SheetScaffold
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalScrollbar
 import com.enwei.ledgerly.ui.effects.FrostedGlassCard
@@ -302,7 +303,12 @@ fun StockDetailScreen(
                     )
                 }
 
-                val timeframes = if (isZh) listOf("分K", "日K", "週K", "月K") else listOf("15m", "Day", "Week", "Month")
+                val timeframes = listOf(
+                    strings.tr("分K", "15m", "15分"),
+                    strings.tr("日K", "Day", "日足"),
+                    strings.tr("週K", "Week", "週足"),
+                    strings.tr("月K", "Month", "月足"),
+                )
                 val menuOffsetY = (klineChipsBottomWinY - overlayTopWinY + with(density) { 6.dp.toPx() })
                     .roundToInt()
                     .coerceAtLeast(0)
@@ -477,8 +483,8 @@ fun StockDetailScreen(
                 ) {
                     LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
-                    tint = colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.90f else 0.94f),
-                    blurRadius = 20.dp,
+                    tint = if (ext.isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.78f),
+                    blurRadius = 22.dp,
                     borderHighlightAlpha = glassBorderAlpha,
                     shadowElevation = 0.dp,
                     modifier = Modifier
@@ -704,10 +710,10 @@ fun StockDetailScreen(
                                                 color = if (isTwLimitUp) limitUpBg else limitDownBg,
                                             ) {
                                                 Text(
-                                                    text = if (isZh) {
-                                                        if (isTwLimitUp) "漲停" else "跌停"
+                                                    text = if (isTwLimitUp) {
+                                                        strings.tr("漲停", "Limit Up", "ストップ高")
                                                     } else {
-                                                        if (isTwLimitUp) "Limit Up" else "Limit Down"
+                                                        strings.tr("跌停", "Limit Down", "ストップ安")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
@@ -777,12 +783,12 @@ fun StockDetailScreen(
                                         ),
                                         Triple(
                                             strings.tr("持有市值", "Market Value", "評価額"),
-                                            strings.money(stock.marketValue, masked = masked),
+                                            strings.money(stock.marketValue, masked = false),
                                             colors.onSurface,
                                         ),
                                         Triple(
                                             strings.tr("未實現損益", "Unrealized", "含み損益"),
-                                            strings.money(stock.unrealized, signed = true, masked = masked),
+                                            strings.money(stock.unrealized, signed = true, masked = false),
                                             gainColor,
                                         ),
                                     ).forEach { (tileTitle, tileVal, tileColor) ->
@@ -805,11 +811,13 @@ fun StockDetailScreen(
                                                     color = colors.onSurfaceVariant,
                                                     maxLines = 1,
                                                 )
-                                                FitText(
+                                                SpoilerText(
                                                     text = tileVal,
-                                                    style = MaterialTheme.typography.labelMedium.tabular,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    masked = masked,
+                                                    style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.SemiBold),
                                                     color = tileColor,
+                                                    contentAlignment = Alignment.Center,
+                                                    moteColor = tileColor.copy(alpha = 0.85f),
                                                 )
                                             }
                                         }
@@ -853,7 +861,12 @@ fun StockDetailScreen(
                         barsLoading = false
                     }
 
-                    val timeframes = if (isZh) listOf("分K", "日K", "週K", "月K") else listOf("15m", "Day", "Week", "Month")
+                    val timeframes = listOf(
+                    strings.tr("分K", "15m", "15分"),
+                    strings.tr("日K", "Day", "日足"),
+                    strings.tr("週K", "Week", "週足"),
+                    strings.tr("月K", "Month", "月足"),
+                )
 
                     val candles = remember(fetchedBars, basePts, timeframeIdx, stock.price, stock.ticker) {
                         val real = fetchedBars
@@ -1678,14 +1691,17 @@ fun StockDetailScreen(
                                     DetailStatRow(
                                         strings.tr("平均成本", "Avg Cost", "平均取得単価"),
                                         if (stock.avgCost > 0.0) strings.price(stock.avgCost) else "—",
+                                        masked = masked && stock.avgCost > 0.0,
                                     )
                                     DetailStatRow(
                                         strings.costBasis,
-                                        strings.money(stock.costBasis, masked = masked),
+                                        strings.money(stock.costBasis, masked = false),
+                                        masked = masked,
                                     )
                                     DetailStatRow(
                                         strings.ytdDividends,
-                                        strings.money(stock.dividends, masked = masked),
+                                        strings.money(stock.dividends, masked = false),
+                                        masked = masked,
                                     )
                                 }
                             }
@@ -2029,14 +2045,22 @@ fun StockDetailScreen(
 }
 
 @Composable
-private fun DetailStatRow(label: String, value: String) {
+private fun DetailStatRow(label: String, value: String, masked: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        Text(text = value, style = MaterialTheme.typography.bodyMedium.tabular, color = colors.onSurface)
+        SpoilerText(
+            text = value,
+            masked = masked,
+            style = MaterialTheme.typography.bodyMedium.tabular,
+            color = colors.onSurface,
+            contentAlignment = Alignment.CenterEnd,
+            moteColor = colors.onSurface.copy(alpha = 0.85f),
+        )
     }
 }
 

@@ -148,7 +148,7 @@ fun AccountEditorModal(
     var expandTypePicker by remember(editing?.id) { mutableStateOf(!isEditMode) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val typeOptions = remember(isZh) {
+    val typeOptions = remember(strings.languageCode) {
         listOf(
             AccountType.BANK to strings.tr("銀行帳戶", "Bank", "銀行口座"),
             AccountType.CASH to strings.tr("現金", "Cash", "現金"),

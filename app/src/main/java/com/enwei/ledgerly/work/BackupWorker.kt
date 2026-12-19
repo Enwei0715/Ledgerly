@@ -23,13 +23,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val force = inputData.getBoolean("force", false)
         val changed = inputData.getBoolean("changed", false)
-        // Google 雲端備份（登入 App 帳號後開啟）：約每天一次；授權失效時通知使用者開 App 重新授權
+        // Google 雲端備份（登入 App 帳號後開啟）：資料變動或定期執行；授權失效時通知使用者開 App 重新授權
         val drive = com.enwei.ledgerly.net.DriveBackup
-        // 資料變動觸發時多一道保護：這台裝置從沒成功備份過（例如新手機還沒還原）或本機沒有任何交易，
-        // 就不上傳，免得用空帳本蓋掉雲端那份
-        val changeSafe = !changed || (drive.state.value.last > 0 && LedgerlyApp.repo.db.txns().all().isNotEmpty())
-        if (drive.due() || (force && changeSafe && drive.state.value.enabled && com.enwei.ledgerly.net.Cloud.user.value != null)) {
-            val dr = drive.backupNow(applicationContext)
+        val shouldBackup = if (changed) true else (drive.due() || (force && drive.state.value.enabled && com.enwei.ledgerly.net.Cloud.user.value != null))
+        if (shouldBackup) {
+            val dr = if (changed) drive.backupAfterChange(applicationContext) else drive.backupNow(applicationContext)
             val st = drive.state.value
             if (dr.isFailure && (st.needsAuth || System.currentTimeMillis() - st.last > 3 * 24 * 3600_000L))
                 com.enwei.ledgerly.notify.AppNotices.post(applicationContext, com.enwei.ledgerly.notify.NoticeKind.BACKUP, 9341,
@@ -86,16 +84,24 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
 
         /**
-         * 資料有變動（新增／修改／刪除交易、帳戶、分類、週期）後呼叫：
-         * 等 90 秒沒有新變動才備份一次（連續記多筆只備份一次），雲端與檔案備份都跑。
+         * 資料有變動（新增／修改／刪除交易、帳戶、分類、週期、股票）後呼叫：
+         * 等 25 秒沒有新變動就備份一次（前景即時上傳失敗時作為背景有網路保底）。
          */
         fun runAfterChange(context: Context) {
+            val constraints = androidx.work.Constraints.Builder()
+                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                .build()
             val req = OneTimeWorkRequestBuilder<BackupWorker>()
-                .setInitialDelay(90, TimeUnit.SECONDS)
+                .setInitialDelay(25, TimeUnit.SECONDS)
+                .setConstraints(constraints)
                 .setInputData(androidx.work.workDataOf("force" to true, "changed" to true))
                 .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("auto-backup-change", ExistingWorkPolicy.REPLACE, req)
+        }
+
+        fun cancelPendingChange(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork("auto-backup-change")
         }
 
         fun runNow(context: Context) {

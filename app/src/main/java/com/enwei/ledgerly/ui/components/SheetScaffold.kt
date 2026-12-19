@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -119,6 +120,7 @@ import com.enwei.ledgerly.ui.effects.LiquidGlassBackdrop
 import com.enwei.ledgerly.ui.effects.LiquidGlassContext
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.ParticleMorphText
 import com.enwei.ledgerly.ui.effects.LocalLiquidGlassContext
 import com.enwei.ledgerly.ui.effects.LocalModalBlurCoordinator
 import com.enwei.ledgerly.ui.effects.ambientGlassCanvas
@@ -697,6 +699,7 @@ fun SheetScaffold(
                 modifier = if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize(),
             ) {
                 LiquidGlassBackdrop(
+                    active = overlayActive || overlayBlurFraction > 0.01f,
                     modifier = if (useWrapHeight) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.fillMaxSize(),
                 ) { overlayBackdropMod ->
                     // Full-bleed blurred background + body layer (starts at y = 0 behind Header so
@@ -839,13 +842,15 @@ fun SheetScaffold(
                                             )
                                             .padding(vertical = 4.dp),
                                     ) {
-                                        FitText(
+                                        ParticleMorphText(
                                             text = title,
                                             style = MaterialTheme.typography.headlineLarge.copy(
                                                 fontSize = 24.sp,
                                                 lineHeight = 30.sp,
                                             ),
                                             color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Icon(
@@ -858,13 +863,15 @@ fun SheetScaffold(
                                         )
                                     }
                                 } else {
-                                    FitText(
+                                    ParticleMorphText(
                                         text = title,
                                         style = MaterialTheme.typography.headlineLarge.copy(
                                             fontSize = 24.sp,
                                             lineHeight = 30.sp,
                                         ),
                                         color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                 }
@@ -1340,6 +1347,8 @@ fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     confirmLabel: String = com.enwei.ledgerly.ui.tr("刪除"),
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -1349,20 +1358,96 @@ fun ConfirmDeleteDialog(
         containerColor = themedPanel(0.86f, 0.92f),
         scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.56f else 0.32f),
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             SheetTitle(title = title, subtitle = message)
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) { Text(com.enwei.ledgerly.ui.tr("取消"), color = colors.onSurface) }
-                androidx.compose.material3.Button(
-                    onClick = { onConfirm(); onDismiss() },
-                    shape = CircleShape,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) { Text(confirmLabel, fontWeight = FontWeight.SemiBold) }
+            if (secondaryLabel != null && onSecondary != null) {
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.Button(
+                        onClick = { onConfirm(); onDismiss() },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f).height(46.dp),
+                        ) {
+                            Text(
+                                text = com.enwei.ledgerly.ui.tr("取消"),
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = { onSecondary(); onDismiss() },
+                            shape = CircleShape,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface,
+                            ),
+                            modifier = Modifier.weight(1f).height(46.dp),
+                        ) {
+                            Text(
+                                text = secondaryLabel,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(
+                            text = com.enwei.ledgerly.ui.tr("取消"),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = { onConfirm(); onDismiss() },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1453,13 +1538,15 @@ fun GlassAlertDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 420.dp),
             shape = shape,
-            color = com.enwei.ledgerly.ui.components.themedPanel(0.84f, 0.90f),
+            color = com.enwei.ledgerly.ui.components.themedPanel(0.92f, 0.96f),
+            contentColor = colors.onSurface,
             border = BorderStroke(
                 0.95.dp,
                 rimBrush,
             ),
             shadowElevation = if (ext.isDark) 10.dp else 14.dp,
         ) {
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1494,6 +1581,7 @@ fun GlassAlertDialog(
                     dismissButton?.invoke()
                     confirmButton()
                 }
+            }
             }
         }
         }
@@ -1578,11 +1666,15 @@ fun GlassSegmentedControl(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        FitText(
+                        ParticleMorphText(
                             text = label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 14.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
                             color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

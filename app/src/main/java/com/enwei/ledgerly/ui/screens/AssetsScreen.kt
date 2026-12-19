@@ -571,6 +571,25 @@ fun AssetsScreen(
                                                         // 空的軌道也有一圈細框，淺色背景上才看得出來
                                                         .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                                                 )
+                                            } else if (masked) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.08f else 0.09f))
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    SpoilerText(
+                                                        text = "████████████████████████",
+                                                        masked = true,
+                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                        color = colors.onSurface,
+                                                        contentAlignment = Alignment.Center,
+                                                        moteColor = colors.onSurface.copy(alpha = 0.72f),
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                                                    )
+                                                }
                                             } else {
                                                 val barTextFg = if (ext.isDark) ext.brandForest else Color.White
                                                 if (cashPct > 0) {
@@ -746,7 +765,7 @@ fun AssetsScreen(
                                 state.settings.groupOrder().forEach { accountType ->
                                     val groupAccounts = activeAccounts.filter { it.raw.type == accountType }
                                     if (groupAccounts.isNotEmpty()) {
-                                        val groupTitle = localizedAccountGroupTitle(accountType, state.settings, isZh)
+                                        val groupTitle = localizedAccountGroupTitle(accountType, state.settings, strings)
                                         val groupSum = groupAccounts.sumOf { it.balance }
                                         val isDebtGroup = accountType == AccountType.CREDIT_CARD || groupSum < 0.0
 
@@ -913,18 +932,18 @@ private fun AssetBreakdownCol(
 private fun localizedAccountGroupTitle(
     type: AccountType,
     settings: AppSettings,
-    isZh: Boolean,
+    strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings,
 ): String {
     settings.accountGroupNames[type.name]?.takeIf { it.isNotBlank() }?.let { return it }
     return when (type) {
-        AccountType.CASH -> if (isZh) "現金" else "Cash"
-        AccountType.BANK -> if (isZh) "銀行帳戶" else "Bank Accounts"
-        AccountType.CREDIT_CARD -> if (isZh) "信用卡" else "Credit Cards"
-        AccountType.EWALLET -> if (isZh) "電子支付" else "E-Wallets"
-        AccountType.TRANSIT_CARD -> if (isZh) "電子票證" else "Transit Cards"
-        AccountType.BROKERAGE -> if (isZh) "證券交割" else "Brokerage"
-        AccountType.LOAN -> if (isZh) "借貸往來" else "Loans & IOUs"
-        AccountType.OTHER -> if (isZh) "其他帳戶" else "Other Accounts"
+        AccountType.CASH -> strings.tr("現金", "Cash", "現金")
+        AccountType.BANK -> strings.tr("銀行帳戶", "Bank Accounts", "銀行口座")
+        AccountType.CREDIT_CARD -> strings.tr("信用卡", "Credit Cards", "クレジットカード")
+        AccountType.EWALLET -> strings.tr("電子支付", "E-Wallets", "電子マネー")
+        AccountType.TRANSIT_CARD -> strings.tr("電子票證", "Transit Cards", "交通系IC")
+        AccountType.BROKERAGE -> strings.tr("證券交割", "Brokerage", "証券口座")
+        AccountType.LOAN -> strings.tr("借貸往來", "Loans & IOUs", "貸借")
+        AccountType.OTHER -> strings.tr("其他帳戶", "Other Accounts", "その他")
     }
 }
 

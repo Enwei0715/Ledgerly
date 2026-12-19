@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -95,6 +96,7 @@ fun FilterSearchScreen(
     state: LedgerlyUiState,
     initialCategory: String? = null,
     onSearchHistory: suspend (String) -> List<UiTransaction> = { emptyList() },
+    onEditTransaction: (UiTransaction) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -108,6 +110,7 @@ fun FilterSearchScreen(
     val isZh = strings.locale == com.enwei.ledgerly.ui.theme.AppLocale.ZH_TW_TWD
 
     var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("ALL") }
     var selectedTimeRange by remember { mutableStateOf("ALL") }
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory ?: "") }
@@ -127,7 +130,16 @@ fun FilterSearchScreen(
     }
 
     LaunchedEffect(query) {
-        val q = query.trim()
+        if (query.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(140)
+            debouncedQuery = query
+        }
+    }
+
+    LaunchedEffect(debouncedQuery) {
+        val q = debouncedQuery.trim()
         deepMatches = if (q.length >= 2) onSearchHistory(q) else emptyList()
     }
 
@@ -149,8 +161,8 @@ fun FilterSearchScreen(
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
 
-    val filtered = remember(mergedSource, query, selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount, selectedYmPrefix) {
-        val q = query.trim()
+    val filtered = remember(mergedSource, debouncedQuery, selectedType, selectedTimeRange, selectedCategory, selectedSub, selectedAccount, selectedYmPrefix) {
+        val q = debouncedQuery.trim()
         // 金額搜尋：「500」「500-1000」「500~1000」「>500」「<300」
         val amountRule: ((Double) -> Boolean)? = run {
             val t = q.replace(",", "").replace("，", "").replace(" ", "").replace("－", "-").replace("〜", "~")
@@ -539,10 +551,10 @@ fun FilterSearchScreen(
                         fadeBottom = false,
                     ),
                 contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
             // 篩選結果摘要：支出、收入各一個分類圓餅圖（篩選條件改變時重新播放動畫）
-            item {
+            item(key = "filter_summary_card") {
                 val palette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
                 fun slicesOf(kind: String) = filtered.filter { it.kind == kind }.groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
                     .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
@@ -554,7 +566,9 @@ fun FilterSearchScreen(
                     blurRadius = 22.dp,
                     borderHighlightAlpha = glassBorderAlpha,
                     shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -574,7 +588,7 @@ fun FilterSearchScreen(
             }
 
             if (filtered.isEmpty()) {
-                item {
+                item(key = "filter_empty") {
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.SearchOff,
                         title = strings.noEntriesInPeriod,
@@ -583,6 +597,7 @@ fun FilterSearchScreen(
                         actionLabel = strings.resetAll,
                         onAction = {
                             query = ""
+                            debouncedQuery = ""
                             selectedType = "ALL"
                             selectedTimeRange = "ALL"
                             selectedCategory = ""
@@ -591,32 +606,38 @@ fun FilterSearchScreen(
                     )
                 }
             } else {
-                item {
-                    val visibleRows = remember(filtered) { filtered.take(120) }
-                    LiquidGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        tint = glassCardTint,
-                        blurRadius = 18.dp,
-                        borderHighlightAlpha = glassBorderAlpha,
-                        shadowElevation = if (ext.isDark) 2.dp else 6.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                itemsIndexed(filtered, key = { _, tx -> tx.id }) { idx, tx ->
+                    val isFirst = idx == 0
+                    val isLast = idx == filtered.lastIndex
+                    val rowShape = when {
+                        isFirst && isLast -> RoundedCornerShape(22.dp)
+                        isFirst -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                        isLast -> RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(glassCardTint),
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            visibleRows.forEachIndexed { idx, tx ->
-                                TransactionRow(
-                                    tx = tx,
-                                    masked = masked,
-                                    showDateInSubtitle = true,
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-                                if (idx < visibleRows.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 64.dp, end = 14.dp),
-                                        thickness = 0.5.dp,
-                                        color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
-                                    )
-                                }
-                            }
+                        TransactionRow(
+                            tx = tx,
+                            masked = masked,
+                            showDateInSubtitle = true,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            onClick = {
+                                filterFocus.clearFocus(force = true)
+                                filterKeyboard?.hide()
+                                onEditTransaction(tx)
+                            },
+                        )
+                        if (!isLast) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 64.dp, end = 14.dp),
+                                thickness = 0.5.dp,
+                                color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                            )
                         }
                     }
                 }

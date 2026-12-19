@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,18 +73,18 @@ import kotlin.math.roundToInt
 private fun localizedManagerGroupTitle(
     type: AccountType,
     settings: AppSettings,
-    isZh: Boolean,
+    strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings,
 ): String {
     settings.accountGroupNames[type.name]?.takeIf { it.isNotBlank() }?.let { return it }
     return when (type) {
-        AccountType.CASH -> if (isZh) "現金" else "Cash"
-        AccountType.BANK -> if (isZh) "銀行帳戶" else "Bank Accounts"
-        AccountType.CREDIT_CARD -> if (isZh) "信用卡" else "Credit Cards"
-        AccountType.EWALLET -> if (isZh) "電子支付" else "E-Wallets"
-        AccountType.TRANSIT_CARD -> if (isZh) "電子票證" else "Transit Cards"
-        AccountType.BROKERAGE -> if (isZh) "證券交割" else "Brokerage"
-        AccountType.LOAN -> if (isZh) "借貸往來" else "Loans & IOUs"
-        AccountType.OTHER -> if (isZh) "其他帳戶" else "Other Accounts"
+        AccountType.CASH -> strings.tr("現金", "Cash", "現金")
+        AccountType.BANK -> strings.tr("銀行帳戶", "Bank Accounts", "銀行口座")
+        AccountType.CREDIT_CARD -> strings.tr("信用卡", "Credit Cards", "クレジットカード")
+        AccountType.EWALLET -> strings.tr("電子支付", "E-Wallets", "電子マネー")
+        AccountType.TRANSIT_CARD -> strings.tr("電子票證", "Transit Cards", "交通系IC")
+        AccountType.BROKERAGE -> strings.tr("證券交割", "Brokerage", "証券口座")
+        AccountType.LOAN -> strings.tr("借貸往來", "Loans & IOUs", "貸借")
+        AccountType.OTHER -> strings.tr("其他帳戶", "Other Accounts", "その他")
     }
 }
 
@@ -197,7 +199,7 @@ fun AccountsManagerModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 groupedAccounts.forEach { (accountType, groupItems) ->
-                    val groupTitle = localizedManagerGroupTitle(accountType, state.settings, isZh)
+                    val groupTitle = localizedManagerGroupTitle(accountType, state.settings, strings)
                     val groupSum = groupItems.sumOf { it.balance }
                     val isDebtGroup = accountType == AccountType.CREDIT_CARD || groupSum < 0.0
 
@@ -420,7 +422,7 @@ fun AccountsManagerModal(
                                                 }
 
                                                 Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     SpoilerMoneyText(
@@ -433,6 +435,25 @@ fun AccountsManagerModal(
                                                             colors.onSurfaceVariant
                                                         },
                                                     )
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(32.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                if (!isDefault) {
+                                                                    onSetDefaultAccount(acc.id)
+                                                                    haptics.confirm()
+                                                                }
+                                                            },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                                            contentDescription = strings.tr("設為預設帳戶", "Set as default account", "既定口座に設定"),
+                                                            tint = if (isDefault) accentPrimary else colors.onSurfaceVariant.copy(alpha = 0.50f),
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
                                                     Icon(
                                                         imageVector = Icons.Rounded.DragHandle,
                                                         contentDescription = null,
