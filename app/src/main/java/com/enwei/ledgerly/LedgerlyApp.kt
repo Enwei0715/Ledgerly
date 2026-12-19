@@ -124,8 +124,23 @@ class LedgerlyApp : Application() {
                 }
             })
         }
-        com.enwei.ledgerly.work.StockAlertWorker.schedule(this)
-        com.enwei.ledgerly.work.BackupWorker.schedule(this)
+        // 背景排程延後 1.2s，不阻擋冷啟動首幀；同時在首幀完成後預熱 MapLibre 與商店地圖，消除首次開啟記一筆／地圖時的卡頓
+        appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(1_200L)
+            com.enwei.ledgerly.work.StockAlertWorker.schedule(this@LedgerlyApp)
+            com.enwei.ledgerly.work.BackupWorker.schedule(this@LedgerlyApp)
+            if (com.enwei.ledgerly.net.Cloud.configured) {
+                com.enwei.ledgerly.work.FriendWorker.schedule(this@LedgerlyApp)
+            }
+        }
+        appScope.launch(Dispatchers.Main) {
+            kotlinx.coroutines.delay(2_000L)
+            runCatching { org.maplibre.android.MapLibre.getInstance(applicationContext) }
+        }
+        appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_600L)
+            runCatching { com.enwei.ledgerly.net.StoreMapClient.map }
+        }
         // 交易、帳戶、分類、週期、股票一有變動：前景 10 秒防抖立即上傳 Google 雲端，並排程 25 秒背景保底
         repo.db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer(
             arrayOf("transactions", "accounts", "categories", "recurring", "stock_trades"),
@@ -154,7 +169,6 @@ class LedgerlyApp : Application() {
         // 好友與共用帳：讀回登入狀態，背景定時檢查好友傳來的帳
         com.enwei.ledgerly.net.Cloud.load()
         if (com.enwei.ledgerly.net.Cloud.configured) {
-            com.enwei.ledgerly.work.FriendWorker.schedule(this)
             appScope.launch { com.enwei.ledgerly.data.Friends.sync() }
         }
         // 資料有變動就更新桌面小工具

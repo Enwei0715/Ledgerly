@@ -118,6 +118,7 @@ fun FilterSearchScreen(
     }
     var selectedSubs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedAccounts by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var drawerOpen by remember { mutableStateOf(!initialCategory.isNullOrBlank()) }
     var deepMatches by remember { mutableStateOf<List<UiTransaction>>(emptyList()) }
 
@@ -156,6 +157,12 @@ fun FilterSearchScreen(
     val availableAccounts = remember(state.accounts) {
         state.accounts.map { it.name }.distinct()
     }
+    val availableTags = remember(mergedSource) {
+        val re = Regex("#([^\\s#]+)")
+        mergedSource.flatMap { tx -> re.findAll(tx.note).map { it.groupValues[1] } }
+            .distinct()
+            .filter { it.isNotBlank() }
+    }
 
     val selectedYmPrefix = remember(state.selectedYear, state.selectedMonth) {
         "%04d-%02d".format(state.selectedYear, state.selectedMonth)
@@ -163,7 +170,7 @@ fun FilterSearchScreen(
     val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
 
-    val filtered = remember(mergedSource, debouncedQuery, selectedTypes, selectedTimeRange, selectedCategories, selectedSubs, selectedAccounts, selectedYmPrefix) {
+    val filtered = remember(mergedSource, debouncedQuery, selectedTypes, selectedTimeRange, selectedCategories, selectedSubs, selectedAccounts, selectedTags, selectedYmPrefix) {
         val q = debouncedQuery.trim()
         // 金額搜尋：「500」「500-1000」「500~1000」「>500」「<300」
         val amountRule: ((Double) -> Boolean)? = run {
@@ -192,7 +199,8 @@ fun FilterSearchScreen(
             val matchCat = (selectedCategories.isEmpty() || tx.categoryMain in selectedCategories) &&
                 (selectedSubs.isEmpty() || tx.categorySub in selectedSubs)
             val matchAcc = selectedAccounts.isEmpty() || tx.accountName in selectedAccounts
-            matchQ && matchType && matchTime && matchCat && matchAcc
+            val matchTag = selectedTags.isEmpty() || selectedTags.any { tag -> tx.note.contains("#$tag", ignoreCase = true) }
+            matchQ && matchType && matchTime && matchCat && matchAcc && matchTag
         }
     }
 
@@ -217,6 +225,7 @@ fun FilterSearchScreen(
                 selectedCategories.size +
                 selectedSubs.size +
                 selectedAccounts.size +
+                selectedTags.size +
                 (if (selectedTimeRange != "ALL") 1 else 0)
             SlimActionPill(
                 onClick = {
@@ -296,7 +305,7 @@ fun FilterSearchScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = accentPrimary,
                             )
-                            if (selectedTypes.isNotEmpty() || selectedCategories.isNotEmpty() || selectedSubs.isNotEmpty() || selectedAccounts.isNotEmpty() || selectedTimeRange != "ALL") {
+                            if (selectedTypes.isNotEmpty() || selectedCategories.isNotEmpty() || selectedSubs.isNotEmpty() || selectedAccounts.isNotEmpty() || selectedTags.isNotEmpty() || selectedTimeRange != "ALL") {
                                 Text(
                                     text = strings.resetAll,
                                     style = MaterialTheme.typography.labelSmall,
@@ -312,6 +321,7 @@ fun FilterSearchScreen(
                                             selectedCategories = emptySet()
                                             selectedSubs = emptySet()
                                             selectedAccounts = emptySet()
+                                            selectedTags = emptySet()
                                         }
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
@@ -559,6 +569,29 @@ fun FilterSearchScreen(
                 }
             }
 
+            if (availableTags.isNotEmpty()) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(availableTags.size, key = { availableTags[it] }) { ti ->
+                        val tag = availableTags[ti]
+                        val cnt = mergedSource.count { it.note.contains("#$tag", ignoreCase = true) }
+                        GlassFilterPill(
+                            label = "#$tag",
+                            count = cnt,
+                            selected = tag in selectedTags,
+                            onClick = {
+                                selectedTags = if (tag in selectedTags) selectedTags - tag else selectedTags + tag
+                            },
+                            horizontalPadding = 11.dp,
+                        )
+                    }
+                }
+            }
+
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
                 state = listState,
@@ -573,7 +606,7 @@ fun FilterSearchScreen(
                         fadeBottom = false,
                     ),
                 contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             // 篩選結果摘要：支出、收入各一個分類圓餅圖（篩選條件改變時重新播放動畫）
             item(key = "filter_summary_card") {
@@ -588,9 +621,7 @@ fun FilterSearchScreen(
                     blurRadius = 22.dp,
                     borderHighlightAlpha = glassBorderAlpha,
                     shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -629,38 +660,80 @@ fun FilterSearchScreen(
                     )
                 }
             } else {
-                itemsIndexed(filtered, key = { _, tx -> tx.id }) { idx, tx ->
-                    val isFirst = idx == 0
-                    val isLast = idx == filtered.lastIndex
-                    val rowShape = when {
-                        isFirst && isLast -> RoundedCornerShape(22.dp)
-                        isFirst -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                        isLast -> RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
-                        else -> RoundedCornerShape(0.dp)
+                val groupedFiltered = filtered.groupBy { it.dateIso }.entries.sortedByDescending { it.key }
+                itemsIndexed(groupedFiltered, key = { _, e -> "filter_day_${e.key}" }) { _, (dateIso, dayTxs) ->
+                    val dayNet = dayTxs.sumOf { tx ->
+                        when {
+                            tx.kind == "INCOME" -> tx.amount
+                            tx.kind == "EXPENSE" -> -tx.amount
+                            tx.kind == "IOU" && tx.iouAssetIncreases -> tx.amount
+                            tx.kind == "IOU" -> -tx.amount
+                            else -> 0.0
+                        }
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .background(glassCardTint),
-                    ) {
-                        TransactionRow(
-                            tx = tx,
-                            masked = masked,
-                            showDateInSubtitle = true,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            onClick = {
-                                filterFocus.clearFocus(force = true)
-                                filterKeyboard?.hide()
-                                onEditTransaction(tx)
-                            },
+                    val prettyDate = if (dateIso.length >= 10) {
+                        strings.tr(
+                            "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
+                            dateIso,
+                            "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
                         )
-                        if (!isLast) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 64.dp, end = 14.dp),
-                                thickness = 0.5.dp,
-                                color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                    } else dateIso
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = prettyDate,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
                             )
+                            SpoilerMoneyText(
+                                amount = dayNet,
+                                signed = true,
+                                masked = masked,
+                                style = MaterialTheme.typography.bodySmall.tabular,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        FrostedGlassCard(
+                            shape = RoundedCornerShape(22.dp),
+                            tint = glassCardTint,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                dayTxs.forEachIndexed { dIdx, tx ->
+                                    TransactionRow(
+                                        tx = tx,
+                                        masked = masked,
+                                        showDateInSubtitle = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        onClick = {
+                                            filterFocus.clearFocus(force = true)
+                                            filterKeyboard?.hide()
+                                            onEditTransaction(tx)
+                                        },
+                                    )
+                                    if (dIdx < dayTxs.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 60.dp, end = 14.dp),
+                                            thickness = 0.6.dp,
+                                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.34f else 0.48f),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

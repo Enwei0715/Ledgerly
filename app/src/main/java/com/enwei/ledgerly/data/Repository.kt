@@ -1379,6 +1379,9 @@ fun isLineWallet(title: String?, text: String?): Boolean {
 }
 
 
-/** 舊版把代墊寫在說明裡（「共 $ 410，代墊 黃子懷 $ 105」）：顯示與編輯時拿掉，說明欄只留使用者自己寫的 */
+/** 舊版把代墊或「XXX 先付」寫在說明裡：顯示、編輯與雲端同步時拿掉，說明欄只留使用者自己寫的 */
 fun stripSplitNote(note: String?): String? =
-    note?.replace(Regex("\\s*(·\\s*)?共 [^，,]+[，,]\\s*代墊 .*$"), "")?.trim()?.ifBlank { null }
+    note?.replace(Regex("\\s*(·\\s*)?共 [^，,]+[，,]\\s*代墊 .*$"), "")
+        ?.replace(Regex("^[^，,\\n]{1,24}\\s?先付(?:（總額[^）]*）)?$"), "")
+        ?.trim()
+        ?.ifBlank { null }

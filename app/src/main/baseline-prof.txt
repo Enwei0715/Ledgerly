@@ -1,13 +1,21 @@
-# 啟動與主要分頁會用到的程式：安裝時預先編譯（profileinstaller）。
+# 啟動與主要分頁／彈窗會用到的程式：安裝時預先編譯（profileinstaller），減少冷啟動與首次開啟卡頓。
 # 規則格式：H＝常用、S＝啟動、P＝啟動後；** 代表任何名稱。
-HSPLcom/enwei/moneymanager/MoneyApp;->**(**)**
-HSPLcom/enwei/moneymanager/core/**;->**(**)**
-HSPLcom/enwei/moneymanager/data/**;->**(**)**
-HSPLcom/enwei/moneymanager/ui/*;->**(**)**
-HSPLcom/enwei/moneymanager/ui/components/**;->**(**)**
-HSPLcom/enwei/moneymanager/ui/screens/TransactionsTab*;->**(**)**
-HSPLcom/enwei/moneymanager/ui/screens/StatsTab*;->**(**)**
-HSPLcom/enwei/moneymanager/ui/screens/AccountsTab*;->**(**)**
-HSPLcom/enwei/moneymanager/ui/screens/TxnEditor*;->**(**)**
-Lcom/enwei/moneymanager/MoneyApp;
-Lcom/enwei/moneymanager/ui/MainActivity;
+HSPLcom/enwei/ledgerly/LedgerlyApp;->**(**)**
+HSPLcom/enwei/ledgerly/core/**;->**(**)**
+HSPLcom/enwei/ledgerly/data/**;->**(**)**
+HSPLcom/enwei/ledgerly/ui/*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/theme/**;->**(**)**
+HSPLcom/enwei/ledgerly/ui/effects/**;->**(**)**
+HSPLcom/enwei/ledgerly/ui/components/**;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/LedgerHomeScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/QuickAddScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/StatisticsMapScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/SettingsScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/CalendarScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/FilterSearchScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/AssetsScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/StocksScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/SplitLedgerScreen*;->**(**)**
+HSPLcom/enwei/ledgerly/ui/screens/PendingReviewScreen*;->**(**)**
+Lcom/enwei/ledgerly/LedgerlyApp;
+Lcom/enwei/ledgerly/ui/MainActivity;

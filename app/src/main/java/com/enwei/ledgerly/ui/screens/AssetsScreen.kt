@@ -1100,12 +1100,51 @@ private fun CreditCardRow(
                         fontWeight = FontWeight.Medium,
                         color = colors.onSurface,
                     )
-                    if (account.subtitle.isNotBlank()) {
-                        FitText(
-                            text = account.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                    val dueCountdown = remember(account.raw.dueDay) {
+                        val dd = account.raw.dueDay ?: return@remember null
+                        if (dd !in 1..31) return@remember null
+                        val today = java.time.LocalDate.now()
+                        val thisMonthDue = today.withDayOfMonth(dd.coerceAtMost(today.lengthOfMonth()))
+                        val nextDue = if (thisMonthDue.isBefore(today)) {
+                            val nm = today.plusMonths(1)
+                            nm.withDayOfMonth(dd.coerceAtMost(nm.lengthOfMonth()))
+                        } else thisMonthDue
+                        java.time.temporal.ChronoUnit.DAYS.between(today, nextDue).toInt().takeIf { it in 0..7 }
+                    }
+                    if (account.subtitle.isNotBlank() || dueCountdown != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (account.subtitle.isNotBlank()) {
+                                FitText(
+                                    text = account.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            if (dueCountdown != null) {
+                                val strings = LedgerlyStringsCurrent
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ext.warning.copy(alpha = if (ext.isDark) 0.18f else 0.14f),
+                                ) {
+                                    Text(
+                                        text = if (dueCountdown == 0) {
+                                            strings.tr("今日繳款", "Due today", "本日支払")
+                                        } else {
+                                            strings.tr("${dueCountdown} 天後繳款", "Due in ${dueCountdown}d", "${dueCountdown}日後支払")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                        color = ext.warning,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,11 +58,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.data.Friends
 import com.enwei.ledgerly.ui.UiFriendSummary
 import com.enwei.ledgerly.ui.effects.FrostedGlassCard
 import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import com.enwei.ledgerly.ui.effects.pressableScale
 import com.enwei.ledgerly.ui.theme.AppLocale
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
@@ -113,8 +117,8 @@ fun SplitManagerModal(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -134,7 +138,7 @@ fun SplitManagerModal(
                     )
                     FitText(
                         text = strings.tr("分帳對象管理", "Split Friends", "割り勘フレンド"),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                         color = colors.onSurface,
                     )
                 }
@@ -607,56 +611,95 @@ fun SplitManagerModal(
             OutlinedButton(
                 onClick = onDismiss,
                 shape = CircleShape,
-                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
             ) {
                 Text(strings.tr("完成", "Done", "完了"), color = colors.onSurface)
             }
-            Spacer(Modifier.height(4.dp))
         }
 
         usingCloudFriend?.let { cf ->
-            GlassAlertDialog(
-                onDismissRequest = { usingCloudFriend = null },
-                title = { Text(strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加")) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "${strings.tr("建立同步分帳帳戶", "Create a synced split contact", "同期フレンドを作成")}: ${cf.name}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        OutlinedTextField(
-                            value = cloudDirectNameDraft,
-                            onValueChange = { cloudDirectNameDraft = it },
-                            label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { usingCloudFriend = null }) {
-                        Text(strings.tr("取消", "Cancel", "キャンセル"))
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = cloudDirectNameDraft.trim().isNotEmpty(),
-                        onClick = {
-                            onUseCloudFriend(cf, cloudDirectNameDraft.trim())
-                            linkTick++
-                            haptics.confirm()
-                            usingCloudFriend = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentPrimary,
-                            contentColor = accentOnPrimary,
-                        ),
+            GlassModalSheet(onDismissRequest = { usingCloudFriend = null }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonAdd,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加"),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                            color = colors.onSurface,
+                        )
                     }
-                },
-            )
+                    Text(
+                        text = "${strings.tr("建立同步分帳帳戶", "Create a synced split contact", "同期フレンドを作成")}: ${cf.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = cloudDirectNameDraft,
+                        onValueChange = { cloudDirectNameDraft = it },
+                        label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = splitManagerTextFieldColors(accentPrimary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { usingCloudFriend = null },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
+                        }
+                        Button(
+                            enabled = cloudDirectNameDraft.trim().isNotEmpty(),
+                            onClick = {
+                                onUseCloudFriend(cf, cloudDirectNameDraft.trim())
+                                linkTick++
+                                haptics.confirm()
+                                usingCloudFriend = null
+                            },
+                            shape = CircleShape,
+                            colors = splitManagerPrimaryButtonColors(accentPrimary, accentOnPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
         }
 
         linkingCloudFriend?.let { cf ->
@@ -665,8 +708,8 @@ fun SplitManagerModal(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     SheetTitle(
                         title = strings.tr("變更同步對象", "Change Sync Contact", "同期先を変更"),
@@ -744,50 +787,91 @@ fun SplitManagerModal(
                     OutlinedButton(
                         onClick = { linkingCloudFriend = null },
                         shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
                     ) {
                         Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
                     }
-                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
 
         renamingFriend?.let { target ->
-            GlassAlertDialog(
-                onDismissRequest = { renamingFriend = null },
-                title = { Text(strings.tr("修改對象名稱", "Rename Contact", "名前を変更")) },
-                text = {
+            GlassModalSheet(onDismissRequest = { renamingFriend = null }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = strings.tr("修改對象名稱", "Rename Contact", "名前を変更"),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                            color = colors.onSurface,
+                        )
+                    }
                     OutlinedTextField(
                         value = renameDraft,
                         onValueChange = { renameDraft = it },
                         label = { Text(strings.tr("對象名稱", "Contact Name", "相手名")) },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = splitManagerTextFieldColors(accentPrimary),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                },
-                dismissButton = {
-                    TextButton(onClick = { renamingFriend = null }) {
-                        Text(strings.tr("取消", "Cancel", "キャンセル"))
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = renameDraft.trim().isNotEmpty(),
-                        onClick = {
-                            onRenameFriend(target.accountId, renameDraft.trim())
-                            haptics.confirm()
-                            renamingFriend = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentPrimary,
-                            contentColor = accentOnPrimary,
-                        ),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(strings.saveLabel)
+                        OutlinedButton(
+                            onClick = { renamingFriend = null },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
+                        }
+                        Button(
+                            enabled = renameDraft.trim().isNotEmpty(),
+                            onClick = {
+                                onRenameFriend(target.accountId, renameDraft.trim())
+                                haptics.confirm()
+                                renamingFriend = null
+                            },
+                            shape = CircleShape,
+                            colors = splitManagerPrimaryButtonColors(accentPrimary, accentOnPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                },
-            )
+                }
+            }
         }
 
         deletingFriend?.let { target ->
@@ -804,3 +888,30 @@ fun SplitManagerModal(
         }
     }
 }
+
+@Composable
+private fun splitManagerTextFieldColors(accentPrimary: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accentPrimary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+    focusedLabelColor = accentPrimary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor = accentPrimary,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = Color.White.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.06f else 0.56f),
+    unfocusedContainerColor = Color.White.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.04f else 0.42f),
+    errorBorderColor = MaterialTheme.colorScheme.error,
+    errorLabelColor = MaterialTheme.colorScheme.error,
+    errorCursorColor = MaterialTheme.colorScheme.error,
+)
+
+@Composable
+private fun splitManagerPrimaryButtonColors(
+    accentPrimary: Color,
+    accentOnPrimary: Color,
+) = ButtonDefaults.buttonColors(
+    containerColor = accentPrimary,
+    contentColor = accentOnPrimary,
+    disabledContainerColor = accentPrimary.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.24f else 0.28f),
+    disabledContentColor = accentOnPrimary.copy(alpha = 0.55f),
+)

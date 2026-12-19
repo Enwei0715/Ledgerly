@@ -385,7 +385,10 @@ object Friends {
             unbind(s.id); ack(s); return null
         }
         val target = (linked ?: mergeInto)?.let { repo.getTxn(it) }
-        val cat = s.category.takeIf { it.isNotBlank() }?.let { n -> repo.db.categories().all().firstOrNull { it.name == n && it.kind == TxnType.EXPENSE && !it.archived }?.id }
+        val cat = s.category.takeIf { it.isNotBlank() }?.let { n ->
+            repo.db.categories().all().firstOrNull { it.name.equals(n, ignoreCase = true) && it.kind == TxnType.EXPENSE && !it.archived }?.id
+                ?: repo.db.categories().all().firstOrNull { it.name.equals(n, ignoreCase = true) && !it.archived }?.id
+        }
         val id = when {
             s.kind == "SETTLE" -> {
                 val other = if (s.to == u) s.from else s.to
@@ -395,7 +398,7 @@ object Friends {
                     id = target?.id ?: 0, type = TxnType.TRANSFER, amount = s.total, currency = s.currency,
                     accountId = if (s.to == u) person else own, toAccountId = if (s.to == u) own else person,
                     merchant = if (s.to == u) "收回 ${s.nameOf(other)} 欠款" else "償還 ${s.nameOf(other)} 欠款", date = s.date,
-                    note = s.note.takeIf { it.isNotBlank() } ?: s.title.takeIf { it.isNotBlank() },
+                    note = s.note.takeIf { it.isNotBlank() },
                 )
                 repo.saveTxn(t)
             }

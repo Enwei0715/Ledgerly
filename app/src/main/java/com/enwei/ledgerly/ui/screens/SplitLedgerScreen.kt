@@ -8,7 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -19,6 +21,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +42,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -68,40 +78,58 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.collectLatest
 import com.enwei.ledgerly.data.Friends
 import com.enwei.ledgerly.ui.LedgerlyUiState
 import com.enwei.ledgerly.ui.components.CustomPeriodRangeRow
 import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
-import com.enwei.ledgerly.ui.components.GlassAlertDialog
 import com.enwei.ledgerly.ui.components.GlassFilterPill
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.HeaderGlassPill
@@ -124,6 +152,7 @@ import com.enwei.ledgerly.core.SplitMode
 import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import com.enwei.ledgerly.ui.effects.pressableScale
 import com.enwei.ledgerly.ui.theme.AppLocale
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
@@ -191,6 +220,11 @@ fun SplitLedgerScreen(
     var usingCloudFriend by remember { mutableStateOf<Friends.Friend?>(null) }
     var cloudDirectNameDraft by remember { mutableStateOf("") }
     var linkingCloudFriend by remember { mutableStateOf<Friends.Friend?>(null) }
+    var heroCollapseRaw by remember { mutableFloatStateOf(0f) }
+    var blockPullCloseUntilRelease by remember { mutableStateOf(false) }
+    LaunchedEffect(heroCollapseRaw) {
+        if (heroCollapseRaw > 0.01f) blockPullCloseUntilRelease = true
+    }
 
     LaunchedEffect(initialFriendCode) {
         val code = initialFriendCode?.trim()?.takeIf { it.isNotEmpty() }
@@ -276,6 +310,7 @@ fun SplitLedgerScreen(
         isLeftHandMode = state.settings.leftHanded,
         showBackButton = true,
         isPushScreen = true,
+        pullToCloseEnabled = heroCollapseRaw <= 0.01f && !blockPullCloseUntilRelease,
         onClose = onClose,
         headerExtra = {
             val chevronRot by animateFloatAsState(
@@ -372,56 +407,239 @@ fun SplitLedgerScreen(
             }
         },
     ) {
+        val density = LocalDensity.current
         val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
+        val maxCollapsePx = with(density) { 128.dp.toPx() }
+        var isNestedDragging by remember { mutableStateOf(false) }
+        var expandedHeroHeightPx by remember(
+            state.settings.fontStyle,
+            state.settings.uiScale,
+            density.fontScale,
+        ) { mutableIntStateOf(0) }
+
+        val snapHeroState: (Float) -> Unit = remember {
+            { vy ->
+                isNestedDragging = false
+                if (vy > 850f &&
+                    heroCollapseRaw > 0f &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    haptics.selection()
+                    heroCollapseRaw = 0f
+                } else if (heroCollapseRaw in 0.04f..0.96f) {
+                    val next = when {
+                        vy > 420f -> 0f
+                        vy < -420f -> 1f
+                        heroCollapseRaw >= 0.42f -> 1f
+                        else -> 0f
+                    }
+                    if ((next >= 0.5f) != (heroCollapseRaw >= 0.5f)) {
+                        haptics.selection()
+                    }
+                    heroCollapseRaw = next
+                }
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            snapshotFlow { Triple(heroCollapseRaw, isNestedDragging, listState.isScrollInProgress) }
+                .collectLatest { (raw, dragging, scrolling) ->
+                    if (dragging || scrolling || raw <= 0f || raw >= 1f) return@collectLatest
+                    kotlinx.coroutines.delay(200)
+                    heroCollapseRaw = if (raw >= 0.42f) 1f else 0f
+                }
+        }
+
+        val heroNestedScroll = remember(listState, maxCollapsePx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val dy = available.y
+                    if (dy < 0f && heroCollapseRaw < 1f) {
+                        isNestedDragging = true
+                        val prev = heroCollapseRaw
+                        heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                        val consumedDelta = (heroCollapseRaw - prev) * maxCollapsePx
+                        return Offset(0f, -consumedDelta)
+                    }
+                    if (dy > 0f && heroCollapseRaw > 0f &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    ) {
+                        isNestedDragging = true
+                        val prev = heroCollapseRaw
+                        heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                        val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                        return Offset(0f, consumedDelta)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    val dy = available.y
+                    if (dy > 0f && heroCollapseRaw > 0f) {
+                        isNestedDragging = true
+                        val prev = heroCollapseRaw
+                        heroCollapseRaw = (prev - dy / maxCollapsePx).coerceIn(0f, 1f)
+                        val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
+                        return Offset(0f, consumedDelta)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    snapHeroState(available.y)
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        val collapseProgress by animateFloatAsState(
+            targetValue = heroCollapseRaw,
+            animationSpec = if (isNestedDragging) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+            },
+            label = "split_hero_collapse",
+        )
+        val expandedHeightDp = if (expandedHeroHeightPx > 0) {
+            with(density) { expandedHeroHeightPx.toDp() }
+        } else {
+            126.dp
+        }
+        val currentHeroHeight = lerp(expandedHeightDp, 46.dp, collapseProgress.coerceIn(0f, 1f))
+        val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
+        val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
+        val isCollapsing = collapseProgress > 0.005f
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScrollbar(listState)
-                .verticalEdgeFeather(
-                    topFade = if (listState.canScrollBackward) 14.dp else 0.dp,
-                    bottomFade = 0.dp,
-                    fadeTop = listState.canScrollBackward,
-                    fadeBottom = false,
-                ),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Final)
+                            if (ev.changes.none { it.pressed }) {
+                                if (isNestedDragging && !listState.isScrollInProgress) {
+                                    isNestedDragging = false
+                                }
+                                if (heroCollapseRaw <= 0.01f) {
+                                    blockPullCloseUntilRelease = false
+                                }
+                            }
+                        }
+                    }
+                }
+                .pointerInput(maxCollapsePx, listState) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val tracker = VelocityTracker()
+                        tracker.addPointerInputChange(down)
+                        var handlingExpand = false
+                        val dragStart = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                            if (!change.isConsumed && overSlop > 0f && heroCollapseRaw > 0.01f) {
+                                val listAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                if (listAtTop) {
+                                    handlingExpand = true
+                                    isNestedDragging = true
+                                    blockPullCloseUntilRelease = true
+                                    change.consume()
+                                    tracker.addPointerInputChange(change)
+                                    heroCollapseRaw = (heroCollapseRaw - overSlop / maxCollapsePx).coerceIn(0f, 1f)
+                                }
+                            }
+                        }
+                        if (dragStart != null && handlingExpand) {
+                            verticalDrag(dragStart.id) { change ->
+                                tracker.addPointerInputChange(change)
+                                val dy = change.positionChange().y
+                                change.consume()
+                                heroCollapseRaw = (heroCollapseRaw - dy / maxCollapsePx).coerceIn(0f, 1f)
+                            }
+                            snapHeroState(tracker.calculateVelocity().y)
+                        }
+                    }
+                }
+                .nestedScroll(heroNestedScroll),
         ) {
-            // Net Friend Balance Hero (Card 1)
-            item {
-                LiquidGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    showGlossyHighlight = true,
-                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
+            // Collapsible Net Friend Balance Hero Stage (sucks smoothly upward into a 1-line frosted summary pill)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 6.dp)
+                    .then(
+                        if (isCollapsing && expandedHeroHeightPx > 0) {
+                            Modifier
+                                .height(currentHeroHeight)
+                                .clipToBounds()
+                        } else {
+                            Modifier.wrapContentHeight()
+                        },
+                    )
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { dy ->
+                            isNestedDragging = true
+                            heroCollapseRaw = (heroCollapseRaw - dy / maxCollapsePx).coerceIn(0f, 1f)
+                        },
+                        onDragStopped = { vy -> snapHeroState(vy) },
+                    ),
+            ) {
+                if (heroOutT < 0.99f) {
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        showGlossyHighlight = true,
+                        shadowElevation = if (ext.isDark) 4.dp else 10.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .then(
+                                if (isCollapsing) {
+                                    Modifier.wrapContentHeight(unbounded = true, align = Alignment.Top)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .onSizeChanged { sz ->
+                                if (collapseProgress <= 0.005f && sz.height > 0) {
+                                    expandedHeroHeightPx = sz.height
+                                }
+                            }
+                            .graphicsLayer {
+                                scaleY = 1f - heroOutT * 0.24f
+                                scaleX = 1f - heroOutT * 0.06f
+                                translationY = -heroOutT * with(density) { 10.dp.toPx() }
+                                alpha = (1f - heroOutT * 1.15f).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                            },
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                FitText(
-                                    text = strings.netFriendBalance,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accentPrimary,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
+                                    FitText(
+                                        text = strings.netFriendBalance,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentPrimary,
+                                    )
                                     SpoilerMoneyText(
                                         amount = totalNet,
                                         signed = true,
@@ -432,136 +650,247 @@ fun SplitLedgerScreen(
                                         ),
                                         color = colors.onSurface,
                                     )
-                                    Surface(
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentPrimary,
+                                    modifier = Modifier.pressableScale(
+                                        pressedScale = 0.94f,
                                         shape = CircleShape,
-                                        color = glassPillTint,
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { showNewSplitSheet = true },
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = when {
-                                                allSettled -> strings.allSettled
-                                                totalNet >= 0 -> strings.owedToYou
-                                                else -> strings.youOwe
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            SlimActionPill(
-                                onClick = { showNewSplitSheet = true },
-                                containerColor = accentPrimary,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = accentOnPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = strings.splitBtn,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accentOnPrimary,
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = glassPillTint,
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .pressableScale(
-                                        pressedScale = 0.96f,
-                                        shape = CircleShape,
-                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                        onClick = { showFriendQrSheet = true },
-                                    ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.QrCode2,
-                                        contentDescription = null,
-                                        tint = accentPrimary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = strings.tr("加好友 / QR", "Add / QR", "友だち追加 / QR"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.onSurface,
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = glassPillTint,
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .pressableScale(
-                                        pressedScale = 0.96f,
-                                        shape = CircleShape,
-                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                        onClick = onRefreshFriends,
-                                    ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (state.friendSyncBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 1.7.dp,
-                                            color = accentPrimary,
-                                        )
-                                    } else {
                                         Icon(
-                                            imageVector = Icons.Rounded.Sync,
+                                            imageVector = Icons.Rounded.Add,
                                             contentDescription = null,
-                                            tint = colors.onSurfaceVariant,
+                                            tint = accentOnPrimary,
                                             modifier = Modifier.size(16.dp),
                                         )
+                                        Text(
+                                            text = strings.splitBtn,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentOnPrimary,
+                                        )
                                     }
-                                    Text(
-                                        text = strings.tr("同步好友", "Sync", "友だちを同期"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.onSurface,
-                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = glassPillTint,
+                                    border = BorderStroke(
+                                        0.75.dp,
+                                        Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .pressableScale(
+                                            pressedScale = 0.96f,
+                                            shape = CircleShape,
+                                            haptic = HapticStyle.LIGHT_IMPACT,
+                                            onClick = { showFriendQrSheet = true },
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCode2,
+                                            contentDescription = null,
+                                            tint = accentPrimary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = strings.tr("加好友 / QR", "Add / QR", "友だち追加 / QR"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurface,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = glassPillTint,
+                                    border = BorderStroke(
+                                        0.75.dp,
+                                        Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .pressableScale(
+                                            pressedScale = 0.96f,
+                                            shape = CircleShape,
+                                            haptic = HapticStyle.LIGHT_IMPACT,
+                                            onClick = onRefreshFriends,
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (state.friendSyncBusy) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 1.7.dp,
+                                                color = accentPrimary,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Sync,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = strings.tr("同步好友", "Sync", "友だちを同期"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurface,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // Collapsed 1-line Frosted Summary Pill
+                if (miniInT > 0.01f) {
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        blurRadius = 18.dp,
+                        shadowElevation = if (ext.isDark) 3.dp else 6.dp,
+                        showGlossyHighlight = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .align(Alignment.Center)
+                            .graphicsLayer {
+                                alpha = miniInT
+                                val s = 0.94f + 0.06f * miniInT
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .pressableScale(
+                                pressedScale = 0.98f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.TOGGLE,
+                                onClick = { heroCollapseRaw = 0f },
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 14.dp, end = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = strings.netFriendBalance,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                SpoilerMoneyText(
+                                    amount = totalNet,
+                                    signed = true,
+                                    masked = masked,
+                                    compact = abs(totalNet) >= 100_000.0,
+                                    style = MaterialTheme.typography.titleMedium.tabular,
+                                    color = colors.onSurface,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentPrimary,
+                                    modifier = Modifier.pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { showNewSplitSheet = true },
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = accentOnPrimary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = strings.splitBtn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentOnPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScrollbar(listState)
+                    .verticalEdgeFeather(
+                        topFade = if (collapseProgress > 0.05f || listState.canScrollBackward) 14.dp else 0.dp,
+                        bottomFade = 0.dp,
+                        fadeTop = collapseProgress > 0.05f || listState.canScrollBackward,
+                        fadeBottom = false,
+                    ),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
 
             // Incoming Friend Requests
             if (pendingRequests.isNotEmpty()) {
@@ -681,24 +1010,38 @@ fun SplitLedgerScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
                             )
-                            SlimActionPill(
-                                onClick = { showSplitManager = true },
-                                containerColor = glassPillTint,
-                                horizontalPadding = 10.dp,
-                                verticalPadding = 5.dp,
+                            Surface(
+                                shape = CircleShape,
+                                color = glassPillTint,
+                                border = BorderStroke(
+                                    0.7.dp,
+                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.70f),
+                                ),
+                                modifier = Modifier.pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = CircleShape,
+                                    haptic = HapticStyle.LIGHT_IMPACT,
+                                    onClick = { showSplitManager = true },
+                                ),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = strings.tr("管理", "Manage", "管理"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurface,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = strings.tr("管理", "Manage", "管理"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                }
                             }
                         }
                         if (unlinkedCloudFriends.isNotEmpty()) {
@@ -882,35 +1225,49 @@ fun SplitLedgerScreen(
                 }
             }
 
-            item {
-                Text(
-                    text = strings.recentSplits,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                )
-            }
-
             if (!state.isLoaded || (state.friendSyncBusy && visibleSplits.isEmpty())) {
                 item {
-                    FrostedFlowLoadingCard(
-                        caption = strings.tr("同步好友與往來明細中…", "Syncing friends & split ledger…", "友だちと割り勘を同期中…"),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.recentSplits,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        FrostedFlowLoadingCard(
+                            caption = strings.tr("同步好友與往來明細中…", "Syncing friends & split ledger…", "友だちと割り勘を同期中…"),
+                        )
+                    }
                 }
             } else if (visibleSplits.isEmpty()) {
                 item {
-                    LedgerlyEmptyState(
-                        icon = Icons.Rounded.Group,
-                        title = strings.emptySplitsTitle,
-                        description = strings.emptySplitsDesc,
-                        shimmerHint = strings.emptySplitsShimmer,
-                        actionLabel = strings.splitBtn,
-                        onAction = { showNewSplitSheet = true },
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.recentSplits,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        LedgerlyEmptyState(
+                            icon = Icons.Rounded.Group,
+                            title = strings.emptySplitsTitle,
+                            description = strings.emptySplitsDesc,
+                            shimmerHint = strings.emptySplitsShimmer,
+                            actionLabel = strings.splitBtn,
+                            onAction = { showNewSplitSheet = true },
+                        )
+                    }
                 }
             } else {
                 item {
-                    LiquidGlassSurface(
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.recentSplits,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        LiquidGlassSurface(
                         shape = RoundedCornerShape(22.dp),
                         showGlossyHighlight = true,
                         shadowElevation = if (ext.isDark) 2.dp else 6.dp,
@@ -986,8 +1343,10 @@ fun SplitLedgerScreen(
                             }
                         }
                     }
+                    }
                 }
             }
+        }
         }
     }
 
@@ -1415,52 +1774,105 @@ fun SplitLedgerScreen(
     }
 
     usingCloudFriend?.let { cf ->
-        GlassAlertDialog(
-            onDismissRequest = { usingCloudFriend = null },
-            title = { Text(strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.tr(
-                            "將建立「${cf.name}」的同步分帳帳戶，可依習慣修改顯示名稱。",
-                            "Create & auto-sync a split account for ${cf.name}. You can rename it below.",
-                            "${cf.name} の同期用アカウントを作成します。表示名は変更できます。",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = cloudDirectNameDraft,
-                        onValueChange = { cloudDirectNameDraft = it },
-                        label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { usingCloudFriend = null }) {
-                    Text(strings.tr("取消", "Cancel", "キャンセル"))
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = cloudDirectNameDraft.trim().isNotEmpty(),
-                    onClick = {
-                        onUseCloudFriend(cf, cloudDirectNameDraft.trim())
-                        linkTick++
-                        haptics.confirm()
-                        usingCloudFriend = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentPrimary,
-                        contentColor = accentOnPrimary,
-                    ),
+        GlassModalSheet(onDismissRequest = { usingCloudFriend = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.tr("設為分帳好友", "Use as Split Friend", "割り勘フレンドに追加"),
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
+                    )
                 }
-            },
-        )
+                Text(
+                    text = strings.tr(
+                        "將建立「${cf.name}」的同步分帳帳戶，可依習慣修改顯示名稱。",
+                        "Create & auto-sync a split account for ${cf.name}. You can rename it below.",
+                        "${cf.name} の同期用アカウントを作成します。表示名は変更できます。",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = cloudDirectNameDraft,
+                    onValueChange = { cloudDirectNameDraft = it },
+                    label = { Text(strings.tr("顯示名稱", "Display Name", "表示名")) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentPrimary,
+                        unfocusedBorderColor = colors.outline.copy(alpha = 0.45f),
+                        focusedLabelColor = accentPrimary,
+                        unfocusedLabelColor = colors.onSurfaceVariant,
+                        cursorColor = accentPrimary,
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface,
+                        focusedContainerColor = Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                        unfocusedContainerColor = Color.White.copy(alpha = if (ext.isDark) 0.04f else 0.42f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { usingCloudFriend = null },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
+                    }
+                    Button(
+                        enabled = cloudDirectNameDraft.trim().isNotEmpty(),
+                        onClick = {
+                            onUseCloudFriend(cf, cloudDirectNameDraft.trim())
+                            linkTick++
+                            haptics.confirm()
+                            usingCloudFriend = null
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentPrimary,
+                            contentColor = accentOnPrimary,
+                            disabledContainerColor = accentPrimary.copy(alpha = if (ext.isDark) 0.24f else 0.28f),
+                            disabledContentColor = accentOnPrimary.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.tr("建立並同步", "Create & Sync", "作成して同期"), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     linkingCloudFriend?.let { cf ->
@@ -1550,7 +1962,10 @@ fun SplitLedgerScreen(
                 OutlinedButton(
                     onClick = { linkingCloudFriend = null },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
                     Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurface)
                 }

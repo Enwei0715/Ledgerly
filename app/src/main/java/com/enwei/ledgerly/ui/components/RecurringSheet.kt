@@ -81,10 +81,10 @@ fun RecurringSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(tr("固定收支"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
+            Text(tr("固定收支"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp), color = colors.onSurface)
             Text(
                 com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("每期到了日子自動記一筆", "Logged automatically each period", "毎回の期日に自動で記録"),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

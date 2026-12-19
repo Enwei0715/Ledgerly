@@ -28,11 +28,29 @@ function makeEnv(over: Partial<Env> = {}): Env {
   } as unknown as Env;
 }
 
+class MemR2 {
+  objects = new Map<string, string>();
+  failReads = false;
+  failWrites = false;
+  async get(key: string): Promise<{ json: () => Promise<unknown> } | null> {
+    if (this.failReads) throw new Error("r2 read error");
+    const raw = this.objects.get(key);
+    if (raw === undefined) return null;
+    return { json: async () => JSON.parse(raw) };
+  }
+  async put(key: string, value: string): Promise<void> {
+    if (this.failWrites) throw new Error("r2 write error");
+    this.objects.set(key, value);
+  }
+}
+
 function makeDeps(o: {
   counter?: MemCounter;
   uid?: string | null;
   response?: () => Response;
   throws?: boolean;
+  r2?: MemR2;
+  now?: number;
 } = {}): PlacesDeps & { counter: MemCounter; googleCalls: number } {
   const counter = o.counter ?? new MemCounter();
   const state = {
@@ -49,8 +67,9 @@ function makeDeps(o: {
       });
     }) as typeof fetch,
     counter,
-    now: T * 1000,
+    now: o.now ?? T * 1000,
     verify: async (t: string) => (t === "good" ? (o.uid === undefined ? "user-1" : o.uid) : null),
+    r2: o.r2 as unknown as R2Bucket | undefined,
     googleCalls: 0,
   };
   return state;
@@ -130,5 +149,77 @@ describe("handlePlaces", () => {
     const r = await handlePlaces(req({ query: "八方雲集" }), makeEnv(), d);
     expect(r.status).toBe(502);
     expect([...d.counter.rows.values()]).toEqual([0, 0]);
+  });
+
+  it("persists to R2 and serves exact query cache across cold starts without burning quota", async () => {
+    const r2 = new MemR2();
+    const d1 = makeDeps({ r2 });
+    const res1 = await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), d1);
+    expect(res1.status).toBe(200);
+    expect(d1.googleCalls).toBe(1);
+    expect([...r2.objects.keys()].some(k => k.startsWith("places/cache/q/"))).toBe(true);
+    expect([...r2.objects.keys()].some(k => k.startsWith("places/cache/tiles/"))).toBe(true);
+
+    // Simulate Worker cold start (RAM cache wiped)
+    clearPlacesCache();
+    const d2 = makeDeps({ r2 });
+    const res2 = await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), d2);
+    expect(res2.status).toBe(200);
+    const body2 = await res2.json() as { places: Array<{ name: string }>; cached: boolean; source: string };
+    expect(body2.cached).toBe(true);
+    expect(body2.source).toBe("r2_query");
+    expect(body2.places[0].name).toBe("八方雲集 永和店");
+    expect(d2.googleCalls).toBe(0);
+    expect(d2.counter.rows.size).toBe(0);
+  });
+
+  it("hits R2 spatial tile cache for a shorter query nearby without calling Google", async () => {
+    const r2 = new MemR2();
+    const d1 = makeDeps({ r2 });
+    await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), d1);
+    expect(d1.googleCalls).toBe(1);
+
+    clearPlacesCache();
+    const d2 = makeDeps({ r2 });
+    const res2 = await handlePlaces(req({ query: "八方", lat: 25.009, lon: 121.516 }), makeEnv(), d2);
+    expect(res2.status).toBe(200);
+    const body2 = await res2.json() as { places: Array<{ name: string }>; cached: boolean; source: string };
+    expect(body2.cached).toBe(true);
+    expect(body2.source).toBe("r2_tile");
+    expect(body2.places[0].name).toBe("八方雲集 永和店");
+    expect(d2.googleCalls).toBe(0);
+    expect(d2.counter.rows.size).toBe(0);
+  });
+
+  it("refreshes expired R2 entries older than 30 days", async () => {
+    const r2 = new MemR2();
+    const t0 = T * 1000;
+    await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), makeDeps({ r2, now: t0 }));
+
+    clearPlacesCache();
+    const dLater = makeDeps({ r2, now: t0 + 31 * 24 * 3600_000 });
+    const res = await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), dLater);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { cached: boolean };
+    expect(body.cached).toBe(false);
+    expect(dLater.googleCalls).toBe(1);
+  });
+
+  it("does not cache empty upstream Google results to R2", async () => {
+    const r2 = new MemR2();
+    const d = makeDeps({ r2, response: () => Response.json({ places: [] }) });
+    const res = await handlePlaces(req({ query: "不存在的店", lat: 25.008, lon: 121.515 }), makeEnv(), d);
+    expect(res.status).toBe(200);
+    expect(r2.objects.size).toBe(0);
+  });
+
+  it("degrades gracefully when R2 reads or writes throw", async () => {
+    const r2 = new MemR2();
+    r2.failReads = true;
+    r2.failWrites = true;
+    const d = makeDeps({ r2 });
+    const res = await handlePlaces(req({ query: "八方雲集", lat: 25.008, lon: 121.515 }), makeEnv(), d);
+    expect(res.status).toBe(200);
+    expect(d.googleCalls).toBe(1);
   });
 });

@@ -670,37 +670,46 @@ fun LedgerHomeScreen(
                                             }
                                         }
 
-                                        AnimatedMoneyText(
-    wholeNumbers = true,
-                                            amount = balance,
-                                            masked = masked,
-                                            style = MaterialTheme.typography.displaySmall.tabular.copy(
-                                                fontSize = 25.sp,
-                                                lineHeight = 28.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            ),
-                                            color = colors.onSurface,
-                                        )
-                                        // 本月還能花多少：有設預算、看的是這個月才顯示，一行小字不佔版面；開啟遮罩時保留高度並遮住金額
+                                        // Balance (left) + Daily safe spend hint (right, same row to avoid wasted whitespace)
                                         val today = java.time.LocalDate.now()
-                                        if (budgetCap > 0.0 && budgetRemaining > 0.0 && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
-                                            val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
-                                            // 每天可花只顯示整數（無條件捨去，不會多算）
-                                            val perDay = kotlin.math.floor(budgetRemaining / daysLeft)
-                                            val dailyText = strings.tr(
-                                                "每天約可花 ${strings.compact(perDay, false)}",
-                                                "About ${strings.compact(perDay, false)} a day",
-                                                "1日あたり約 ${strings.compact(perDay, false)}",
-                                            )
-                                            SpoilerText(
-                                                // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
-                                                text = dailyText,
+                                        val showDailyBudget = budgetCap > 0.0 && budgetRemaining > 0.0 && state.selectedYear == today.year && state.selectedMonth == today.monthValue
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Bottom,
+                                        ) {
+                                            AnimatedMoneyText(
+                                                wholeNumbers = true,
+                                                amount = balance,
                                                 masked = masked,
-                                                style = MaterialTheme.typography.labelSmall.tabular,
-                                                color = colors.onSurfaceVariant,
-                                                moteColor = colors.onSurfaceVariant.copy(alpha = 0.82f),
-                                                modifier = Modifier.padding(top = 0.dp, bottom = 2.dp),
+                                                style = MaterialTheme.typography.displaySmall.tabular.copy(
+                                                    fontSize = 25.sp,
+                                                    lineHeight = 28.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = colors.onSurface,
+                                                modifier = Modifier.weight(1f, fill = false),
                                             )
+                                            if (showDailyBudget) {
+                                                val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
+                                                // 每天可花只顯示整數（無條件捨去，不會多算）
+                                                val perDay = kotlin.math.floor(budgetRemaining / daysLeft)
+                                                val dailyText = strings.tr(
+                                                    "每天約可花 ${strings.compact(perDay, false)}",
+                                                    "~${strings.compact(perDay, false)} / day",
+                                                    "1日約 ${strings.compact(perDay, false)}",
+                                                )
+                                                SpoilerText(
+                                                    text = dailyText,
+                                                    masked = masked,
+                                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                                    color = colors.onSurfaceVariant,
+                                                    moteColor = colors.onSurfaceVariant.copy(alpha = 0.82f),
+                                                    modifier = Modifier.padding(start = 10.dp, bottom = 3.dp),
+                                                )
+                                            }
                                         }
 
                                         // 支出 / 收入：和資產、股市卡片一樣的小玻璃格

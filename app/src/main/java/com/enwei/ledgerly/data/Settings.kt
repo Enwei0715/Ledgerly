@@ -289,6 +289,10 @@ data class AppSettings(
     val notifIgnored: Set<String> = emptySet(),
     /** 使用者說過「不用了」的國外商店地圖（國家代碼）：在那國不再自動詢問，設定裡仍可下載。 */
     val storeMapDeclined: Set<String> = emptySet(),
+    /** 進行中的旅遊／專案標籤（不含 #），空白表示未啟用 */
+    val activeTripTag: String = "",
+    /** 進行中行程結束日期（yyyy-MM-dd），空白表示不限結束日 */
+    val activeTripEndIso: String = "",
     /** 使用者自己關注的題材或關鍵字（例如「電動車」「NVIDIA」）：手機會另外查這些新聞 */
     val newsTopics: Set<String> = emptySet(),
     val feeDiscount: Double = 1.0,
@@ -668,6 +672,8 @@ class SettingsStore(context: Context) {
         stockPackages = prefs.getStringSet("stockPackages", emptySet())!!.toSet(),
         notifIgnored = prefs.getStringSet("notifIgnored", emptySet())!!.toSet(),
         storeMapDeclined = prefs.getStringSet("storeMapDeclined", emptySet())!!.toSet(),
+        activeTripTag = prefs.getString("activeTripTag", "").orEmpty(),
+        activeTripEndIso = prefs.getString("activeTripEndIso", "").orEmpty(),
         newsTopics = prefs.getStringSet("newsTopics", emptySet())!!.toSet(),
         feeDiscount = prefs.getFloat("feeDiscount", 1f).toDouble(),
         minFee = prefs.getFloat("minFee", 20f).toDouble(),
@@ -911,6 +917,8 @@ class SettingsStore(context: Context) {
             .putStringSet("stockPackages", s.stockPackages)
             .putStringSet("notifIgnored", s.notifIgnored)
             .putStringSet("storeMapDeclined", s.storeMapDeclined)
+            .putString("activeTripTag", s.activeTripTag)
+            .putString("activeTripEndIso", s.activeTripEndIso)
             .putStringSet("newsTopics", s.newsTopics)
             .putFloat("feeDiscount", s.feeDiscount.toFloat())
             .putFloat("minFee", s.minFee.toFloat())

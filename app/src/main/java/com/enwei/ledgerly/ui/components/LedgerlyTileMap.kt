@@ -77,6 +77,7 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -108,11 +109,18 @@ private fun pinR(pin: MapPin, maxTotal: Double): Double =
     3.6 + 2.2 * sqrt((pin.amount / maxTotal.coerceAtLeast(1.0)).coerceIn(0.0, 1.0))
 
 private fun targetPitchForZoom(zoom: Double): Double =
-    (((zoom - 14.8) / 2.4).coerceIn(0.0, 1.0) * 16.0)
+    (((zoom - 13.9) / 2.5).coerceIn(0.0, 1.0) * 20.0)
 
 private fun applyLedgerlyStyleTuning(style: Style, dark: Boolean, forestTint: Boolean) {
-    // Strip cluttered commercial POI icons/labels (7-Eleven, shops, restaurants) so Ledgerly pins never collide.
-    // Keep transit stations (poi_transit) for clean spatial orientation.
+    // 1. Always hide cluttered commercial POI icons/labels and house numbers so Ledgerly pins never collide.
+    //    Keep transit stations (poi_transit) filtered to major rail/subway/airport hubs (drop noisy bus stops).
+    val majorTransitFilter = Expression.any(
+        Expression.eq(Expression.get("class"), Expression.literal("railway")),
+        Expression.eq(Expression.get("class"), Expression.literal("subway")),
+        Expression.eq(Expression.get("class"), Expression.literal("aerodrome")),
+        Expression.eq(Expression.get("subclass"), Expression.literal("station")),
+        Expression.eq(Expression.get("subclass"), Expression.literal("subway_entrance")),
+    )
     for (layer in style.layers) {
         val id = layer.id.lowercase()
         val isClutterPoi = (id.contains("poi") && id != "poi_transit") || id.contains("housenumber")
@@ -120,325 +128,164 @@ private fun applyLedgerlyStyleTuning(style: Style, dark: Boolean, forestTint: Bo
             runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
         }
     }
+    (style.getLayer("poi_transit") as? SymbolLayer)?.let { poiTransit ->
+        runCatching { poiTransit.setFilter(majorTransitFilter) }
+    }
 
-    // Add rich dark-mode geographic texture (parks, grass, sports pitches, running tracks, campuses, building outlines,
-    // and clean bus/transit markers) since OpenFreeMap's default dark style omits them.
-    if (dark && style.getSource("openmaptiles") != null) {
-        val belowBuilding = if (style.getLayer("building") != null) "building" else null
-        fun addBelowBuildings(layer: org.maplibre.android.style.layers.Layer) {
-            if (belowBuilding != null) style.addLayerBelow(layer, belowBuilding) else style.addLayer(layer)
+    // 2. Light mode uses OpenFreeMap liberty as-is with refined 3D building opacity.
+    if (!dark) {
+        (style.getLayer("building-3d") as? FillExtrusionLayer)?.let { b3d ->
+            runCatching { b3d.setProperties(PropertyFactory.fillExtrusionOpacity(0.84f)) }
         }
+        return
+    }
 
-        if (style.getLayer("ledgerly-dark-grass") == null) {
-            runCatching {
-                val grass = FillLayer("ledgerly-dark-grass", "openmaptiles").apply {
-                    setSourceLayer("landcover")
-                    setFilter(
-                        Expression.any(
-                            Expression.eq(Expression.get("class"), Expression.literal("grass")),
-                            Expression.eq(Expression.get("class"), Expression.literal("wood")),
-                            Expression.eq(Expression.get("class"), Expression.literal("wetland")),
-                        ),
-                    )
-                    setProperties(
-                        PropertyFactory.fillColor(android.graphics.Color.parseColor(if (forestTint) "#13261D" else "#15241D")),
-                        PropertyFactory.fillOpacity(0.62f),
-                    )
-                }
-                addBelowBuildings(grass)
+    // 3. Dark mode recolors OpenFreeMap liberty IN-PLACE so it keeps 100% identical roads, road names,
+    //    waterways, parks, pitches, running tracks, campuses, major transit hubs, and 3D buildings!
+    fun col(hex: String) = android.graphics.Color.parseColor(hex)
+
+    val bgHex = if (forestTint) "#121D17" else "#131922"
+    val waterHex = if (forestTint) "#0E2620" else "#102436"
+    val waterLineHex = if (forestTint) "#15362D" else "#18374E"
+    val parkHex = if (forestTint) "#162D22" else "#172A22"
+    val grassHex = if (forestTint) "#14271E" else "#15251E"
+    val pitchHex = if (forestTint) "#1B382B" else "#1C362B"
+    val trackHex = "#3C2726"
+    val residentialHex = if (forestTint) "#15211B" else "#161D27"
+    val campusHex = if (forestTint) "#1B2721" else "#1C242F"
+    val sandHex = "#24241E"
+    val iceHex = "#1E2B34"
+    val aerowayHex = "#1B232D"
+    val buildingFlatFill = if (forestTint) "#1C2B23" else "#1E2733"
+    val buildingFlatOutline = if (forestTint) "#385346" else "#3E4D61"
+    val roadCasing = if (forestTint) "#0C1410" else "#0D1218"
+    val roadMinor = if (forestTint) "#202F28" else "#232C38"
+    val roadSecondary = if (forestTint) "#293C33" else "#2E3A4A"
+    val roadPrimary = if (forestTint) "#334B40" else "#3A495C"
+    val roadMotorway = if (forestTint) "#3F5C4D" else "#4B4636"
+    val roadPath = if (forestTint) "#273930" else "#2C3643"
+    val railColor = if (forestTint) "#375245" else "#3D4E61"
+    val boundaryColor = if (forestTint) "#3A5246" else "#405064"
+    val textMajor = if (forestTint) "#E4F0EA" else "#E6EEF6"
+    val textRoad = if (forestTint) "#D2E4DB" else "#D5E1EE"
+    val textMinor = if (forestTint) "#A9C2B6" else "#A9B9CA"
+    val textWater = "#7BB6DB"
+    val textTransit = "#8AD2C4"
+    val haloDark = if (forestTint) "#0C1611" else "#0D131B"
+
+    val b3dBase = if (forestTint) "#1E3228" else "#283444"
+    val b3dMid = if (forestTint) "#2E4C3D" else "#3C4D63"
+    val b3dTall = if (forestTint) "#426B57" else "#526985"
+
+    for (layer in style.layers) {
+        val id = layer.id.lowercase()
+        when (layer) {
+            is BackgroundLayer -> runCatching {
+                layer.setProperties(PropertyFactory.backgroundColor(col(bgHex)))
             }
-        }
-
-        if (style.getLayer("ledgerly-dark-park") == null) {
-            runCatching {
-                val park = FillLayer("ledgerly-dark-park", "openmaptiles").apply {
-                    setSourceLayer("park")
-                    setProperties(
-                        PropertyFactory.fillColor(android.graphics.Color.parseColor(if (forestTint) "#162E22" else "#192C23")),
-                        PropertyFactory.fillOpacity(0.68f),
-                    )
-                }
-                addBelowBuildings(park)
-            }
-        }
-
-        if (style.getLayer("ledgerly-dark-campus") == null) {
-            runCatching {
-                val campus = FillLayer("ledgerly-dark-campus", "openmaptiles").apply {
-                    setSourceLayer("landuse")
-                    setFilter(
-                        Expression.any(
-                            Expression.eq(Expression.get("class"), Expression.literal("school")),
-                            Expression.eq(Expression.get("class"), Expression.literal("hospital")),
-                            Expression.eq(Expression.get("class"), Expression.literal("university")),
-                        ),
-                    )
-                    setProperties(
-                        PropertyFactory.fillColor(android.graphics.Color.parseColor("#20262E")),
-                        PropertyFactory.fillOpacity(0.55f),
-                    )
-                }
-                addBelowBuildings(campus)
-            }
-        }
-
-        if (style.getLayer("ledgerly-dark-pitch") == null) {
-            runCatching {
-                val pitch = FillLayer("ledgerly-dark-pitch", "openmaptiles").apply {
-                    setSourceLayer("landuse")
-                    setFilter(
-                        Expression.any(
-                            Expression.eq(Expression.get("class"), Expression.literal("pitch")),
-                            Expression.eq(Expression.get("class"), Expression.literal("playground")),
-                            Expression.eq(Expression.get("class"), Expression.literal("stadium")),
-                        ),
-                    )
-                    setProperties(
-                        PropertyFactory.fillColor(android.graphics.Color.parseColor("#1E382C")),
-                        PropertyFactory.fillOpacity(0.80f),
-                    )
-                }
-                addBelowBuildings(pitch)
-            }
-        }
-
-        if (style.getLayer("ledgerly-dark-track") == null) {
-            runCatching {
-                val track = FillLayer("ledgerly-dark-track", "openmaptiles").apply {
-                    setSourceLayer("landuse")
-                    setFilter(Expression.eq(Expression.get("class"), Expression.literal("track")))
-                    setProperties(
-                        PropertyFactory.fillColor(android.graphics.Color.parseColor("#3A2726")),
-                        PropertyFactory.fillOpacity(0.80f),
-                    )
-                }
-                addBelowBuildings(track)
-            }
-        }
-
-        if (style.getLayer("ledgerly-dark-track-outline") == null) {
-            runCatching {
-                val trackOutline = LineLayer("ledgerly-dark-track-outline", "openmaptiles").apply {
-                    setSourceLayer("landuse")
-                    setFilter(Expression.eq(Expression.get("class"), Expression.literal("track")))
-                    setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#5C3F3C")),
-                        PropertyFactory.lineWidth(1.1f),
-                        PropertyFactory.lineOpacity(0.72f),
-                    )
-                }
-                addBelowBuildings(trackOutline)
-            }
-        }
-
-        // Tune OpenFreeMap dark mode's default building layer (rgb(10,10,10) on rgb(12,12,12) background is nearly invisible).
-        (style.getLayer("building") as? FillLayer)?.let { bld ->
-            runCatching {
-                bld.setProperties(
-                    PropertyFactory.fillColor(android.graphics.Color.parseColor(if (forestTint) "#1B2821" else "#1D242E")),
-                    PropertyFactory.fillOutlineColor(android.graphics.Color.parseColor(if (forestTint) "#3E5B4D" else "#4C5C70")),
-                    PropertyFactory.fillOpacity(0.92f),
+            is RasterLayer -> runCatching {
+                layer.setProperties(
+                    PropertyFactory.rasterOpacity(0.14f),
+                    PropertyFactory.rasterBrightnessMax(0.26f),
                 )
             }
-        }
-
-        // Filter built-in transit layer on light style to major rail/subway/airport hubs only (drop noisy bus stops).
-        val poiTransit = style.getLayer("poi_transit") as? SymbolLayer
-        if (poiTransit != null && !dark) {
-            runCatching {
-                poiTransit.setFilter(
-                    Expression.any(
-                        Expression.eq(Expression.get("class"), Expression.literal("railway")),
-                        Expression.eq(Expression.get("class"), Expression.literal("subway")),
-                        Expression.eq(Expression.get("class"), Expression.literal("aerodrome")),
-                        Expression.eq(Expression.get("subclass"), Expression.literal("station")),
-                        Expression.eq(Expression.get("subclass"), Expression.literal("subway_entrance")),
-                    ),
-                )
-            }
-        }
-
-        val majorTransitFilter = Expression.any(
-            Expression.eq(Expression.get("class"), Expression.literal("railway")),
-            Expression.eq(Expression.get("class"), Expression.literal("subway")),
-            Expression.eq(Expression.get("class"), Expression.literal("aerodrome")),
-            Expression.eq(Expression.get("subclass"), Expression.literal("station")),
-            Expression.eq(Expression.get("subclass"), Expression.literal("subway_entrance")),
-        )
-
-        if (style.getLayer("ledgerly-dark-transit-dot") == null) {
-            runCatching {
-                val dot = CircleLayer("ledgerly-dark-transit-dot", "openmaptiles").apply {
-                    setSourceLayer("poi")
-                    minZoom = 13.8f
-                    setFilter(majorTransitFilter)
-                    setProperties(
-                        PropertyFactory.circleRadius(3.4f),
-                        PropertyFactory.circleColor(android.graphics.Color.parseColor("#6FA8A0")),
-                        PropertyFactory.circleStrokeColor(android.graphics.Color.parseColor("#131B1E")),
-                        PropertyFactory.circleStrokeWidth(1.0f),
-                        PropertyFactory.circleOpacity(0.90f),
+            is FillLayer -> runCatching {
+                when {
+                    id == "water" -> layer.setProperties(PropertyFactory.fillColor(col(waterHex)))
+                    id == "park" -> layer.setProperties(PropertyFactory.fillColor(col(parkHex)), PropertyFactory.fillOpacity(0.78f))
+                    id == "landcover_wood" || id == "landcover_grass" || id == "landcover_wetland" ->
+                        layer.setProperties(PropertyFactory.fillColor(col(grassHex)), PropertyFactory.fillOpacity(0.72f))
+                    id == "landuse_pitch" -> layer.setProperties(PropertyFactory.fillColor(col(pitchHex)), PropertyFactory.fillOpacity(0.84f))
+                    id == "landuse_track" -> layer.setProperties(PropertyFactory.fillColor(col(trackHex)), PropertyFactory.fillOpacity(0.84f))
+                    id == "landuse_school" || id == "landuse_hospital" ->
+                        layer.setProperties(PropertyFactory.fillColor(col(campusHex)), PropertyFactory.fillOpacity(0.74f))
+                    id == "landuse_residential" || id == "landuse_cemetery" ->
+                        layer.setProperties(PropertyFactory.fillColor(col(residentialHex)), PropertyFactory.fillOpacity(0.78f))
+                    id == "landcover_sand" -> layer.setProperties(PropertyFactory.fillColor(col(sandHex)))
+                    id == "landcover_ice" -> layer.setProperties(PropertyFactory.fillColor(col(iceHex)))
+                    id == "aeroway_fill" || id == "road_area_pattern" -> layer.setProperties(PropertyFactory.fillColor(col(aerowayHex)))
+                    id == "building" -> layer.setProperties(
+                        PropertyFactory.fillColor(col(buildingFlatFill)),
+                        PropertyFactory.fillOutlineColor(col(buildingFlatOutline)),
+                        PropertyFactory.fillOpacity(0.92f),
                     )
                 }
-                style.addLayer(dot)
             }
-        }
-
-        if (style.getLayer("ledgerly-dark-transit-label") == null) {
-            runCatching {
-                val label = SymbolLayer("ledgerly-dark-transit-label", "openmaptiles").apply {
-                    setSourceLayer("poi")
-                    minZoom = 14.2f
-                    setFilter(majorTransitFilter)
-                    setProperties(
-                        PropertyFactory.textField(
-                            Expression.coalesce(
-                                Expression.get("name:zh"),
-                                Expression.get("name"),
-                                Expression.get("name:latin"),
+            is LineLayer -> runCatching {
+                val c = when {
+                    id.startsWith("waterway") -> waterLineHex
+                    id == "park_outline" -> "#224033"
+                    id.contains("boundary") -> boundaryColor
+                    id.contains("casing") -> roadCasing
+                    id.contains("rail") -> railColor
+                    id.contains("motorway") -> roadMotorway
+                    id.contains("trunk") || id.contains("primary") -> roadPrimary
+                    id.contains("secondary") || id.contains("tertiary") -> roadSecondary
+                    id.contains("path") || id.contains("pedestrian") -> roadPath
+                    else -> roadMinor
+                }
+                layer.setProperties(PropertyFactory.lineColor(col(c)))
+            }
+            is SymbolLayer -> {
+                if ((id.contains("poi") && id != "poi_transit") || id.contains("housenumber")) continue
+                runCatching {
+                    when {
+                        id.startsWith("highway-name") -> layer.setProperties(
+                            PropertyFactory.textColor(col(textRoad)),
+                            PropertyFactory.textHaloColor(col(haloDark)),
+                            PropertyFactory.textHaloWidth(1.4f),
+                            PropertyFactory.textOpacity(0.95f),
+                        )
+                        id.startsWith("water") -> layer.setProperties(
+                            PropertyFactory.textColor(col(textWater)),
+                            PropertyFactory.textHaloColor(col(haloDark)),
+                            PropertyFactory.textHaloWidth(1.3f),
+                        )
+                        id == "poi_transit" || id == "airport" -> layer.setProperties(
+                            PropertyFactory.textColor(col(textTransit)),
+                            PropertyFactory.textHaloColor(col(haloDark)),
+                            PropertyFactory.textHaloWidth(1.4f),
+                        )
+                        id.startsWith("road_one_way_arrow") -> layer.setProperties(
+                            PropertyFactory.iconOpacity(0.35f),
+                        )
+                        id.startsWith("label_") -> {
+                            val isMajor = id.contains("city") || id.contains("capital") || id.contains("country")
+                            layer.setProperties(
+                                PropertyFactory.textColor(col(if (isMajor) textMajor else textMinor)),
+                                PropertyFactory.textHaloColor(col(haloDark)),
+                                PropertyFactory.textHaloWidth(1.5f),
+                            )
+                        }
+                    }
+                }
+            }
+            is FillExtrusionLayer -> if (id == "building-3d") {
+                runCatching {
+                    layer.setProperties(
+                        PropertyFactory.fillExtrusionColor(
+                            Expression.interpolate(
+                                Expression.linear(),
+                                Expression.coalesce(Expression.get("render_height"), Expression.literal(6f)),
+                                Expression.stop(0, Expression.color(col(b3dBase))),
+                                Expression.stop(25, Expression.color(col(b3dMid))),
+                                Expression.stop(80, Expression.color(col(b3dTall))),
                             ),
                         ),
-                        PropertyFactory.textSize(10.5f),
-                        PropertyFactory.textColor(android.graphics.Color.parseColor("#B5CCC4")),
-                        PropertyFactory.textHaloColor(android.graphics.Color.parseColor("#11171A")),
-                        PropertyFactory.textHaloWidth(1.3f),
-                        PropertyFactory.textOffset(arrayOf(0f, 1.0f)),
-                        PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-                        PropertyFactory.textOptional(true),
-                        PropertyFactory.textAllowOverlap(false),
+                        PropertyFactory.fillExtrusionVerticalGradient(true),
+                        PropertyFactory.fillExtrusionOpacity(0.88f),
                     )
                 }
-                style.addLayer(label)
-            }
-        }
-
-        // Harmonize dark mode road & water hierarchy so major avenues and rivers read clearly without glare.
-        (style.getLayer("water") as? FillLayer)?.let { water ->
-            runCatching {
-                water.setProperties(
-                    PropertyFactory.fillColor(
-                        android.graphics.Color.parseColor(if (forestTint) "#0F2620" else "#132433"),
-                    ),
-                )
-            }
-        }
-        (style.getLayer("waterway") as? LineLayer)?.let { ww ->
-            runCatching {
-                ww.setProperties(
-                    PropertyFactory.lineColor(
-                        android.graphics.Color.parseColor(if (forestTint) "#14332B" else "#1A3548"),
-                    ),
-                )
-            }
-        }
-        (style.getLayer("highway_major_inner") as? LineLayer)?.let { major ->
-            runCatching {
-                major.setProperties(
-                    PropertyFactory.lineColor(
-                        android.graphics.Color.parseColor(if (forestTint) "#25362E" else "#2F3844"),
-                    ),
-                )
-            }
-        }
-        (style.getLayer("highway_motorway_inner") as? LineLayer)?.let { mwy ->
-            runCatching {
-                mwy.setProperties(
-                    PropertyFactory.lineColor(
-                        android.graphics.Color.parseColor(if (forestTint) "#2D4439" else "#3B4554"),
-                    ),
-                )
             }
         }
     }
 
-    // Also filter light mode's built-in poi_transit layer to drop noisy bus stops.
-    if (!dark) {
-        (style.getLayer("poi_transit") as? SymbolLayer)?.let { poiTransit ->
-            runCatching {
-                poiTransit.setFilter(
-                    Expression.any(
-                        Expression.eq(Expression.get("class"), Expression.literal("railway")),
-                        Expression.eq(Expression.get("class"), Expression.literal("subway")),
-                        Expression.eq(Expression.get("class"), Expression.literal("aerodrome")),
-                        Expression.eq(Expression.get("subclass"), Expression.literal("station")),
-                        Expression.eq(Expression.get("subclass"), Expression.literal("subway_entrance")),
-                    ),
-                )
-            }
-        }
-    }
-
-    // Refine existing 3D buildings on liberty style, or add extruded 3D buildings on dark style.
-    val existing3d = style.getLayer("building-3d") as? FillExtrusionLayer
-    if (existing3d != null) {
-        runCatching {
-            existing3d.setProperties(PropertyFactory.fillExtrusionOpacity(0.84f))
-        }
-    } else if (style.getLayer(LEDGERLY_3D_LAYER_ID) == null && style.getSource("openmaptiles") != null) {
-        runCatching {
-            val buildingColor = if (forestTint) {
-                android.graphics.Color.parseColor("#273930")
-            } else {
-                android.graphics.Color.parseColor("#2D3644")
-            }
-            val extrusion = FillExtrusionLayer(LEDGERLY_3D_LAYER_ID, "openmaptiles").apply {
-                setSourceLayer("building")
-                minZoom = 15.2f
-                setProperties(
-                    PropertyFactory.fillExtrusionColor(buildingColor),
-                    PropertyFactory.fillExtrusionHeight(Expression.get("render_height")),
-                    PropertyFactory.fillExtrusionBase(Expression.get("render_min_height")),
-                    PropertyFactory.fillExtrusionVerticalGradient(true),
-                    PropertyFactory.fillExtrusionOpacity(0.84f),
-                )
-            }
-            if (style.getLayer("building") != null) {
-                style.addLayerAbove(extrusion, "building")
-            } else {
-                style.addLayer(extrusion)
-            }
-        }
-    }
-
-    // Place crisp dark-mode building outlines ABOVE both the flat building fill and 3D extrusion layer so they are never occluded.
-    if (dark && style.getSource("openmaptiles") != null && style.getLayer("ledgerly-dark-building-outline") == null) {
-        runCatching {
-            val outline = LineLayer("ledgerly-dark-building-outline", "openmaptiles").apply {
-                setSourceLayer("building")
-                minZoom = 12.5f
-                setProperties(
-                    PropertyFactory.lineColor(android.graphics.Color.parseColor(if (forestTint) "#456556" else "#54657A")),
-                    PropertyFactory.lineWidth(
-                        Expression.interpolate(
-                            Expression.linear(),
-                            Expression.zoom(),
-                            Expression.stop(12.5, 0.7f),
-                            Expression.stop(15.0, 1.0f),
-                            Expression.stop(17.0, 1.25f),
-                        ),
-                    ),
-                    PropertyFactory.lineOpacity(0.84f),
-                )
-            }
-            when {
-                style.getLayer(LEDGERLY_3D_LAYER_ID) != null -> style.addLayerAbove(outline, LEDGERLY_3D_LAYER_ID)
-                style.getLayer("building") != null -> style.addLayerAbove(outline, "building")
-                else -> style.addLayer(outline)
-            }
-        }
-    }
-
-    // Subtle forest tint when dark QuickAdd forest backdrop is requested.
-    if (dark && forestTint) {
-        (style.getLayer("background") as? BackgroundLayer)?.let { bg ->
-            runCatching {
-                bg.setProperties(PropertyFactory.backgroundColor(android.graphics.Color.parseColor("#14201A")))
-            }
-        }
-        (style.getLayer("water") as? FillLayer)?.let { water ->
-            runCatching {
-                water.setProperties(PropertyFactory.fillColor(android.graphics.Color.parseColor("#0F2620")))
-            }
+    runCatching {
+        style.light?.let { light ->
+            light.anchor = "viewport"
+            light.position = org.maplibre.android.style.light.Position(1.15f, 210f, 30f)
+            light.setColor(col(if (forestTint) "#D8F0E4" else "#DCEAF8"))
+            light.intensity = 0.55f
         }
     }
 }
@@ -644,8 +491,9 @@ fun LedgerlyTileMap(
         }
     }
 
-    // Load or update OpenFreeMap style whenever theme or forestTint changes.
-    val styleUrl = if (dark) OPENFREEMAP_DARK_STYLE else OPENFREEMAP_LIBERTY_STYLE
+    // Always load OpenFreeMap liberty for both light & dark so dark mode keeps 100% identical road names,
+    // textures, parks, tracks, transit hubs, and 3D buildings (just recolored in-place).
+    val styleUrl = OPENFREEMAP_LIBERTY_STYLE
     val desiredStyleKey = "$styleUrl|$dark|$forestTint"
     LaunchedEffect(mapRef, desiredStyleKey) {
         val map = mapRef ?: return@LaunchedEffect

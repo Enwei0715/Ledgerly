@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
@@ -53,12 +54,14 @@ object LedgerlyApi {
         ServerAnswer((o["text"] as? JsonPrimitive)?.content.orEmpty(), list("points"), list("newsIds"))
     }
 
-    /** 透過 Cloudflare 伺服器（需登入 Google，每日／全站嚴格控管用量）查詢 Google 地點 */
-    suspend fun searchPlaces(
+    data class PlacesLookup(val places: List<Mapbox.Place>, val cached: Boolean)
+
+    /** 透過 Cloudflare 伺服器（需登入 Google，每日／全站嚴格控管用量）查詢 Google 地點，含快取命中狀態 */
+    suspend fun searchPlacesWithMeta(
         query: String,
         near: Pair<Double, Double>?,
         limit: Int = 6,
-    ): Result<List<Mapbox.Place>> = post("v1/places", buildJsonObject {
+    ): Result<PlacesLookup> = post("v1/places", buildJsonObject {
         put("mode", "search")
         put("query", query.trim())
         put("limit", limit.coerceIn(1, 8))
@@ -67,8 +70,9 @@ object LedgerlyApi {
             put("lon", near.second)
         }
     }).map { o ->
-        val arr = o["places"] as? JsonArray ?: return@map emptyList()
-        arr.mapNotNull { el ->
+        val cached = (o["cached"] as? JsonPrimitive)?.booleanOrNull == true
+        val arr = o["places"] as? JsonArray ?: return@map PlacesLookup(emptyList(), cached)
+        val list = arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val name = (obj["name"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val addr = (obj["address"] as? JsonPrimitive)?.content.orEmpty()
@@ -79,5 +83,13 @@ object LedgerlyApi {
             }
             Mapbox.Place(name, addr, lat, lon, meters)
         }.sortedBy { it.meters ?: 0f }
+        PlacesLookup(list, cached)
     }
+
+    /** 透過 Cloudflare 伺服器（需登入 Google，每日／全站嚴格控管用量）查詢 Google 地點 */
+    suspend fun searchPlaces(
+        query: String,
+        near: Pair<Double, Double>?,
+        limit: Int = 6,
+    ): Result<List<Mapbox.Place>> = searchPlacesWithMeta(query, near, limit).map { it.places }
 }

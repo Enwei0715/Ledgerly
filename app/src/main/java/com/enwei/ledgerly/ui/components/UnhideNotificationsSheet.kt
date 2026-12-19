@@ -3,6 +3,7 @@ package com.enwei.ledgerly.ui.components
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.net.AdbUnlock
 import com.enwei.ledgerly.net.AdbUnlock.UnlockState
+import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
 import kotlinx.coroutines.delay
@@ -69,15 +73,16 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
         ctx.startActivity(if (key != null) com.enwei.ledgerly.notify.TxnNotificationListener.highlight(i, key) else i)
     }
     val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+    val onAccent = if (ext.isDark) ext.brandForest else Color.White
 
     GlassModalSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 strings.tr("讓帳理讀得到被隱藏的付款通知", "Let Ledgerly read hidden payment notifications", "非表示の支払い通知を読めるようにする"),
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp), color = colors.onSurface,
             )
             Text(
                 strings.tr(
@@ -90,12 +95,18 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
 
             UnhideStep(1, strings.tr("開啟「開發人員選項」", "Turn on Developer options", "開発者向けオプションをオン"), step > 0, step == 0, accent,
                 strings.tr("到「關於手機」連點「版本號碼」7 次。", "In About phone, tap Build number 7 times.", "端末情報でビルド番号を7回タップ。")) {
-                OutlinedButton(onClick = { open(Settings.ACTION_DEVICE_INFO_SETTINGS, "build_number") }) { Text(strings.tr("開啟關於手機", "Open About phone", "端末情報を開く")) }
+                OutlinedButton(
+                    onClick = { open(Settings.ACTION_DEVICE_INFO_SETTINGS, "build_number") },
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                ) { Text(strings.tr("開啟關於手機", "Open About phone", "端末情報を開く"), color = colors.onSurface) }
             }
             UnhideStep(2, strings.tr("連上 Wi-Fi，開啟「無線偵錯」", "Connect Wi-Fi and turn on Wireless debugging", "Wi-Fi に接続しワイヤレスデバッグをオン"), step > 1, step == 1, accent,
                 if (state == UnlockState.WIFI_OFF) strings.tr("目前沒有連上 Wi-Fi。", "Not on Wi-Fi yet.", "Wi-Fi 未接続です。")
                 else strings.tr("在開發人員選項裡找到「無線偵錯」並打開。", "Find Wireless debugging in Developer options and turn it on.", "開発者向けオプションでワイヤレスデバッグをオン。")) {
-                OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless") }) { Text(strings.tr("開啟開發人員選項", "Open Developer options", "開発者向けオプションを開く")) }
+                OutlinedButton(
+                    onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless") },
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                ) { Text(strings.tr("開啟開發人員選項", "Open Developer options", "開発者向けオプションを開く"), color = colors.onSurface) }
             }
             UnhideStep(3, strings.tr("用配對碼配對", "Pair with a code", "ペアリングコードでペア設定"), step > 2, step == 2, accent,
                 strings.tr(
@@ -103,10 +114,13 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
                     "Tap below, then Wireless debugging › Pair device with pairing code. Type the 6-digit code into Ledgerly's notification.",
                     "下のボタンを押し「ワイヤレスデバッグ › ペア設定コードでデバイスをペア設定」。6桁のコードを帳理の通知に入力します。",
                 )) {
-                Button(onClick = {
-                    AdbUnlock.askCode(ctx)
-                    open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless")
-                }) { Text(strings.tr("開始配對", "Start pairing", "ペア設定を開始")) }
+                Button(
+                    onClick = {
+                        AdbUnlock.askCode(ctx)
+                        open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+                ) { Text(strings.tr("開始配對", "Start pairing", "ペア設定を開始")) }
             }
 
             if (step == 3) {
@@ -140,7 +154,6 @@ fun UnhideNotificationsSheet(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = colors.onSurface,
                 )
             }
-            Box(Modifier.padding(bottom = 8.dp))
         }
     }
 }

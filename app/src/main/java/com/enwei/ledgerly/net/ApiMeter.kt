@@ -49,6 +49,14 @@ object ApiMeter {
         return true
     }
 
+    /** 伺服器命中快取或暫時性錯誤時退還一次本機計數（最低為 0） */
+    @Synchronized
+    fun refund(api: PaidApi) {
+        val dk = dayKey(api); val mk = monthKey(api)
+        val d = prefs.getInt(dk, 0); val m = prefs.getInt(mk, 0)
+        prefs.edit().putInt(dk, (d - 1).coerceAtLeast(0)).putInt(mk, (m - 1).coerceAtLeast(0)).commit()
+    }
+
     @Synchronized fun usedToday(api: PaidApi): Int = prefs.getInt(dayKey(api), 0)
     @Synchronized fun usedThisMonth(api: PaidApi): Int = prefs.getInt(monthKey(api), 0)
 

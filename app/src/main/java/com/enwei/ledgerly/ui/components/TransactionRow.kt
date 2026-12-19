@@ -172,8 +172,20 @@ fun TransactionRow(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
                 )
+                val splitBadgeText = when (tx.splitTagKind) {
+                    "FRIEND_PAID" -> if (tx.splitTagActor.isNotBlank()) {
+                        strings.tr("${tx.splitTagActor}先付", "${tx.splitTagActor} paid", "${tx.splitTagActor}立替")
+                    } else {
+                        strings.tr("對方先付", "Friend paid", "相手立替")
+                    }
+                    "ADVANCE" -> strings.tr("代墊", "Advanced", "立替")
+                    "COLLECT_SPLIT" -> strings.tr("代收", "Collected", "立替回収")
+                    "SPLIT" -> strings.tr("分帳", "Split", "割り勘")
+                    else -> ""
+                }
                 val showCatPill = tx.categorySub.isNotBlank() && tx.categorySub.trim() != tx.title.trim()
-                val hasMetaLine = showCatPill || showDateInSubtitle || tx.note.isNotBlank()
+                val showSplitBadge = splitBadgeText.isNotBlank() && splitBadgeText != tx.categorySub.trim()
+                val hasMetaLine = showCatPill || showSplitBadge || showDateInSubtitle || tx.note.isNotBlank()
                 if (hasMetaLine) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -188,6 +200,20 @@ fun TransactionRow(
                                     text = tx.categorySub,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = pillFg,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (showSplitBadge) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = colors.primary.copy(alpha = if (ext.isDark) 0.16f else 0.11f),
+                            ) {
+                                Text(
+                                    text = splitBadgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = colors.primary,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 )

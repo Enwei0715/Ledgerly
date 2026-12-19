@@ -36,7 +36,7 @@ function liveDeps(): HttpDeps {
   return { fetch: (input, init) => fetch(input, init), now: Date.now(), keys: liveKeys };
 }
 
-export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Promise<Response> {
+export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps, ctx?: ExecutionContext): Promise<Response> {
   const path = new URL(req.url).pathname;
   if (path === "/health") return new Response("ok");
   if (!env) return new Response("not found", { status: 404 });
@@ -48,7 +48,14 @@ export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Pro
       now: d.now, verify, news: s => store.recent(s) });
   }
   if (path === "/v1/places") {
-    return handlePlaces(req, env, { fetch: d.fetch, counter: new D1Counter(env.DB), now: d.now, verify });
+    return handlePlaces(req, env, {
+      fetch: d.fetch,
+      counter: new D1Counter(env.DB),
+      now: d.now,
+      verify,
+      r2: env.PUBLIC,
+      waitUntil: ctx ? p => ctx.waitUntil(p) : undefined,
+    });
   }
   const reports = { store: new D1Reports(env.DB), now: d.now, verify, limit: new D1Counter(env.DB) };
   if (path === "/v1/report") return handleReport(req, env, reports);
@@ -57,7 +64,7 @@ export async function handleFetch(req: Request, env?: Env, deps?: HttpDeps): Pro
 }
 
 export default {
-  fetch(req: Request, env: Env): Promise<Response> { return handleFetch(req, env); },
+  fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> { return handleFetch(req, env, undefined, ctx); },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(tick(env, Date.now()));
   },

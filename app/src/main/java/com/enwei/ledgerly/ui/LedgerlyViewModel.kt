@@ -102,6 +102,8 @@ data class UiTransaction(
     val timeText: String,
     val iconKey: String,
     val splitGroupCount: Int = 1,
+    val splitTagKind: String = "", // "", "FRIEND_PAID", "ADVANCE", "COLLECT_SPLIT", "SPLIT"
+    val splitTagActor: String = "",
 )
 
 /** 新增股票交易表單的內容（買進或賣出）。fee / tax 為 null 時依手續費設定自動計算。 */
@@ -469,6 +471,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         MarketBundle(holdings, quotes, fxRates, notifLogs, settings)
     }
 
+    private fun isLegacyAutoPayerNote(rawNote: String?): Boolean {
+        val trimmed = rawNote?.trim().orEmpty()
+        return trimmed.isNotEmpty() && Regex("^[^，,\\n]{1,24}\\s?先付(?:（總額[^）]*）)?$").matches(trimmed)
+    }
+
     private fun mapUiTransactions(
         txns: List<TxnEntity>,
         accMap: Map<Long, AccountEntity>,
@@ -525,17 +532,35 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             ?.trim()
             ?.takeIf { it.isNotEmpty() && !TxnLabels.isSystem(it) && it != whoName }
 
+        val isFriendPaidExpense = t.type == TxnType.EXPENSE && t.accountId in loanIds
+        val isSplitOwnerParent = t.type == TxnType.EXPENSE && (splitKidsCount[t.id] ?: 0) > 0
+        val splitTagKind = when {
+            isFriendPaidExpense -> "FRIEND_PAID"
+            isIncomingSplit -> "COLLECT_SPLIT"
+            debtMove?.kind == DebtKind.ADVANCE -> "ADVANCE"
+            isSplitOwnerParent -> "SPLIT"
+            else -> ""
+        }
+        val splitTagActor = when (splitTagKind) {
+            "FRIEND_PAID" -> srcAcc?.name.orEmpty()
+            "COLLECT_SPLIT", "ADVANCE" -> whoName
+            else -> ""
+        }
+        val cleanNote = t.note.orEmpty().let { n ->
+            if (isFriendPaidExpense && isLegacyAutoPayerNote(n)) "" else n
+        }
+
         val title = when {
             debtMove != null -> {
-                if ((debtMove.kind == DebtKind.ADVANCE || isIncomingSplit) && cleanMerch != null && whoName.isNotBlank()) {
-                    "$cleanMerch · $whoName"
+                if ((debtMove.kind == DebtKind.ADVANCE || isIncomingSplit) && cleanMerch != null) {
+                    cleanMerch
                 } else {
                     debtMove.sentence(whoName)
                 }
             }
             !t.merchant.isNullOrBlank() -> t.merchant!!
             t.type == TxnType.TRANSFER -> "${srcAcc?.name ?: ""} → ${dstAcc?.name ?: ""}".trim(' ', '→')
-            !t.note.isNullOrBlank() -> t.note!!.trim()
+            cleanNote.isNotBlank() -> cleanNote.trim()
             else -> catSub
         }
 
@@ -564,17 +589,23 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             isOwedToYou = isOwed,
             iouAssetIncreases = assetIncreases,
             categoryMain = catMain,
-            categorySub = if (isIou) (if (isIncomingSplit) "代收" else debtMove?.kind?.label ?: "往來") else catSub,
+            categorySub = when {
+                isIou && cat != null -> cat.name
+                isIou -> if (isIncomingSplit) "代收" else debtMove?.kind?.label ?: "往來"
+                else -> catSub
+            },
             accountId = t.accountId,
             accountName = srcAcc?.name ?: "未指定帳戶",
             toAccountOrContact = dstAcc?.name.orEmpty(),
-            note = t.note.orEmpty(),
+            note = cleanNote,
             merchantLocation = cleanMerch ?: t.merchant.orEmpty(),
             district = "",
             dateIso = dateIso,
             timeText = timeStr,
             iconKey = iconKeyForCategory(catSub, kindStr),
             splitGroupCount = splitCount,
+            splitTagKind = splitTagKind,
+            splitTagActor = splitTagActor,
         )
     }
     }
@@ -899,7 +930,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                                 accountId = payerLoanId,
                                 categoryId = catId,
                                 merchant = merchant.takeIf { it.isNotBlank() && it != "No Store" },
-                                note = note.trim().ifBlank { "$payerName 先付" },
+                                note = note.trim().takeIf { it.isNotEmpty() },
                                 date = millis,
                                 source = TxnSource.MANUAL,
                                 status = TxnStatus.CONFIRMED,
@@ -1264,7 +1295,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                             accountId = payerLoanId,
                             categoryId = catId,
                             merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
-                            note = note.trim().ifBlank { "$payerName 先付" },
+                            note = note.trim().takeIf { it.isNotEmpty() },
                             date = date.toMillis(time),
                             status = TxnStatus.CONFIRMED,
                         ),
@@ -1920,7 +1951,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                         currency = repo.settings.value.baseCurrency,
                         accountId = payerLoanId,
                         merchant = title.trim().ifBlank { "好友分帳" },
-                        note = "$payer 先付（總額 NT$ ${Money.toDouble(totalMinor).toLong()}）",
+                        note = null,
                         date = System.currentTimeMillis(),
                         source = TxnSource.MANUAL,
                         status = TxnStatus.CONFIRMED,

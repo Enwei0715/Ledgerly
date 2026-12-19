@@ -174,6 +174,8 @@ import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
 import com.enwei.ledgerly.ui.theme.tabular
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlin.math.min
 
 private data class CategorySlice(
@@ -190,6 +192,7 @@ fun StatisticsMapScreen(
     onSelectPeriod: (year: Int, month: Int) -> Unit,
     onOpenFilterForCategory: (String) -> Unit,
     onEditTransaction: (UiTransaction) -> Unit = {},
+    onSetCategoryBudget: (categoryId: Long, budgetMinor: Long?) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -373,6 +376,10 @@ fun StatisticsMapScreen(
 
     val chartPalette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
     var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
+    var catBudgetEditTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    val parentCatIdByName = remember(state.categories) {
+        state.categories.filter { it.parentId == null && !it.archived }.associate { it.name to it.id }
+    }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rootHeightPx by remember { mutableIntStateOf(0) }
     var pieBottomPx by remember { mutableIntStateOf(0) }
@@ -399,7 +406,7 @@ fun StatisticsMapScreen(
                     total = sum,
                     pct = if (totalAmt > 0.0) (sum / totalAmt).toFloat() else 0f,
                     count = count,
-                    color = chartPalette[idx % chartPalette.size],
+                    color = com.enwei.ledgerly.ui.components.ledgerlyChartColorAt(chartPalette, idx),
                 )
             }
     }
@@ -672,10 +679,11 @@ fun StatisticsMapScreen(
                 }
             }
 
-            // Collapsible Centered Enlarged Donut Hero + Mini Pill on Tab 0
-            if (selectedTab == 0 && slices.isNotEmpty()) {
+            // Collapsible Centered Enlarged Donut Hero + Mini Pill on Tab 0 (always kept visible even when empty so Expense <-> Income never changes shell)
+            if (selectedTab == 0) {
                 val pickedSlice = slices.firstOrNull { it.name == selectedSliceName }
                 val sliceSweeps = remember(slices) {
+                    if (slices.isEmpty()) return@remember emptyList<Float>()
                     val minDeg = if (slices.size > 1) 14f else 360f
                     val raw = slices.map { (it.pct * 360f).toFloat() }
                     val small = raw.count { it < minDeg }
@@ -793,54 +801,76 @@ fun StatisticsMapScreen(
                                             }
                                         },
                                     )
-                                    .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 12.dp),
+                                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                // Top bar inside Hero Card: selected category / Total label + Expense<->Income switch
+                                // Top bar inside Hero Card: proportional title + frosted Expense | Income pill switch
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = pickedSlice?.name ?: (if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = pickedSlice?.color ?: accentPrimary,
-                                    )
+                                    Row(
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (pickedSlice != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(pickedSlice.color),
+                                            )
+                                        }
+                                        FitText(
+                                            text = pickedSlice?.name ?: (if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = pickedSlice?.color ?: colors.onSurface,
+                                        )
+                                    }
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f),
-                                        modifier = Modifier.pressableScale(
-                                            pressedScale = 0.94f,
-                                            shape = CircleShape,
-                                            haptic = HapticStyle.NONE,
-                                            onClick = {
-                                                chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
-                                                selectedSliceName = null
-                                                subPick = null
-                                                periodPickerOpen = false
-                                            },
-                                        ),
+                                        color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
+                                        border = BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SwapHoriz,
-                                                contentDescription = null,
-                                                tint = accentPrimary,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Text(
-                                                text = if (chartMode == "EXPENSE") strings.income else strings.expense,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = colors.onSurface,
-                                            )
+                                            listOf("EXPENSE" to strings.expense, "INCOME" to strings.income).forEach { (mKey, mLbl) ->
+                                                val active = chartMode == mKey
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (active) accentPrimary.copy(alpha = if (ext.isDark) 0.22f else 0.14f) else Color.Transparent,
+                                                    modifier = Modifier.pressableScale(
+                                                        pressedScale = 0.94f,
+                                                        shape = CircleShape,
+                                                        haptic = HapticStyle.TOGGLE,
+                                                        onClick = {
+                                                            if (chartMode != mKey) {
+                                                                chartMode = mKey
+                                                                selectedSliceName = null
+                                                                subPick = null
+                                                                periodPickerOpen = false
+                                                            }
+                                                        },
+                                                    ),
+                                                ) {
+                                                    Text(
+                                                        text = mLbl,
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                                        color = if (active) accentPrimary else colors.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -849,8 +879,8 @@ fun StatisticsMapScreen(
                                 val sweepFraction = donutSweepAnim.value
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 2.dp, bottom = 10.dp)
-                                        .size(208.dp)
+                                        .padding(top = 2.dp, bottom = 6.dp)
+                                        .size(204.dp)
                                         .graphicsLayer {
                                             val s = 0.86f + 0.14f * sweepFraction
                                             scaleX = s
@@ -899,14 +929,28 @@ fun StatisticsMapScreen(
                                         val diameter = min(size.width, size.height) - baseStroke * 1.3f
                                         val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                                         drawArc(
-                                            color = colors.onSurface.copy(alpha = if (ext.isDark) 0.06f else 0.07f),
+                                            color = colors.onSurface.copy(alpha = if (ext.isDark) 0.08f else 0.08f),
                                             startAngle = 0f,
                                             sweepAngle = 360f,
                                             useCenter = false,
                                             topLeft = topLeft,
                                             size = Size(diameter, diameter),
-                                            style = Stroke(width = baseStroke * 0.6f),
+                                            style = Stroke(width = baseStroke * 0.72f),
                                         )
+                                        if (slices.isEmpty()) {
+                                            drawArc(
+                                                color = accentPrimary.copy(alpha = 0.28f),
+                                                startAngle = 0f,
+                                                sweepAngle = 360f,
+                                                useCenter = false,
+                                                topLeft = topLeft,
+                                                size = Size(diameter, diameter),
+                                                style = Stroke(
+                                                    width = 1.5.dp.toPx(),
+                                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)),
+                                                ),
+                                            )
+                                        }
                                         val gapDeg = if (slices.size > 1) 2.4f else 0f
                                         val maxSweepEnd = -90f + 360f * sweepFraction
                                         slices.forEachIndexed { idx, slice ->
@@ -969,32 +1013,61 @@ fun StatisticsMapScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Text(
-                                            text = (if (pickedSlice != null && subPick != null) "${pickedSlice.name} · $subPick" else pickedSlice?.name)
-                                                ?: (if (chartMode == "EXPENSE") strings.expense else strings.income),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                        SpoilerMoneyText(
-                                            amount = pickedSlice?.total ?: totalAmt,
-                                            masked = masked,
-                                            compact = false,
-                                            style = MaterialTheme.typography.headlineSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
-                                            color = colors.onSurface,
-                                        )
-                                        Text(
-                                            text = pickedSlice?.let { "${(it.pct * 100f).toInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
-                                                ?: "${filteredTx.size} ${strings.tr("筆", "items", "件")}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
-                                        )
-                                        if (pickedSlice != null) {
-                                            Text(
-                                                text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點空白處還原", "Tap blank area to reset", "空白をタップで戻す"),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        if (slices.isEmpty()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PieChart,
+                                                contentDescription = null,
+                                                tint = accentPrimary.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            SpoilerMoneyText(
+                                                amount = 0.0,
+                                                masked = masked,
+                                                compact = false,
+                                                style = MaterialTheme.typography.headlineSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
                                                 color = colors.onSurfaceVariant,
                                             )
+                                            Text(
+                                                text = "0 ${strings.tr("筆", "items", "件")}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                                            )
+                                        } else {
+                                            Text(
+                                                text = (if (pickedSlice != null && subPick != null) "${pickedSlice.name} · $subPick" else pickedSlice?.name)
+                                                    ?: (if (chartMode == "EXPENSE") strings.expense else strings.income),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            val pickedDisplayAmt = if (pickedSlice != null && subPick != null) {
+                                                filteredTx.filter {
+                                                    it.categoryMain == pickedSlice.name &&
+                                                        it.categorySub.ifBlank { pickedSlice.name } == subPick
+                                                }.sumOf { it.amount }
+                                            } else {
+                                                pickedSlice?.total ?: totalAmt
+                                            }
+                                            SpoilerMoneyText(
+                                                amount = pickedDisplayAmt,
+                                                masked = masked,
+                                                compact = false,
+                                                style = MaterialTheme.typography.headlineSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.onSurface,
+                                            )
+                                            Text(
+                                                text = pickedSlice?.let { "${(it.pct * 100f).toInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
+                                                    ?: "${filteredTx.size} ${strings.tr("筆", "items", "件")}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
+                                            )
+                                            if (pickedSlice != null) {
+                                                Text(
+                                                    text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點空白處還原", "Tap blank area to reset", "空白をタップで戻す"),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1002,7 +1075,7 @@ fun StatisticsMapScreen(
                         }
                     }
 
-                    if (miniInT > 0.01f) {
+                    if (miniInT > 0.01f && slices.isNotEmpty()) {
                         val topName = pickedSlice?.name ?: slices.first().name
                         val topPct = ((pickedSlice?.pct ?: slices.first().pct) * 100f).toInt()
                         LiquidGlassSurface(
@@ -1163,46 +1236,20 @@ fun StatisticsMapScreen(
                         fadeBottom = false,
                     ),
                 // 圓餅圖卡片和下方分類卡之間留出和卡片間距一致的空間
-                contentPadding = PaddingValues(top = if (selectedTab == 0 && slices.isNotEmpty()) 12.dp else 6.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(top = if (selectedTab == 0) 12.dp else 6.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (selectedTab) {
                     0 -> {
                         if (slices.isEmpty()) {
                             item {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f),
-                                            modifier = Modifier.pressableScale(
-                                                pressedScale = 0.94f,
-                                                shape = CircleShape,
-                                                haptic = HapticStyle.NONE,
-                                                onClick = {
-                                                    chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
-                                                    selectedSliceName = null
-                                                },
-                                            ),
-                                        ) {
-                                            Text(
-                                                text = if (chartMode == "EXPENSE") "${strings.expense} ⇄ ${strings.income}" else "${strings.income} ⇄ ${strings.expense}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = accentPrimary,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            )
-                                        }
-                                    }
-                                    LedgerlyEmptyState(
-                                        icon = Icons.Rounded.PieChart,
-                                        title = strings.noEntriesInPeriod,
-                                        description = strings.tapPlusHint,
-                                        shimmerHint = strings.emptyHomeShimmer,
-                                    )
-                                }
+                                LedgerlyEmptyState(
+                                    icon = Icons.Rounded.PieChart,
+                                    title = strings.noEntriesInPeriod,
+                                    description = strings.tapPlusHint,
+                                    shimmerHint = strings.emptyHomeShimmer,
+                                    fillHeight = false,
+                                )
                             }
                         } else {
                             // Dense 2-column category cards (eliminated hollow middle cavern; tap to open GlassModalSheet popup)
@@ -1218,6 +1265,12 @@ fun StatisticsMapScreen(
                                                 val isSel = selectedSliceName == slice.name
                                                 val pctNum = (slice.pct * 100f).toInt()
                                                 val pctStr = if (slice.pct > 0f && pctNum == 0) "<1%" else "$pctNum%"
+                                                val catBudgetMinor = if (chartMode == "EXPENSE") {
+                                                    parentCatIdByName[slice.name]?.let { state.settings.budgets[it] } ?: 0L
+                                                } else 0L
+                                                val catBudgetRatio = if (catBudgetMinor > 0L) {
+                                                    (slice.total / com.enwei.ledgerly.core.Money.toDouble(catBudgetMinor)).toFloat()
+                                                } else 0f
                                                 FrostedGlassCard(
                                                     shape = RoundedCornerShape(18.dp),
                                                     tint = if (isSel) {
@@ -1293,6 +1346,25 @@ fun StatisticsMapScreen(
                                                                 color = colors.onSurfaceVariant,
                                                             )
                                                         }
+                                                        if (catBudgetMinor > 0L) {
+                                                            val overWarn = catBudgetRatio * 100f >= state.settings.budgetAlertPct
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(top = 2.dp)
+                                                                    .height(3.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(colors.onSurface.copy(alpha = if (ext.isDark) 0.12f else 0.08f)),
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth(catBudgetRatio.coerceIn(0f, 1f))
+                                                                        .height(3.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(if (overWarn) colors.error else slice.color),
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1358,11 +1430,52 @@ fun StatisticsMapScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = strings.monthlyPace,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = colors.onSurface,
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = strings.monthlyPace,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = colors.onSurface,
+                                            )
+                                            if (statsRange == "MONTH") {
+                                                val prevYm = YearMonth.of(state.selectedYear, state.selectedMonth).minusMonths(1).toString()
+                                                val prevExpense = state.transactions
+                                                    .filter {
+                                                        it.kind == "EXPENSE" &&
+                                                            it.dateIso.startsWith(prevYm) &&
+                                                            it.accountId?.toString() !in state.settings.statsExcluded
+                                                    }
+                                                    .sumOf { it.amount }
+                                                if (prevExpense > 0.0) {
+                                                    val momPct = (((rangeExpenseTotal - prevExpense) / prevExpense) * 100.0).roundToInt()
+                                                    val up = momPct > 0
+                                                    val momColor = when {
+                                                        momPct > 0 -> colors.error
+                                                        momPct < 0 -> ext.success
+                                                        else -> colors.onSurfaceVariant
+                                                    }
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = momColor.copy(alpha = if (ext.isDark) 0.16f else 0.11f),
+                                                    ) {
+                                                        Text(
+                                                            text = when {
+                                                                up -> strings.tr("↑$momPct% 較上月", "↑$momPct% MoM", "↑$momPct% 前月比")
+                                                                momPct < 0 -> strings.tr("↓${abs(momPct)}% 較上月", "↓${abs(momPct)}% MoM", "↓${abs(momPct)}% 前月比")
+                                                                else -> strings.tr("持平", "Flat", "横ばい")
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                                            color = momColor,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Surface(
                                             shape = CircleShape,
                                             color = if (pacePct >= state.settings.budgetAlertPct) {
@@ -1633,13 +1746,79 @@ fun StatisticsMapScreen(
                             }
                         }
 
-                        // Daily Spending Trend Bar Card (fills vertical canvas purposefully)
-                        val dailyTotals = expenses
-                            .groupBy { it.dateIso }
-                            .entries
-                            .sortedBy { it.key }
-                            .map { (dayIso, rows) -> dayIso to rows.sumOf { it.amount } }
-                            .takeLast(14)
+                        // Daily Spending Trend Bar Card (full continuous timeline for selected range, never silently truncating early days)
+                        val dailyTotals = run {
+                            val byDay = expenses.groupBy { it.dateIso }
+                                .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+                            fun buildDaily(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
+                                val out = ArrayList<Pair<String, Double>>()
+                                var d = start
+                                while (!d.isAfter(end)) {
+                                    val iso = d.toString()
+                                    out.add(iso to (byDay[iso] ?: 0.0))
+                                    d = d.plusDays(1)
+                                }
+                                return out
+                            }
+                            fun buildBucketed(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
+                                val spanDays = ChronoUnit.DAYS.between(start, end)
+                                return when {
+                                    spanDays <= 31L -> buildDaily(start, end)
+                                    spanDays <= 140L -> {
+                                        val wkMap = java.util.TreeMap<String, Double>()
+                                        var d = start
+                                        while (!d.isAfter(end)) {
+                                            val wkStart = d.minusDays((d.dayOfWeek.value - 1).toLong())
+                                            val key = (if (wkStart.isBefore(start)) start else wkStart).toString()
+                                            wkMap[key] = (wkMap[key] ?: 0.0) + (byDay[d.toString()] ?: 0.0)
+                                            d = d.plusDays(1)
+                                        }
+                                        wkMap.entries.map { it.key to it.value }
+                                    }
+                                    else -> {
+                                        val ymMap = java.util.TreeMap<String, Double>()
+                                        var m = YearMonth.from(start)
+                                        val mEnd = YearMonth.from(end)
+                                        while (!m.isAfter(mEnd)) {
+                                            ymMap[m.toString()] = 0.0
+                                            m = m.plusMonths(1)
+                                        }
+                                        byDay.forEach { (iso, amt) ->
+                                            val key = iso.take(7)
+                                            ymMap[key] = (ymMap[key] ?: 0.0) + amt
+                                        }
+                                        ymMap.entries.map { it.key to it.value }
+                                    }
+                                }
+                            }
+                            when (statsRange) {
+                                "MONTH" -> {
+                                    val ym = YearMonth.of(state.selectedYear, state.selectedMonth)
+                                    val start = ym.atDay(1)
+                                    val today = LocalDate.now()
+                                    val latestExp = byDay.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+                                        .filter { YearMonth.from(it) == ym }
+                                        .maxOrNull()
+                                    val end = if (ym == YearMonth.from(today)) {
+                                        val cand = if (latestExp != null && latestExp.isAfter(today)) latestExp else today
+                                        if (cand.isAfter(ym.atEndOfMonth())) ym.atEndOfMonth() else cand
+                                    } else {
+                                        ym.atEndOfMonth()
+                                    }
+                                    buildDaily(start, end)
+                                }
+                                "CUSTOM" -> {
+                                    val lo = minOf(customStartDate, customEndDate)
+                                    val hi = maxOf(customStartDate, customEndDate)
+                                    buildBucketed(lo, hi)
+                                }
+                                else -> {
+                                    val dates = byDay.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
+                                    if (dates.isEmpty()) emptyList()
+                                    else buildBucketed(dates.first(), dates.last())
+                                }
+                            }
+                        }
                         if (dailyTotals.isNotEmpty()) {
                             item {
                                 val maxDayAmt = dailyTotals.maxOf { it.second }.coerceAtLeast(1.0)
@@ -1694,7 +1873,7 @@ fun StatisticsMapScreen(
                                         ) {
                                             val count = dailyTotals.size
                                             val slotW = size.width / count.coerceAtLeast(1)
-                                            val barW = (slotW * 0.54f).coerceIn(5.dp.toPx(), 18.dp.toPx())
+                                            val barW = (slotW * 0.62f).coerceIn(3.dp.toPx(), 16.dp.toPx())
                                             val avgY = (size.height * (1f - (dailyAvg / maxDayAmt).toFloat().coerceIn(0f, 1f)))
                                             drawLine(
                                                 color = colors.outline.copy(alpha = 0.45f),
@@ -1704,25 +1883,37 @@ fun StatisticsMapScreen(
                                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
                                             )
                                             dailyTotals.forEachIndexed { idx, (_, amt) ->
-                                                val hFrac = (amt / maxDayAmt).toFloat().coerceIn(0.06f, 1f)
-                                                val bh = size.height * hFrac
                                                 val bx = idx * slotW + (slotW - barW) / 2f
-                                                val by = size.height - bh
-                                                val isPeak = amt >= maxDayAmt * 0.999
-                                                drawRoundRect(
-                                                    color = if (isPeak) accentPrimary else accentPrimary.copy(alpha = if (ext.isDark) 0.46f else 0.38f),
-                                                    topLeft = Offset(bx, by),
-                                                    size = Size(barW, bh),
-                                                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-                                                )
+                                                if (amt <= 0.0) {
+                                                    val tickH = 2.dp.toPx()
+                                                    drawRoundRect(
+                                                        color = colors.onSurface.copy(alpha = 0.16f),
+                                                        topLeft = Offset(bx, size.height - tickH),
+                                                        size = Size(barW, tickH),
+                                                        cornerRadius = CornerRadius(tickH / 2f, tickH / 2f),
+                                                    )
+                                                } else {
+                                                    val hFrac = (amt / maxDayAmt).toFloat().coerceIn(0.06f, 1f)
+                                                    val bh = size.height * hFrac
+                                                    val by = size.height - bh
+                                                    val isPeak = amt >= maxDayAmt * 0.999
+                                                    drawRoundRect(
+                                                        color = if (isPeak) accentPrimary else accentPrimary.copy(alpha = if (ext.isDark) 0.46f else 0.38f),
+                                                        topLeft = Offset(bx, by),
+                                                        size = Size(barW, bh),
+                                                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                                                    )
+                                                }
                                             }
                                         }
+                                        fun fmtAxisLabel(k: String): String =
+                                            if (k.length == 7) k.replace("-", "/") else k.takeLast(5)
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Text(
-                                                text = dailyTotals.first().first.takeLast(5),
+                                                text = fmtAxisLabel(dailyTotals.first().first),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -1743,7 +1934,7 @@ fun StatisticsMapScreen(
                                                 )
                                             }
                                             Text(
-                                                text = dailyTotals.last().first.takeLast(5),
+                                                text = fmtAxisLabel(dailyTotals.last().first),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
                                             )
@@ -2064,19 +2255,123 @@ fun StatisticsMapScreen(
                         )
                     }
                     if (activeSlice != null) {
-                        SpoilerMoneyText(
-                            amount = activeSlice.total,
-                            masked = masked,
-                            style = MaterialTheme.typography.titleMedium.tabular,
-                            color = activeSlice.color,
-                        )
+                        val catId = if (chartMode == "EXPENSE") parentCatIdByName[activeCatName] else null
+                        val existingBudget = catId?.let { state.settings.budgets[it] } ?: 0L
+                        val displayAmt = if (subPick == null) activeSlice.total else catEntries.sumOf { it.amount }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (catId != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
+                                    border = BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                                    modifier = Modifier.pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.TOGGLE,
+                                        onClick = { catBudgetEditTarget = catId to activeCatName },
+                                    ),
+                                ) {
+                                    Text(
+                                        text = if (existingBudget > 0L) {
+                                            strings.tr(
+                                                "預算 ${com.enwei.ledgerly.core.Money.withSymbol(existingBudget, state.settings.baseCurrency)}",
+                                                "Cap ${com.enwei.ledgerly.core.Money.withSymbol(existingBudget, state.settings.baseCurrency)}",
+                                                "予算 ${com.enwei.ledgerly.core.Money.withSymbol(existingBudget, state.settings.baseCurrency)}",
+                                            )
+                                        } else {
+                                            strings.tr("設預算", "Budget", "予算設定")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            SpoilerMoneyText(
+                                amount = displayAmt,
+                                masked = masked,
+                                style = MaterialTheme.typography.titleMedium.tabular,
+                                color = activeSlice.color,
+                            )
+                        }
+                    }
+                }
+                if (subTotals.size > 1 && activeSlice != null) {
+                    val catTotalSafe = activeSlice.total.coerceAtLeast(0.0001)
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item(key = "__all__") {
+                            val selectedAll = subPick == null
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selectedAll) activeSlice.color.copy(alpha = if (ext.isDark) 0.24f else 0.16f)
+                                else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                                border = BorderStroke(
+                                    width = if (selectedAll) 0.9.dp else 0.6.dp,
+                                    color = if (selectedAll) activeSlice.color else Color.White.copy(alpha = glassBorderAlpha),
+                                ),
+                                modifier = Modifier.pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = CircleShape,
+                                    haptic = HapticStyle.TOGGLE,
+                                    onClick = { subPick = null },
+                                ),
+                            ) {
+                                Text(
+                                    text = strings.tr("全部", "All", "すべて"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selectedAll) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selectedAll) activeSlice.color else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                        items(subTotals.size, key = { subTotals[it].first }) { si ->
+                            val (subName, subAmt, _) = subTotals[si]
+                            val isSubSel = subPick == subName
+                            val subPctNum = ((subAmt / catTotalSafe) * 100.0).toInt()
+                            val subPctStr = if (subAmt > 0.0 && subPctNum == 0) "<1%" else "$subPctNum%"
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isSubSel) activeSlice.color.copy(alpha = if (ext.isDark) 0.24f else 0.16f)
+                                else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                                border = BorderStroke(
+                                    width = if (isSubSel) 0.9.dp else 0.6.dp,
+                                    color = if (isSubSel) activeSlice.color else Color.White.copy(alpha = glassBorderAlpha),
+                                ),
+                                modifier = Modifier.pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = CircleShape,
+                                    haptic = HapticStyle.TOGGLE,
+                                    onClick = { subPick = if (isSubSel) null else subName },
+                                ),
+                            ) {
+                                Text(
+                                    text = "$subName $subPctStr",
+                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                    fontWeight = if (isSubSel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSubSel) activeSlice.color else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(
                     thickness = 0.75.dp,
                     color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.48f),
                 )
-                // 圓餅圖下方只放交易明細：不放子分類細項（佔掉明細的空間）；要看某個子分類，點圓餅外圈的子分類即可
                 val catListState = rememberLazyListState()
                 // 「往下滑還有幾筆」浮在清單底部、不佔版面：捲動時清單高度不變，不會抖、捲軸也不會跳
                 Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
@@ -2141,6 +2436,84 @@ fun StatisticsMapScreen(
                 pickingDateTarget = 0
             },
         )
+    }
+
+    catBudgetEditTarget?.let { (catId, catName) ->
+        val existingMinor = state.settings.budgets[catId] ?: 0L
+        val existingWhole = if (existingMinor > 0L) com.enwei.ledgerly.core.Money.toDouble(existingMinor).toLong().coerceAtLeast(1L) else 5000L
+        var budgetValue by remember(catId, existingMinor) { mutableStateOf(existingWhole) }
+        val activeBtnBg = if (ext.isDark) ext.brandLime else ext.brandForest
+        val activeBtnFg = if (ext.isDark) ext.brandForest else Color.White
+        GlassModalSheet(
+            onDismissRequest = { catBudgetEditTarget = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = strings.tr("「$catName」每月預算", "$catName Monthly Budget", "$catName の月間予算"),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                    color = colors.onSurface,
+                )
+                com.enwei.ledgerly.ui.screens.BudgetWheelPicker(
+                    currentBudget = budgetValue,
+                    isDark = ext.isDark,
+                    isZh = isZh,
+                    activeBg = activeBtnBg,
+                    activeFg = activeBtnFg,
+                    onSelectBudget = { budgetValue = it },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (existingMinor > 0L) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                onSetCategoryBudget(catId, null)
+                                catBudgetEditTarget = null
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, colors.error.copy(alpha = 0.55f)),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(strings.tr("清除預算", "Clear", "クリア"), color = colors.error)
+                        }
+                    } else {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { catBudgetEditTarget = null },
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(strings.dismiss, color = colors.onSurface)
+                        }
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            haptics.confirm()
+                            val minor = com.enwei.ledgerly.core.Money.toMinor(budgetValue.coerceIn(1L, 999_999_999L).toDouble())
+                            onSetCategoryBudget(catId, minor)
+                            catBudgetEditTarget = null
+                        },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = activeBtnBg,
+                            contentColor = activeBtnFg,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
     }
 }

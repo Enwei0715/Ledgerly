@@ -152,15 +152,25 @@ object GooglePlaces {
             lastError = msg
             return Result.failure(IllegalStateException(msg))
         }
-        return LedgerlyApi.searchPlaces(clean, near, limit)
+        return LedgerlyApi.searchPlacesWithMeta(clean, near, limit)
+            .map { lookup ->
+                if (lookup.cached) {
+                    ApiMeter.refund(PaidApi.GOOGLE_SERVER_PROXY)
+                }
+                lookup.places
+            }
             .onSuccess { list ->
                 lastOk = true
                 lastError = ""
                 cache.put(k, System.currentTimeMillis() to list)
             }
             .onFailure { e ->
+                val msg = e.message ?: "查詢失敗"
+                if (!msg.contains("額度") && !msg.contains("上限")) {
+                    ApiMeter.refund(PaidApi.GOOGLE_SERVER_PROXY)
+                }
                 lastOk = false
-                lastError = e.message ?: "查詢失敗"
+                lastError = msg
             }
     }
 

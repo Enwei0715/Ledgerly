@@ -194,10 +194,9 @@ fun CategoryManagerModal(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Header matching QuickAdd's Category Sheet ("類別管理" + Main Add + Edit/Done toggle)
             Row(
@@ -211,7 +210,7 @@ fun CategoryManagerModal(
                     } else {
                         strings.tr("類別管理", "Categories", "カテゴリ管理")
                     },
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -653,7 +652,6 @@ fun CategoryManagerModal(
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
     }
 
@@ -664,12 +662,12 @@ fun CategoryManagerModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.tr("確認刪除類別？", "Delete Categories?", "分類を削除しますか？"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Text(

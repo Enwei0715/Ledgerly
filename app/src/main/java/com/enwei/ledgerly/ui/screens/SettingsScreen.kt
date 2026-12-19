@@ -9,13 +9,18 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +71,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -89,6 +95,7 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
@@ -120,6 +127,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -147,6 +155,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -177,7 +186,6 @@ import com.enwei.ledgerly.ui.components.AccountEditorModal
 import com.enwei.ledgerly.ui.components.AccountsManagerModal
 import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
 import com.enwei.ledgerly.ui.components.CategoryManagerModal
-import com.enwei.ledgerly.ui.components.GlassAlertDialog
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.GlassSegmentedControl
 import com.enwei.ledgerly.ui.components.SlimActionPill
@@ -273,6 +281,7 @@ fun SettingsScreen(
     var showCategoriesManager by remember { mutableStateOf(false) }
     var showSplitManager by remember { mutableStateOf(false) }
     var showRecurring by remember { mutableStateOf(false) }
+    var showTripSheet by remember { mutableStateOf(false) }
     var showMerchantsManager by remember { mutableStateOf(false) }
     var testingMapbox by remember { mutableStateOf(false) }
     var testingGplaces by remember { mutableStateOf(false) }
@@ -780,7 +789,7 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -946,6 +955,7 @@ fun SettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            val staleBackup = cloudUser != null && driveState.last > 0L && (System.currentTimeMillis() - driveState.last) > 7L * 86_400_000L
                                             val hasBackupIssue = cloudUser != null && (driveState.needsAuth || driveState.error.isNotBlank())
                                             Row(
                                                 modifier = Modifier
@@ -966,13 +976,14 @@ fun SettingsScreen(
                                                     imageVector = when {
                                                         cloudUser == null -> Icons.Rounded.Cloud
                                                         driveBusy -> Icons.Rounded.Sync
-                                                        hasBackupIssue -> Icons.Rounded.CloudOff
+                                                        hasBackupIssue || staleBackup -> Icons.Rounded.CloudOff
                                                         driveBackupTimeText != null -> Icons.Rounded.CloudDone
                                                         else -> Icons.Rounded.CloudQueue
                                                     },
                                                     contentDescription = null,
                                                     tint = when {
                                                         hasBackupIssue -> colors.error
+                                                        staleBackup -> ext.warning
                                                         cloudUser == null || driveBackupTimeText == null -> colors.onSurfaceVariant
                                                         else -> accentPrimary
                                                     },
@@ -984,11 +995,16 @@ fun SettingsScreen(
                                                         driveBusy -> strings.tr("雲端備份中…", "Backing up…", "バックアップ中…")
                                                         driveState.needsAuth -> strings.tr("需重新授權雲端", "Drive auth needed", "再認証が必要")
                                                         driveState.error.isNotBlank() -> strings.tr("備份未完成 · 點此重試", "Backup failed · Retry", "失敗・タップで再試行")
+                                                        staleBackup -> strings.tr("已超過 7 天未備份 · 點此備份", "Not backed up for 7+ days", "7日以上未バックアップ")
                                                         driveBackupTimeText != null -> strings.tr("已備份 $driveBackupTimeText", "Backed up $driveBackupTimeText", "保存済 $driveBackupTimeText")
                                                         else -> strings.tr("尚未備份 · 點此備份", "Not backed up yet", "未バックアップ")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (hasBackupIssue) colors.error else colors.onSurfaceVariant,
+                                                    color = when {
+                                                        hasBackupIssue -> colors.error
+                                                        staleBackup -> ext.warning
+                                                        else -> colors.onSurfaceVariant
+                                                    },
                                                 )
                                             }
 
@@ -998,13 +1014,15 @@ fun SettingsScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Surface(
-                                                        onClick = {
-                                                            haptics.tap()
-                                                            onDriveBackupNow()
-                                                        },
                                                         shape = CircleShape,
                                                         color = glassPillTint,
                                                         border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                                                        modifier = Modifier.pressableScale(
+                                                            pressedScale = 0.94f,
+                                                            shape = CircleShape,
+                                                            haptic = HapticStyle.LIGHT_IMPACT,
+                                                            onClick = { onDriveBackupNow() },
+                                                        ),
                                                     ) {
                                                         Text(
                                                             text = if (driveBusy) (strings.tr("處理中...", "Busy...", "処理中...")) else (strings.tr("雲端備份", "Backup", "バックアップ")),
@@ -1016,13 +1034,15 @@ fun SettingsScreen(
                                                         )
                                                     }
                                                     Surface(
-                                                        onClick = {
-                                                            haptics.tap()
-                                                            onDriveRestore()
-                                                        },
                                                         shape = CircleShape,
                                                         color = glassPillTint,
                                                         border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                                                        modifier = Modifier.pressableScale(
+                                                            pressedScale = 0.94f,
+                                                            shape = CircleShape,
+                                                            haptic = HapticStyle.LIGHT_IMPACT,
+                                                            onClick = { onDriveRestore() },
+                                                        ),
                                                     ) {
                                                         Text(
                                                             text = strings.tr("雲端還原", "Restore", "復元"),
@@ -1448,8 +1468,8 @@ fun SettingsScreen(
                             var wheelValue by remember { mutableStateOf(cap.toLong().coerceAtLeast(1L)) }
                             GlassModalSheet(onDismissRequest = { showBudgetInput = false }, dragToClose = false) {
                                 Column(
-                                    Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     com.enwei.ledgerly.ui.components.SheetTitle(
                                         title = strings.monthlyCap,
@@ -1475,7 +1495,6 @@ fun SettingsScreen(
                                         ),
                                         modifier = Modifier.fillMaxWidth().height(50.dp),
                                     ) { Text(strings.tr("儲存", "Save", "保存"), fontWeight = FontWeight.SemiBold) }
-                                    Spacer(Modifier.height(4.dp))
                                 }
                             }
                         }
@@ -1645,6 +1664,17 @@ fun SettingsScreen(
                                     title = strings.tr("固定收支", "Recurring", "定期の収支"),
                                     subtitle = strings.tr("週期收支自動記帳", "Auto-log repeating entries", "定期的な収支を自動記録"),
                                     onClick = { showRecurring = true },
+                                )
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.LocalOffer,
+                                    title = strings.tr("期間標籤", "Period Tag", "期間タグ"),
+                                    subtitle = state.settings.activeTripTag.trim().removePrefix("#").let { tag ->
+                                        if (tag.isBlank()) strings.tr("未啟用", "Off", "オフ")
+                                        else if (state.settings.activeTripEndIso.isNotBlank()) "#$tag · ~${state.settings.activeTripEndIso.takeLast(5).replace("-", "/")}"
+                                        else "#$tag"
+                                    },
+                                    onClick = { showTripSheet = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
@@ -1874,33 +1904,10 @@ fun SettingsScreen(
                                     subtitle = if (backupPwConfigured) {
                                         strings.tr("已設定密碼", "Password set", "パスワード設定済み")
                                     } else {
-                                        null
+                                        strings.tr("匯出或還原本機備份", "Export or restore local backup", "端末内バックアップを書き出し・復元")
                                     },
-                                    onClick = { showFileBackup = !showFileBackup },
+                                    onClick = { showFileBackup = true },
                                 )
-                                if (showFileBackup) {
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Backup,
-                                    title = strings.tr("匯出加密備份 (.lgbak)", "Export Encrypted Backup", "暗号化バックアップを書き出す (.lgbak)"),
-                                    subtitle = strings.tr("AES-256 完整帳務匯出", "Full local encrypted snapshot", "AES-256 で全データを書き出し"),
-                                    onClick = { backupLauncher.launch("ledgerly-backup.lgbak") },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Restore,
-                                    title = strings.tr("還原備份檔案", "Restore Backup", "バックアップから復元"),
-                                    subtitle = strings.tr("匯入 .lgbak 並保留還原前快照", "Import .lgbak snapshot", ".lgbak を読み込み、復元前の状態も保存"),
-                                    onClick = { restoreLauncher.launch(arrayOf("*/*")) },
-                                )
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Password,
-                                    title = strings.tr("備份密碼", "Backup Password", "バックアップのパスワード"),
-                                    subtitle = if (backupPwConfigured) (strings.tr("已設定", "Configured", "設定済み")) else (strings.tr("未設定", "Not set", "未設定")),
-                                    onClick = { showBackupPwDialog = true },
-                                )
-                                }
                             }
                         }
                     }
@@ -2034,49 +2041,183 @@ fun SettingsScreen(
         }
     }
 
-    if (pendingRestoreUri != null) {
-        var pwInput by remember { mutableStateOf("") }
-        GlassAlertDialog(
-            onDismissRequest = { pendingRestoreUri = null },
-            title = { Text(strings.tr("輸入備份解密密碼", "Backup Password Required", "バックアップのパスワードを入力")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // File Backup Modal Sheet
+    if (showFileBackup) {
+        GlassModalSheet(
+            onDismissRequest = { showFileBackup = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = strings.tr("這份 .lgbak 備份檔已加密，請輸入匯出時設定的密碼：", "Enter the password used to encrypt this backup:", "この .lgbak は暗号化されています。書き出し時のパスワードを入力してください："),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = strings.tr("檔案備份", "File Backup", "ファイルバックアップ"),
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
                     )
-                    OutlinedTextField(
-                        value = pwInput,
-                        onValueChange = { pwInput = it },
-                        label = { Text(strings.tr("備份密碼", "Password", "パスワード")) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                    )
-                    if (!restoreError.isNullOrBlank()) {
-                        Text(text = restoreError!!, style = MaterialTheme.typography.labelSmall, color = colors.error)
+                }
+                FrostedGlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Backup,
+                            title = strings.tr("匯出加密備份 (.lgbak)", "Export Encrypted Backup", "暗号化バックアップを書き出す (.lgbak)"),
+                            subtitle = strings.tr("完整本機加密帳務匯出", "Full local encrypted snapshot", "全データを暗号化して書き出し"),
+                            onClick = {
+                                showFileBackup = false
+                                backupLauncher.launch("ledgerly-backup.lgbak")
+                            },
+                        )
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Restore,
+                            title = strings.tr("還原備份檔案", "Restore Backup", "バックアップから復元"),
+                            subtitle = strings.tr("匯入 .lgbak 並保留還原前快照", "Import .lgbak snapshot", ".lgbak を読み込み、復元前の状態も保存"),
+                            onClick = {
+                                showFileBackup = false
+                                restoreLauncher.launch(arrayOf("*/*"))
+                            },
+                        )
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                        SettingsNavRow(
+                            icon = Icons.Rounded.Password,
+                            title = strings.tr("備份密碼", "Backup Password", "バックアップのパスワード"),
+                            subtitle = if (backupPwConfigured) strings.tr("已設定", "Configured", "設定済み") else strings.tr("未設定", "Not set", "未設定"),
+                            onClick = {
+                                showFileBackup = false
+                                showBackupPwDialog = true
+                            },
+                        )
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRestoreUri = null }) { Text(strings.dismiss) }
-            },
-            confirmButton = {
-                Button(
-                    enabled = pwInput.isNotEmpty(),
-                    onClick = {
-                        val target = pendingRestoreUri ?: return@Button
-                        haptics.confirm()
-                        onImportBackupUri(target, pwInput) { res ->
-                            if (res.isSuccess) {
-                                pendingRestoreUri = null
-                            } else {
-                                restoreError = res.exceptionOrNull()?.message ?: strings.tr("密碼錯誤或檔案損毀", "Invalid password or file", "パスワードが違うか、ファイルが壊れています")
-                            }
+                OutlinedButton(
+                    onClick = { showFileBackup = false },
+                    shape = CircleShape,
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                ) {
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
+                }
+            }
+        }
+    }
+
+    if (pendingRestoreUri != null) {
+        var pwInput by remember { mutableStateOf("") }
+        GlassModalSheet(
+            onDismissRequest = { pendingRestoreUri = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
                         }
-                    },
-                ) { Text(strings.tr("還原", "Restore", "復元")) }
-            },
-        )
+                    }
+                    Text(
+                        text = strings.tr("輸入備份解密密碼", "Backup Password Required", "バックアップのパスワードを入力"),
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
+                    )
+                }
+                Text(
+                    text = strings.tr("這份 .lgbak 備份檔已加密，請輸入匯出時設定的密碼：", "Enter the password used to encrypt this backup:", "この .lgbak は暗号化されています。書き出し時のパスワードを入力してください："),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = pwInput,
+                    onValueChange = { pwInput = it },
+                    label = { Text(strings.tr("備份密碼", "Password", "パスワード")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = settingsTextFieldColors(accentPrimary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!restoreError.isNullOrBlank()) {
+                    Text(text = restoreError!!, style = MaterialTheme.typography.labelSmall, color = colors.error)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { pendingRestoreUri = null },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.dismiss, color = colors.onSurface)
+                    }
+                    Button(
+                        enabled = pwInput.isNotEmpty(),
+                        colors = settingsPrimaryButtonColors(accentPrimary, accentOnPrimary),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        onClick = {
+                            val target = pendingRestoreUri ?: return@Button
+                            haptics.confirm()
+                            onImportBackupUri(target, pwInput) { res ->
+                                if (res.isSuccess) {
+                                    pendingRestoreUri = null
+                                } else {
+                                    restoreError = res.exceptionOrNull()?.message ?: strings.tr("密碼錯誤或檔案損毀", "Invalid password or file", "パスワードが違うか、ファイルが壊れています")
+                                }
+                            }
+                        },
+                    ) {
+                        Text(strings.tr("還原", "Restore", "復元"), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 
     updateInfo?.let { info ->
@@ -2086,9 +2227,8 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2116,8 +2256,7 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = strings.tr("發現新版本", "Update Available", "新しいバージョンがあります"),
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
-
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                                 color = colors.onSurface,
                             )
                             Text(
@@ -2216,9 +2355,12 @@ fun SettingsScreen(
                         enabled = updateProgress == null,
                         onClick = { updateInfo = null },
                         shape = CircleShape,
-                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
                     ) {
-                        Text(strings.dismiss)
+                        Text(strings.dismiss, color = colors.onSurface)
                     }
                     Button(
                         enabled = updateProgress == null,
@@ -2267,9 +2409,8 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2292,8 +2433,7 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = strings.tr("版本更新檢查", "Version Check", "バージョン確認"),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
-
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                             color = colors.onSurface,
                         )
                         Text(
@@ -2337,13 +2477,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.selectLanguageTitle,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Column(
@@ -2366,8 +2505,8 @@ fun SettingsScreen(
                                         showLanguageDialog = false
                                     },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
+                                    color = if (active) accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.13f) else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.65f)) else glassEdgeBrush(ext.isDark)),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
@@ -2378,7 +2517,8 @@ fun SettingsScreen(
                                         FitText(
                                             text = lang.nativeName,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.onSurface,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) accentPrimary else colors.onSurface,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (active) {
@@ -2401,9 +2541,12 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { showLanguageDialog = false },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
-                    Text(strings.tr("關閉", "Close", "閉じる"))
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
                 }
             }
         }
@@ -2417,13 +2560,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.tr("選擇顯示幣別", "Select Currency", "表示通貨を選択"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Column(
@@ -2446,8 +2588,8 @@ fun SettingsScreen(
                                         showCurrencyDialog = false
                                     },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
+                                    color = if (active) accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.13f) else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                                    border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.65f)) else glassEdgeBrush(ext.isDark)),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
@@ -2458,7 +2600,8 @@ fun SettingsScreen(
                                         FitText(
                                             text = cur.label,
                                             style = MaterialTheme.typography.bodyMedium.tabular,
-                                            color = colors.onSurface,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) accentPrimary else colors.onSurface,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (active) {
@@ -2481,9 +2624,12 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { showCurrencyDialog = false },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
-                    Text(strings.tr("關閉", "Close", "閉じる"))
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
                 }
             }
         }
@@ -2503,12 +2649,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.tr("選擇介面字體", "Choose Font Style", "フォントを選択"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2525,8 +2671,8 @@ fun SettingsScreen(
                                 showFontDialog = false
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (active) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
+                            color = if (active) accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.13f) else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                            border = BorderStroke(0.85.dp, if (active) SolidColor(accentPrimary.copy(alpha = 0.65f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -2537,7 +2683,8 @@ fun SettingsScreen(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.onSurface,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) accentPrimary else colors.onSurface,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (active) {
@@ -2555,9 +2702,12 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { showFontDialog = false },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
-                    Text(strings.tr("關閉", "Close", "閉じる"))
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
                 }
             }
         }
@@ -2571,12 +2721,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.defaultAccount,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Column(
@@ -2594,8 +2744,8 @@ fun SettingsScreen(
                                 showAccountDialog = false
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
+                            color = if (selected) accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.13f) else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.65f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -2603,7 +2753,12 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(acc.name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                                Text(
+                                    acc.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) accentPrimary else colors.onSurface,
+                                )
                                 Text(acc.category, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                         }
@@ -2612,113 +2767,460 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { showAccountDialog = false },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
-                    Text(strings.tr("關閉", "Close", "閉じる"))
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
                 }
             }
         }
     }
 
-    // PIN Setup / Clear Dialog
+    // PIN Setup / Clear Bottom Sheet (2-step dot indicator + frosted numeric pad)
     if (showPinDialog) {
-        var pinInput by remember { mutableStateOf("") }
-        var confirmInput by remember { mutableStateOf("") }
-        GlassAlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            title = { Text(strings.pinPasscodeTitle) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.tr("設定 4 至 6 位數字 PIN 碼（以 PBKDF2 雜湊儲存）", "Set a 4–6 digit PIN (PBKDF2 hashed)", "4〜6 桁の PIN を設定（PBKDF2 で保存）"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
-                        label = { Text("PIN") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = confirmInput,
-                        onValueChange = { confirmInput = it.filter(Char::isDigit).take(6) },
-                        label = { Text(strings.tr("再次輸入確認", "Confirm PIN", "もう一度入力")) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                    )
-                }
-            },
-            dismissButton = {
-                if (state.settings.passcodeOn) {
-                    TextButton(
-                        onClick = {
-                            haptics.warning()
+        var pinStep by remember { mutableIntStateOf(0) } // 0 = new PIN, 1 = confirm PIN
+        var firstPin by remember { mutableStateOf("") }
+        var confirmPin by remember { mutableStateOf("") }
+        var mismatchMsg by remember { mutableStateOf(false) }
+        val shakeX = remember { Animatable(0f) }
+        val activePin = if (pinStep == 0) firstPin else confirmPin
+
+        fun handleDigit(d: String) {
+            mismatchMsg = false
+            if (pinStep == 0) {
+                if (firstPin.length < 6) firstPin += d
+            } else {
+                if (confirmPin.length < firstPin.length) {
+                    val next = confirmPin + d
+                    confirmPin = next
+                    if (next.length == firstPin.length) {
+                        if (next == firstPin) {
+                            haptics.confirm()
                             AppLockController.resetFailures(context)
-                            onUpdateSettings { it.copy(passcodeHash = "") }
+                            onUpdateSettings { it.copy(passcodeHash = hashPasscode(next)) }
                             showPinDialog = false
-                        },
-                    ) {
-                        Text(strings.tr("移除 PIN", "Remove PIN", "PIN を解除"), color = colors.error)
+                        } else {
+                            haptics.error()
+                            mismatchMsg = true
+                            confirmPin = ""
+                            scope.launch {
+                                for (dx in listOf(-14f, 14f, -10f, 10f, -5f, 0f)) {
+                                    shakeX.animateTo(dx, tween(42))
+                                }
+                            }
+                        }
                     }
-                } else {
-                    TextButton(onClick = { showPinDialog = false }) { Text(strings.dismiss) }
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = pinInput.length >= 4 && pinInput == confirmInput,
-                    onClick = {
-                        haptics.confirm()
-                        AppLockController.resetFailures(context)
-                        onUpdateSettings { it.copy(passcodeHash = hashPasscode(pinInput)) }
-                        showPinDialog = false
-                    },
+            }
+        }
+
+        fun handleBackspace() {
+            mismatchMsg = false
+            if (pinStep == 0) {
+                if (firstPin.isNotEmpty()) firstPin = firstPin.dropLast(1)
+            } else {
+                if (confirmPin.isNotEmpty()) confirmPin = confirmPin.dropLast(1)
+            }
+        }
+
+        GlassModalSheet(
+            onDismissRequest = { showPinDialog = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(strings.saveLabel)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = strings.pinPasscodeTitle,
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                            color = colors.onSurface,
+                        )
+                    }
+                    if (state.settings.passcodeOn) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.error.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
+                            border = BorderStroke(0.7.dp, colors.error.copy(alpha = 0.45f)),
+                            modifier = Modifier.pressableScale(
+                                pressedScale = 0.94f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.WARNING,
+                                onClick = {
+                                    AppLockController.resetFailures(context)
+                                    onUpdateSettings { it.copy(passcodeHash = "") }
+                                    showPinDialog = false
+                                },
+                            ),
+                        ) {
+                            Text(
+                                text = strings.tr("移除 PIN", "Remove PIN", "解除"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.error,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.56f),
+                        ) {
+                            Text(
+                                text = strings.tr("未啟用", "Off", "オフ"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
-            },
-        )
+
+                AnimatedContent(
+                    targetState = pinStep to mismatchMsg,
+                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                    label = "pin_step_prompt",
+                ) { (step, mismatch) ->
+                    Text(
+                        text = when {
+                            mismatch -> strings.tr("兩次輸入不一致，請再試一次", "PINs don't match, try again", "一致しません。もう一度入力してください")
+                            step == 0 -> strings.tr("輸入 4–6 位新密碼", "Enter 4–6 digit PIN", "4〜6 桁の新しい PIN")
+                            else -> strings.tr("再次輸入以確認", "Re-enter to confirm", "確認のため再入力")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (mismatch) colors.error else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // Dot indicator row (symmetric vertical spacing above and below)
+                val dotCount = if (pinStep == 0) 6 else firstPin.length.coerceIn(4, 6)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(shakeX.value.roundToInt(), 0) }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(dotCount) { idx ->
+                        val filled = idx < activePin.length
+                        Box(
+                            modifier = Modifier
+                                .size(if (filled) 13.dp else 11.dp)
+                                .clip(CircleShape)
+                                .background(if (filled) accentPrimary else Color.Transparent)
+                                .border(
+                                    width = 1.4.dp,
+                                    color = if (filled) accentPrimary else colors.outline.copy(alpha = 0.48f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+                }
+
+                // Compact 3×4 frosted glass numeric pad
+                val keyBg = Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.62f)
+                val keyBorder = glassEdgeBrush(ext.isDark)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        listOf("1", "2", "3"),
+                        listOf("4", "5", "6"),
+                        listOf("7", "8", "9"),
+                    ).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            row.forEach { d ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .pressableScale(
+                                            pressedScale = 0.94f,
+                                            shape = RoundedCornerShape(14.dp),
+                                            haptic = HapticStyle.KEY_TICK,
+                                            onClick = { handleDigit(d) },
+                                        )
+                                        .background(keyBg, RoundedCornerShape(14.dp))
+                                        .border(0.7.dp, keyBorder, RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = d,
+                                        style = MaterialTheme.typography.titleLarge.tabular,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = RoundedCornerShape(14.dp),
+                                    haptic = HapticStyle.TAP,
+                                    onClick = {
+                                        mismatchMsg = false
+                                        if (pinStep == 0) {
+                                            firstPin = ""
+                                        } else {
+                                            pinStep = 0
+                                            confirmPin = ""
+                                        }
+                                    },
+                                )
+                                .background(keyBg.copy(alpha = keyBg.alpha * 0.65f), RoundedCornerShape(14.dp))
+                                .border(0.7.dp, keyBorder, RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (pinStep == 0) strings.tr("清空", "Clear", "消去") else strings.tr("返回", "Back", "戻る"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = RoundedCornerShape(14.dp),
+                                    haptic = HapticStyle.KEY_TICK,
+                                    onClick = { handleDigit("0") },
+                                )
+                                .background(keyBg, RoundedCornerShape(14.dp))
+                                .border(0.7.dp, keyBorder, RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "0",
+                                style = MaterialTheme.typography.titleLarge.tabular,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .pressableScale(
+                                    pressedScale = 0.94f,
+                                    shape = RoundedCornerShape(14.dp),
+                                    haptic = HapticStyle.KEY_TICK,
+                                    onClick = { handleBackspace() },
+                                )
+                                .background(keyBg.copy(alpha = keyBg.alpha * 0.65f), RoundedCornerShape(14.dp))
+                                .border(0.7.dp, keyBorder, RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                contentDescription = strings.tr("刪除", "Backspace", "削除"),
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (pinStep == 0) {
+                                showPinDialog = false
+                            } else {
+                                mismatchMsg = false
+                                pinStep = 0
+                                confirmPin = ""
+                            }
+                        },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(
+                            text = if (pinStep == 0) strings.dismiss else strings.tr("上一步", "Back", "戻る"),
+                            color = colors.onSurface,
+                        )
+                    }
+                    Button(
+                        enabled = if (pinStep == 0) firstPin.length >= 4 else (confirmPin == firstPin && firstPin.length >= 4),
+                        colors = settingsPrimaryButtonColors(accentPrimary, accentOnPrimary),
+                        onClick = {
+                            if (pinStep == 0) {
+                                haptics.tap()
+                                pinStep = 1
+                                confirmPin = ""
+                                mismatchMsg = false
+                            } else {
+                                haptics.confirm()
+                                AppLockController.resetFailures(context)
+                                onUpdateSettings { it.copy(passcodeHash = hashPasscode(confirmPin)) }
+                                showPinDialog = false
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(
+                            text = if (pinStep == 0) strings.tr("下一步", "Next", "次へ") else strings.tr("完成", "Done", "完了"),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    // Backup Password Dialog
+    // Backup Password Bottom Sheet
     if (showBackupPwDialog) {
         var pwInput by remember { mutableStateOf(BackupPassword.get()?.concatToString().orEmpty()) }
-        GlassAlertDialog(
+        GlassModalSheet(
             onDismissRequest = { showBackupPwDialog = false },
-            title = { Text(strings.backupPasswordTitle) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Password,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = strings.tr("密文以 AndroidKeyStore 硬體金鑰加密保存於本機", "Stored encrypted using AndroidKeyStore AES-GCM", "AndroidKeyStore で暗号化して端末に保存"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = pwInput,
-                        onValueChange = { pwInput = it },
-                        label = { Text(strings.tr("備份解密密碼 (留空清除)", "Backup password (blank clears)", "バックアップのパスワード（空欄で削除）")) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
+                        text = strings.backupPasswordTitle,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
                     )
                 }
+                Text(
+                    text = strings.tr("留空即取消備份密碼", "Leave blank to clear password", "空欄でパスワードを解除"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = pwInput,
+                    onValueChange = { pwInput = it },
+                    label = { Text(strings.tr("備份密碼", "Backup password", "バックアップパスワード")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = settingsTextFieldColors(accentPrimary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { showBackupPwDialog = false },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.dismiss, color = colors.onSurface)
+                    }
+                    Button(
+                        colors = settingsPrimaryButtonColors(accentPrimary, accentOnPrimary),
+                        onClick = {
+                            haptics.confirm()
+                            BackupPassword.set(pwInput.trim().takeIf { it.isNotEmpty() })
+                            backupPwConfigured = BackupPassword.isSet()
+                            showBackupPwDialog = false
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                    ) {
+                        Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Active Trip / Project Tag Bottom Sheet
+    if (showTripSheet) {
+        com.enwei.ledgerly.ui.components.TripTagModalSheet(
+            currentTag = state.settings.activeTripTag,
+            currentEndIso = state.settings.activeTripEndIso,
+            onSave = { clean, endIso ->
+                onUpdateSettings { it.copy(activeTripTag = clean, activeTripEndIso = endIso) }
+                showTripSheet = false
             },
-            dismissButton = {
-                TextButton(onClick = { showBackupPwDialog = false }) { Text(strings.dismiss) }
+            onClear = {
+                onUpdateSettings { it.copy(activeTripTag = "", activeTripEndIso = "") }
+                showTripSheet = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        BackupPassword.set(pwInput.trim().takeIf { it.isNotEmpty() })
-                        backupPwConfigured = BackupPassword.isSet()
-                        showBackupPwDialog = false
-                    },
-                ) { Text(strings.saveLabel) }
-            },
+            onDismiss = { showTripSheet = false },
         )
     }
 
@@ -2898,12 +3400,12 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = strings.tr("自訂商家與地點", "Custom Shops & Places", "店と場所の登録"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Text(
@@ -3028,7 +3530,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -3041,15 +3542,34 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = strings.autoLockDelayTitle,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
-                    color = colors.onSurface,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.autoLockDelayTitle,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         0 to (strings.tr("立即上鎖", "Immediately", "すぐにロック")),
                         60 to (strings.tr("離開 1 分鐘後", "After 1 minute", "1 分後")),
@@ -3063,16 +3583,21 @@ fun SettingsScreen(
                                 showLockDelayDialog = false
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) colors.secondaryContainer else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
-                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.58f)) else glassEdgeBrush(ext.isDark)),
+                            color = if (selected) accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.13f) else Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.56f),
+                            border = BorderStroke(0.85.dp, if (selected) SolidColor(accentPrimary.copy(alpha = 0.65f)) else glassEdgeBrush(ext.isDark)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) accentPrimary else colors.onSurface,
+                                )
                                 if (selected) {
                                     Icon(Icons.Rounded.Check, contentDescription = null, tint = accentPrimary, modifier = Modifier.size(16.dp))
                                 }
@@ -3083,14 +3608,44 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { showLockDelayDialog = false },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
-                    Text(strings.tr("關閉", "Close", "閉じる"))
+                    Text(strings.tr("關閉", "Close", "閉じる"), color = colors.onSurface)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun settingsTextFieldColors(accentPrimary: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accentPrimary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+    focusedLabelColor = accentPrimary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor = accentPrimary,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = Color.White.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.06f else 0.56f),
+    unfocusedContainerColor = Color.White.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.04f else 0.42f),
+    errorBorderColor = MaterialTheme.colorScheme.error,
+    errorLabelColor = MaterialTheme.colorScheme.error,
+    errorCursorColor = MaterialTheme.colorScheme.error,
+)
+
+@Composable
+private fun settingsPrimaryButtonColors(
+    accentPrimary: Color,
+    accentOnPrimary: Color,
+) = ButtonDefaults.buttonColors(
+    containerColor = accentPrimary,
+    contentColor = accentOnPrimary,
+    disabledContainerColor = accentPrimary.copy(alpha = if (LedgerlyTheme.colors.isDark) 0.24f else 0.28f),
+    disabledContentColor = accentOnPrimary.copy(alpha = 0.55f),
+)
 
 @Composable
 private fun ThemeModePreviewCard(

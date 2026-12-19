@@ -1,9 +1,9 @@
 package com.enwei.ledgerly.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +36,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -50,11 +52,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -96,6 +101,7 @@ import com.enwei.ledgerly.ui.effects.pressableScale
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import com.enwei.ledgerly.ui.theme.LedgerlyTheme
 import com.enwei.ledgerly.ui.theme.tabular
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -105,6 +111,8 @@ fun CalendarScreen(
     state: LedgerlyUiState,
     onSelectPeriod: (year: Int, month: Int) -> Unit,
     onEditTransaction: (UiTransaction) -> Unit = {},
+    onOpenRecurring: () -> Unit = {},
+    onQuickAddForDate: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -169,28 +177,35 @@ fun CalendarScreen(
 
     // Continuous slow paper-shrink scroll-collapse: 0f = full month paper, 1f = compact date card
     val collapseRangePx = with(density) { 260.dp.toPx() }
-    val collapseAnim = remember { Animatable(0f) }
+    var collapseRaw by remember { mutableFloatStateOf(0f) }
+    var isCollapseDragging by remember { mutableStateOf(false) }
+    var blockPullCloseUntilRelease by remember { mutableStateOf(false) }
+    LaunchedEffect(collapseRaw) {
+        if (collapseRaw > 0.01f) blockPullCloseUntilRelease = true
+    }
     val listState = rememberLazyListState()
 
     fun settleCalendar(velocityY: Float = 0f) {
-        scope.launch {
-            val target = when {
-                velocityY < -650f -> 1f
-                velocityY > 650f -> 0f
-                collapseAnim.value >= 0.45f -> 1f
-                else -> 0f
-            }
-            if (kotlin.math.abs(collapseAnim.value - target) > 0.08f) {
-                haptics.softImpact()
-            }
-            collapseAnim.animateTo(
-                targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessLow,
-                ),
-            )
+        isCollapseDragging = false
+        val target = when {
+            velocityY < -650f -> 1f
+            velocityY > 650f -> 0f
+            collapseRaw >= 0.45f -> 1f
+            else -> 0f
         }
+        if (kotlin.math.abs(collapseRaw - target) > 0.08f) {
+            haptics.softImpact()
+        }
+        collapseRaw = target
+    }
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { Triple(collapseRaw, isCollapseDragging, listState.isScrollInProgress) }
+            .collectLatest { (raw, dragging, scrolling) ->
+                if (dragging || scrolling || raw <= 0f || raw >= 1f) return@collectLatest
+                kotlinx.coroutines.delay(200)
+                collapseRaw = if (raw >= 0.45f) 1f else 0f
+            }
     }
 
     // 只有「日曆收合後清單仍然放不下」才允許收合。原本用「清單現在能不能捲」判斷：
@@ -205,57 +220,55 @@ fun CalendarScreen(
             val allVisible = items.first().index == 0 && items.last().index == info.totalItemsCount - 1
             if (!allVisible) return@derivedStateOf true
             val contentH = items.last().offset + items.last().size - items.first().offset + info.afterContentPadding + info.beforeContentPadding
-            val viewportCollapsed = info.viewportSize.height + (1f - collapseAnim.value) * collapseDeltaPx
+            val viewportCollapsed = info.viewportSize.height + (1f - collapseRaw) * collapseDeltaPx
             contentH > viewportCollapsed + 1f
         }
     }
     LaunchedEffect(selectedDayTx.size, canCollapseCalendar) {
-        if (!canCollapseCalendar && collapseAnim.value > 0.01f) {
-            collapseAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-            )
+        if (!canCollapseCalendar && collapseRaw > 0.01f) {
+            isCollapseDragging = false
+            collapseRaw = 0f
         }
     }
 
     val calendarNestedConnection = remember(collapseRangePx, listState, canCollapseCalendar) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || !canCollapseCalendar) return Offset.Zero
-                val p = collapseAnim.value
-                if (available.y < 0f && p < 1f) {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val p = collapseRaw
+                if (canCollapseCalendar && available.y < 0f && p < 1f) {
+                    isCollapseDragging = true
                     val neededPx = (1f - p) * collapseRangePx
                     val consumePx = (-available.y).coerceAtMost(neededPx)
-                    val next = (p + consumePx / collapseRangePx).coerceIn(0f, 1f)
-                    scope.launch { collapseAnim.snapTo(next) }
+                    collapseRaw = (p + consumePx / collapseRangePx).coerceIn(0f, 1f)
                     return Offset(0f, -consumePx)
                 }
                 val listAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                 if (available.y > 0f && listAtTop && p > 0f) {
+                    isCollapseDragging = true
                     val neededPx = p * collapseRangePx
                     val consumePx = available.y.coerceAtMost(neededPx)
-                    val next = (p - consumePx / collapseRangePx).coerceIn(0f, 1f)
-                    scope.launch { collapseAnim.snapTo(next) }
+                    collapseRaw = (p - consumePx / collapseRangePx).coerceIn(0f, 1f)
                     return Offset(0f, consumePx)
                 }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || !canCollapseCalendar) return Offset.Zero
-                val p = collapseAnim.value
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val p = collapseRaw
                 if (available.y > 0f && p > 0f) {
+                    isCollapseDragging = true
                     val neededPx = p * collapseRangePx
                     val consumePx = available.y.coerceAtMost(neededPx)
-                    val next = (p - consumePx / collapseRangePx).coerceIn(0f, 1f)
-                    scope.launch { collapseAnim.snapTo(next) }
+                    collapseRaw = (p - consumePx / collapseRangePx).coerceIn(0f, 1f)
                     return Offset(0f, consumePx)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (collapseAnim.value in 0.01f..0.99f) {
+                if (collapseRaw in 0.01f..0.99f) {
                     settleCalendar(available.y)
                     return available
                 }
@@ -263,7 +276,7 @@ fun CalendarScreen(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (collapseAnim.value in 0.01f..0.99f) {
+                if (collapseRaw in 0.01f..0.99f) {
                     settleCalendar(available.y)
                 }
                 return Velocity.Zero
@@ -272,7 +285,15 @@ fun CalendarScreen(
     }
 
     val headerPassThroughScrollState = rememberScrollableState { 0f }
-    val collapseProgress = collapseAnim.value
+    val collapseProgress by animateFloatAsState(
+        targetValue = collapseRaw,
+        animationSpec = if (isCollapseDragging) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+        },
+        label = "calendar_collapse",
+    )
     var periodPickerOpen by remember { mutableStateOf(false) }
 
     BackHandler(enabled = periodPickerOpen) {
@@ -289,34 +310,61 @@ fun CalendarScreen(
         isLeftHandMode = state.settings.leftHanded,
         isPushScreen = true,
         showBackButton = true,
+        pullToCloseEnabled = collapseRaw <= 0.01f && !blockPullCloseUntilRelease,
         overlayActive = periodPickerOpen,
         onOverlayDismiss = { periodPickerOpen = false },
         onClose = onClose,
         headerExtra = {
-            val periodChevronRot by animateFloatAsState(
-                targetValue = if (periodPickerOpen) 180f else 0f,
-                animationSpec = tween(durationMillis = 220),
-                label = "calendar_period_chevron",
-            )
-            com.enwei.ledgerly.ui.components.HeaderGlassPill(
-                onClick = { periodPickerOpen = !periodPickerOpen },
-                tint = glassPillTint,
-                borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = state.selectedPeriodLabel,
-                    style = MaterialTheme.typography.labelMedium.tabular,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentPrimary,
+                com.enwei.ledgerly.ui.components.HeaderGlassPill(
+                    onClick = {
+                        haptics.tap()
+                        onOpenRecurring()
+                    },
+                    tint = glassPillTint,
+                    borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = null,
+                        tint = accentPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = strings.tr("固定", "Fixed", "定期"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentPrimary,
+                    )
+                }
+                val periodChevronRot by animateFloatAsState(
+                    targetValue = if (periodPickerOpen) 180f else 0f,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "calendar_period_chevron",
                 )
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = "Select Month",
-                    tint = accentPrimary,
-                    modifier = Modifier
-                        .size(15.dp)
-                        .graphicsLayer { rotationZ = periodChevronRot },
-                )
+                com.enwei.ledgerly.ui.components.HeaderGlassPill(
+                    onClick = { periodPickerOpen = !periodPickerOpen },
+                    tint = glassPillTint,
+                    borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
+                ) {
+                    Text(
+                        text = state.selectedPeriodLabel,
+                        style = MaterialTheme.typography.labelMedium.tabular,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentPrimary,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = "Select Month",
+                        tint = accentPrimary,
+                        modifier = Modifier
+                            .size(15.dp)
+                            .graphicsLayer { rotationZ = periodChevronRot },
+                    )
+                }
             }
         },
         overlayContent = {
@@ -335,6 +383,21 @@ fun CalendarScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Final)
+                            if (ev.changes.none { it.pressed }) {
+                                if (isCollapseDragging && !listState.isScrollInProgress) {
+                                    isCollapseDragging = false
+                                }
+                                if (collapseRaw <= 0.01f) {
+                                    blockPullCloseUntilRelease = false
+                                }
+                            }
+                        }
+                    }
+                }
                 .nestedScroll(calendarNestedConnection)
                 .pointerInput(collapseRangePx, listState, canCollapseCalendar) {
                     awaitEachGesture {
@@ -345,14 +408,15 @@ fun CalendarScreen(
                         val dragStart = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
                             if (!change.isConsumed) {
                                 val listAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                val p = collapseAnim.value
-                                val shouldHandle = canCollapseCalendar && ((overSlop < 0f && p < 1f) || (overSlop > 0f && listAtTop && p > 0f))
+                                val p = collapseRaw
+                                val shouldHandle = (canCollapseCalendar && overSlop < 0f && p < 1f) || (overSlop > 0f && listAtTop && p > 0f)
                                 if (shouldHandle) {
                                     handlingCollapse = true
+                                    isCollapseDragging = true
+                                    if (overSlop > 0f) blockPullCloseUntilRelease = true
                                     change.consume()
                                     tracker.addPointerInputChange(change)
-                                    val next = (p - overSlop / collapseRangePx).coerceIn(0f, 1f)
-                                    scope.launch { collapseAnim.snapTo(next) }
+                                    collapseRaw = (p - overSlop / collapseRangePx).coerceIn(0f, 1f)
                                 }
                             }
                         }
@@ -360,11 +424,11 @@ fun CalendarScreen(
                             verticalDrag(dragStart.id) { change ->
                                 tracker.addPointerInputChange(change)
                                 val dy = change.positionChange().y
-                                val p = collapseAnim.value
+                                val p = collapseRaw
                                 val next = (p - dy / collapseRangePx).coerceIn(0f, 1f)
                                 if (next != p || dy != 0f) {
                                     change.consume()
-                                    scope.launch { collapseAnim.snapTo(next) }
+                                    collapseRaw = next
                                 }
                             }
                             settleCalendar(tracker.calculateVelocity().y)
@@ -693,13 +757,42 @@ fun CalendarScreen(
                             .fillMaxWidth()
                             .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = selectedDayHeading,
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.onSurface,
                         )
+                        Surface(
+                            shape = CircleShape,
+                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                            modifier = Modifier.pressableScale(
+                                pressedScale = 0.94f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.LIGHT_IMPACT,
+                                onClick = { onQuickAddForDate(selectedIso) },
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = accentPrimary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = strings.tr("記這天", "Add", "記録"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentPrimary,
+                                )
+                            }
+                        }
                     }
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.CalendarToday,
@@ -734,20 +827,54 @@ fun CalendarScreen(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = selectedDayHeading,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface,
                             )
-                            SpoilerMoneyText(
-                                amount = selectedDayNet,
-                                signed = true,
-                                masked = masked,
-                                style = MaterialTheme.typography.bodyMedium.tabular,
-                                color = if (selectedDayNet >= 0) ext.success else colors.error,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SpoilerMoneyText(
+                                    amount = selectedDayNet,
+                                    signed = true,
+                                    masked = masked,
+                                    style = MaterialTheme.typography.bodyMedium.tabular,
+                                    color = if (selectedDayNet >= 0) ext.success else colors.error,
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                    modifier = Modifier.pressableScale(
+                                        pressedScale = 0.94f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { onQuickAddForDate(selectedIso) },
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = accentPrimary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = strings.tr("記這天", "Add", "記録"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentPrimary,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     itemsIndexed(selectedDayTx, key = { _, tx -> tx.id }) { idx, tx ->

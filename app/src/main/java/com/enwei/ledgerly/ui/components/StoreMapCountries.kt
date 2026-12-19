@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,6 +82,10 @@ fun StoreMapDownloadDialog(
 ) {
     val s = LedgerlyStringsCurrent
     val ctx = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+    val onAccent = if (ext.isDark) ext.brandForest else Color.White
     val wifi = remember { FeedClient.unmetered(ctx) }
     val name = storeMapCountryName(country.cc)
     GlassAlertDialog(
@@ -112,14 +118,20 @@ fun StoreMapDownloadDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(true) }) {
+            Button(
+                onClick = { onConfirm(true) },
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+            ) {
                 Text(if (wifi) s.tr("下載", "Download", "ダウンロード") else s.tr("現在下載", "Download now", "今すぐ"))
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!wifi) TextButton(onClick = { onConfirm(false) }) { Text(s.tr("連上 Wi-Fi 再下載", "On Wi-Fi", "Wi-Fi 時")) }
-                OutlinedButton(onClick = onDecline) { Text(declineLabel ?: s.tr("不用了", "No thanks", "不要")) }
+                if (!wifi) TextButton(onClick = { onConfirm(false) }) { Text(s.tr("連上 Wi-Fi 再下載", "On Wi-Fi", "Wi-Fi 時"), color = accent) }
+                OutlinedButton(
+                    onClick = onDecline,
+                    border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                ) { Text(declineLabel ?: s.tr("不用了", "No thanks", "不要"), color = colors.onSurface) }
             }
         },
     )
@@ -135,17 +147,20 @@ fun StoreMapCountriesSheet(onDismiss: () -> Unit) {
     val ext = LedgerlyTheme.colors
     var catalog by remember { mutableStateOf<List<StoreMapIndex>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var retryTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var confirm by remember { mutableStateOf<StoreMapIndex?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(retryTick) {
+        failed = false
+        catalog = null
         val c = StoreMapClient.catalog()
         if (c == null) failed = true else catalog = c.countries
     }
     GlassModalSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(s.tr("商店地圖", "Store maps", "店舗マップ"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(s.tr("商店地圖", "Store maps", "店舗マップ"), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp))
             Text(
                 s.tr(
                     "出國時下載當地的地圖，記帳時就能在手機上找到附近店名，不需要連網查詢，位置也不會上傳。台灣的地圖會自動在 Wi-Fi 下更新。",
@@ -158,10 +173,26 @@ fun StoreMapCountriesSheet(onDismiss: () -> Unit) {
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ext.warning) }
             val list = catalog
             when {
-                failed -> Text(s.tr("目前拿不到地圖清單，請確認網路後再試一次。", "Couldn't load the list. Please check your connection.", "一覧を取得できませんでした。"),
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+                failed -> Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        s.tr("目前拿不到地圖清單，請確認網路後再試一次。", "Couldn't load the list. Please check your connection.", "一覧を取得できませんでした。"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { retryTick++ },
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
+                    ) {
+                        Text(s.tr("重試", "Retry", "再試行"), color = colors.onSurface)
+                    }
+                }
                 list == null -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                    CircularProgressIndicator(Modifier.size(26.dp), color = if (ext.isDark) ext.brandLime else ext.brandForest, strokeWidth = 2.5.dp)
                 }
                 else -> {
                     val listState = rememberLazyListState()
@@ -190,27 +221,26 @@ fun StoreMapCountriesSheet(onDismiss: () -> Unit) {
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 when {
-                                    busy == c.cc -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    busy == c.cc -> CircularProgressIndicator(Modifier.size(22.dp), color = if (ext.isDark) ext.brandLime else ext.brandForest, strokeWidth = 2.dp)
                                     c.cc == "tw" -> Text(if (have) s.tr("自動更新", "Auto", "自動") else s.tr("Wi-Fi 時下載", "On Wi-Fi", "Wi-Fi 時"),
                                         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                                     have -> OutlinedButton(
                                         onClick = { StoreMapClient.removeCountry(ctx, c.cc); refresh++ },
                                         shape = CircleShape,
                                         border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
-                                    ) { Text(s.tr("刪除", "Remove", "削除")) }
+                                    ) { Text(s.tr("刪除", "Remove", "削除"), color = colors.onSurface) }
                                     else -> OutlinedButton(
                                         onClick = { confirm = c },
                                         enabled = busy == null,
                                         shape = CircleShape,
                                         border = BorderStroke(0.8.dp, glassEdgeBrush(ext.isDark)),
-                                    ) { Text(s.tr("下載", "Get", "取得")) }
+                                    ) { Text(s.tr("下載", "Get", "取得"), color = colors.onSurface) }
                                 }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.size(8.dp))
         }
     }
     confirm?.let { c ->

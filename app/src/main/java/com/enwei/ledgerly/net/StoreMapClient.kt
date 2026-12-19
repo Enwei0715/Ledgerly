@@ -77,11 +77,26 @@ object StoreMapClient {
     /** 已下載的國家地圖佔多少空間（位元組）。 */
     fun sizeOnDisk(ctx: Context, cc: String): Long = file(ctx, if (cc == "tw") MAP_FILE else "$cc.tsv.gz").length()
 
-    /** 可下載的國家清單；沒網路或伺服器還沒有清單時為 null。 */
+    /** 可下載的國家清單；沒網路或伺服器還沒有清單時退回讀取台灣 index.json，仍失敗才回傳 null。 */
     suspend fun catalog(): StoreMapCatalog? = withContext(Dispatchers.IO) {
+        val t = System.currentTimeMillis() / 3_600_000
         runCatching {
-            json.decodeFromString(StoreMapCatalog.serializer(), fetch("places/countries.json?t=${System.currentTimeMillis() / 3_600_000}").toString(Charsets.UTF_8))
-        }.getOrNull()?.takeIf { it.schema == StoreMapFile.SCHEMA }
+            json.decodeFromString(StoreMapCatalog.serializer(), fetch("places/countries.json?t=$t").toString(Charsets.UTF_8))
+        }.getOrNull()?.takeIf { it.schema == StoreMapFile.SCHEMA && it.countries.isNotEmpty() }
+            ?: runCatching {
+                val tw = json.decodeFromString(StoreMapIndex.serializer(), fetch("places/$INDEX_FILE?t=$t").toString(Charsets.UTF_8))
+                if (tw.schema != StoreMapFile.SCHEMA) null
+                else StoreMapCatalog(
+                    schema = StoreMapFile.SCHEMA,
+                    updatedAt = tw.updatedAt,
+                    countries = listOf(
+                        tw.copy(
+                            cc = tw.cc.ifBlank { "tw" },
+                            bbox = tw.bbox.ifEmpty { listOf(21.8, 119.3, 25.4, 122.1) },
+                        ),
+                    ),
+                )
+            }.getOrNull()
     }
 
     /**

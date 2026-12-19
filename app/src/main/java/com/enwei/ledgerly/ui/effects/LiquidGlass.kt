@@ -79,13 +79,15 @@ class ModalBlurCoordinator {
 
 val LocalModalBlurCoordinator = compositionLocalOf<ModalBlurCoordinator?> { null }
 
+class GlassRootCoordsHolder(var coords: LayoutCoordinates? = null)
+
 data class LiquidGlassContext(
     val backdropLayer: GraphicsLayer?,
-    val rootCoords: LayoutCoordinates?,
+    val rootHolder: GlassRootCoordsHolder = GlassRootCoordsHolder(),
     val recordingFlag: GlassRecordingFlag = GlassRecordingFlag(false),
 )
 
-val LocalLiquidGlassContext = compositionLocalOf { LiquidGlassContext(null, null) }
+val LocalLiquidGlassContext = compositionLocalOf { LiquidGlassContext(null) }
 
 /**
  * Wraps the scrollable screen content and records a live GraphicsLayer snapshot so sibling
@@ -102,14 +104,15 @@ fun LiquidGlassBackdrop(
     // 整頁內容被重新掛載，關閉面板後「最近紀錄」會跳一下。
     val layer = rememberGraphicsLayer()
     val recordingFlag = remember { GlassRecordingFlag(false) }
-    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val rootHolder = remember { GlassRootCoordsHolder() }
     val activeState = rememberUpdatedState(active)
-    val disabledCtx = remember { LiquidGlassContext(null, null) }
-    val ctx = if (active) LiquidGlassContext(layer, rootCoords, recordingFlag) else disabledCtx
+    val disabledCtx = remember { LiquidGlassContext(null) }
+    val activeCtx = remember(layer, rootHolder, recordingFlag) { LiquidGlassContext(layer, rootHolder, recordingFlag) }
+    val ctx = if (active) activeCtx else disabledCtx
 
     CompositionLocalProvider(LocalLiquidGlassContext provides ctx) {
         Box(
-            modifier = modifier.onGloballyPositioned { rootCoords = it },
+            modifier = modifier.onGloballyPositioned { rootHolder.coords = it },
         ) {
             val sourceMod = remember(layer, recordingFlag) {
                 Modifier.drawWithContent {
@@ -199,22 +202,31 @@ fun LiquidGlassSurface(
         }
     }
 
+    val layer = glassCtx.backdropLayer
+    val needsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave && blurPx > 0.5f
     Box(
         modifier = modifier
             .clip(shape)
-            .onGloballyPositioned { coords ->
-                val root = glassCtx.rootCoords
-                offsetHolder.offset = if (root != null && root.isAttached && coords.isAttached) {
-                    runCatching {
-                        root.localPositionOf(coords, Offset.Zero)
-                    }.getOrElse { coords.positionInRoot() }
-                } else {
-                    coords.positionInRoot()
-                }
-            },
+            .then(
+                if (needsLiveBlur) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val root = glassCtx.rootHolder.coords
+                        val newOff = if (root != null && root.isAttached && coords.isAttached) {
+                            runCatching {
+                                root.localPositionOf(coords, Offset.Zero)
+                            }.getOrElse { coords.positionInRoot() }
+                        } else {
+                            coords.positionInRoot()
+                        }
+                        val prev = offsetHolder.offset
+                        if (kotlin.math.abs(newOff.x - prev.x) > 0.5f || kotlin.math.abs(newOff.y - prev.y) > 0.5f) {
+                            offsetHolder.offset = newOff
+                        }
+                    }
+                } else Modifier,
+            ),
     ) {
-        val layer = glassCtx.backdropLayer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && layer != null && !powerSave && blurPx > 0.5f) {
+        if (needsLiveBlur && layer != null) {
             val padPx = blurPx.roundToInt().coerceIn(0, 56)
             Box(
                 modifier = Modifier
@@ -389,15 +401,19 @@ fun FrostedGlassCard(
             )
             .clip(shape)
             .then(
-                if (enableLiveBackdrop) {
+                if (enableLiveBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassCtx.backdropLayer != null && !powerSave) {
                     Modifier.onGloballyPositioned { coords ->
-                        val root = glassCtx.rootCoords
-                        offsetHolder.offset = if (root != null && root.isAttached && coords.isAttached) {
+                        val root = glassCtx.rootHolder.coords
+                        val newOff = if (root != null && root.isAttached && coords.isAttached) {
                             runCatching {
                                 root.localPositionOf(coords, Offset.Zero)
                             }.getOrElse { coords.positionInRoot() }
                         } else {
                             coords.positionInRoot()
+                        }
+                        val prev = offsetHolder.offset
+                        if (kotlin.math.abs(newOff.x - prev.x) > 0.5f || kotlin.math.abs(newOff.y - prev.y) > 0.5f) {
+                            offsetHolder.offset = newOff
                         }
                     }
                 } else Modifier,

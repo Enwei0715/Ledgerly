@@ -69,6 +69,7 @@ import com.enwei.ledgerly.ui.components.TransactionRow
 import com.enwei.ledgerly.ui.components.iconForKey
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalScrollbar
+import com.enwei.ledgerly.ui.effects.FrostedGlassCard
 import com.enwei.ledgerly.ui.effects.HapticStyle
 import com.enwei.ledgerly.ui.effects.LiquidGlassSurface
 import com.enwei.ledgerly.ui.effects.LocalLedgerlyHaptics
@@ -602,34 +603,76 @@ fun AccountDetailScreen(
                         )
                     }
                 } else {
-                    itemsIndexed(accTxns, key = { _, tx -> tx.id }) { idx, tx ->
-                        val isFirst = idx == 0
-                        val isLast = idx == accTxns.lastIndex
-                        val rowShape = when {
-                            isFirst && isLast -> RoundedCornerShape(22.dp)
-                            isFirst -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                            isLast -> RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
-                            else -> RoundedCornerShape(0.dp)
+                    val groupedAccTxns = accTxns.groupBy { it.dateIso }.entries.sortedByDescending { it.key }
+                    itemsIndexed(groupedAccTxns, key = { _, e -> "acc_day_${e.key}" }) { _, (dateIso, dayTxs) ->
+                        val dayNet = dayTxs.sumOf { tx ->
+                            when {
+                                tx.kind == "INCOME" -> tx.amount
+                                tx.kind == "TRANSFER" && tx.toAccountOrContact == selectedAcc.name -> tx.amount
+                                tx.kind == "TRANSFER" && tx.accountName == selectedAcc.name -> -tx.amount
+                                tx.kind == "IOU" && tx.iouAssetIncreases -> tx.amount
+                                else -> -tx.amount
+                            }
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(rowShape)
-                                .background(glassCardTint),
-                        ) {
-                            TransactionRow(
-                                tx = tx,
-                                masked = masked,
-                                showDateInSubtitle = true,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                                onClick = { onEditTransaction(tx) },
+                        val prettyDate = if (dateIso.length >= 10) {
+                            strings.tr(
+                                "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
+                                dateIso,
+                                "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
                             )
-                            if (!isLast) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 64.dp, end = 14.dp),
-                                    thickness = 0.5.dp,
-                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                        } else dateIso
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = prettyDate,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
                                 )
+                                SpoilerMoneyText(
+                                    amount = dayNet,
+                                    signed = true,
+                                    masked = masked,
+                                    style = MaterialTheme.typography.bodySmall.tabular,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            FrostedGlassCard(
+                                shape = RoundedCornerShape(22.dp),
+                                tint = glassCardTint,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    dayTxs.forEachIndexed { dIdx, tx ->
+                                        TransactionRow(
+                                            tx = tx,
+                                            masked = masked,
+                                            showDateInSubtitle = false,
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            onClick = { onEditTransaction(tx) },
+                                        )
+                                        if (dIdx < dayTxs.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 60.dp, end = 14.dp),
+                                                thickness = 0.6.dp,
+                                                color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.34f else 0.48f),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

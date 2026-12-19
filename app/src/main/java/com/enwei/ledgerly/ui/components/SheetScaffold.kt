@@ -1,6 +1,7 @@
 package com.enwei.ledgerly.ui.components
 
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 
 import com.enwei.ledgerly.ui.effects.glassEdgeBrush
@@ -9,7 +10,9 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -84,15 +87,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -104,6 +111,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -464,6 +473,12 @@ fun SheetScaffold(
 
     val allowPullClose = pullToCloseEnabled && !overlayActive
     val latestAllowPullClose by rememberUpdatedState(allowPullClose)
+    LaunchedEffect(allowPullClose) {
+        if (!allowPullClose && (dragOffsetY > 0f || isDragging)) {
+            isDragging = false
+            dragOffsetY = 0f
+        }
+    }
     val deadzonePx = with(density) { 6.dp.toPx() }
     val pullDismissNestedConnection = remember(dismissThresholdPx, deadzonePx) {
         var pendingPullPx = 0f
@@ -641,7 +656,7 @@ fun SheetScaffold(
                 scaleX = sheetScale
                 scaleY = sheetScale
             }
-            .then(if (allowPullClose) Modifier.nestedScroll(pullDismissNestedConnection) else Modifier)
+            .nestedScroll(pullDismissNestedConnection)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -649,39 +664,33 @@ fun SheetScaffold(
                     }
                 }
             }
-            .then(
-                if (allowPullClose) {
-                    Modifier.pointerInput(dismissThresholdPx) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                                if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
-                                    change.consume()
-                                    isDragging = true
-                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
-                                }
-                            }
-                            if (dragStart != null && isDragging) {
-                                verticalDrag(dragStart.id) { change ->
-                                    if (!change.isConsumed) {
-                                        val dy = change.positionChange().y
-                                        change.consume()
-                                        dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
-                                    }
-                                }
-                                isDragging = false
-                                if (dragOffsetY > dismissThresholdPx) {
-                                    dismissNow(fromDrag = true)
-                                } else {
-                                    dragOffsetY = 0f
-                                }
-                            }
+            .pointerInput(dismissThresholdPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                        if (latestAllowPullClose && !change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                            change.consume()
+                            isDragging = true
+                            dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
                         }
                     }
-                } else {
-                    Modifier
-                },
-            )
+                    if (dragStart != null && isDragging) {
+                        verticalDrag(dragStart.id) { change ->
+                            if (!change.isConsumed) {
+                                val dy = change.positionChange().y
+                                change.consume()
+                                dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                            }
+                        }
+                        isDragging = false
+                        if (dragOffsetY > dismissThresholdPx) {
+                            dismissNow(fromDrag = true)
+                        } else {
+                            dragOffsetY = 0f
+                        }
+                    }
+                }
+            }
         val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
         val sheetBorder = if (isPushScreen) {
             null
@@ -768,39 +777,33 @@ fun SheetScaffold(
                                 .fillMaxWidth()
                                 .padding(horizontal = hPad)
                                 .height(48.dp)
-                                .then(
-                                    if (allowPullClose) {
-                                        Modifier.pointerInput(dismissThresholdPx) {
-                                            awaitEachGesture {
-                                                val down = awaitFirstDown(requireUnconsumed = false)
-                                                val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                                                    if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
-                                                        change.consume()
-                                                        isDragging = true
-                                                        dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
-                                                    }
-                                                }
-                                                if (dragStart != null && isDragging) {
-                                                    verticalDrag(dragStart.id) { change ->
-                                                        if (!change.isConsumed) {
-                                                            val dy = change.positionChange().y
-                                                            change.consume()
-                                                            dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
-                                                        }
-                                                    }
-                                                    isDragging = false
-                                                    if (dragOffsetY > dismissThresholdPx) {
-                                                        dismissNow(fromDrag = true)
-                                                    } else {
-                                                        dragOffsetY = 0f
-                                                    }
-                                                }
+                                .pointerInput(dismissThresholdPx) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                            if (latestAllowPullClose && !change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                                change.consume()
+                                                isDragging = true
+                                                dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
                                             }
                                         }
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
+                                        if (dragStart != null && isDragging) {
+                                            verticalDrag(dragStart.id) { change ->
+                                                if (!change.isConsumed) {
+                                                    val dy = change.positionChange().y
+                                                    change.consume()
+                                                    dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                                                }
+                                            }
+                                            isDragging = false
+                                            if (dragOffsetY > dismissThresholdPx) {
+                                                dismissNow(fromDrag = true)
+                                            } else {
+                                                dragOffsetY = 0f
+                                            }
+                                        }
+                                    }
+                                },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -949,6 +952,445 @@ fun SheetScaffold(
  * Handle-free iOS-inspired frosted glass ModalBottomSheet with a subtle horizontal
  * top specular catchlight and clean rounded corners matching [SheetScaffold].
  */
+sealed interface GlassPortalKind {
+    data class BottomSheet(
+        val dragToClose: Boolean,
+        val containerColor: Color?,
+        val contentColor: Color?,
+        val scrimColor: Color?,
+        val content: @Composable ColumnScope.() -> Unit,
+    ) : GlassPortalKind
+
+    data class AlertDialog(
+        val title: (@Composable () -> Unit)?,
+        val text: (@Composable () -> Unit)?,
+        val confirmButton: @Composable () -> Unit,
+        val dismissButton: (@Composable () -> Unit)?,
+    ) : GlassPortalKind
+}
+
+class GlassPortalEntry(
+    val id: Int,
+    onDismissRequest: () -> Unit,
+    kind: GlassPortalKind,
+) {
+    var onDismissRequest by mutableStateOf(onDismissRequest)
+    var kind by mutableStateOf(kind)
+}
+
+class GlassModalHost {
+    private var nextId = 1
+    val entries = mutableStateListOf<GlassPortalEntry>()
+    fun allocId(): Int = nextId++
+}
+
+val LocalGlassModalHost = staticCompositionLocalOf<GlassModalHost?> { null }
+
+/**
+ * In-window frosted modal portal host rendered inside MainActivity's top-level
+ * [LiquidGlassBackdrop] so [GlassModalSheet] and [GlassAlertDialog] refract the
+ * EXACT same live blurred backdrop as PendingReviewScreen and PeriodPickerDrawer.
+ */
+@Composable
+fun GlassModalHostOverlay(
+    host: GlassModalHost,
+    modifier: Modifier = Modifier,
+) {
+    if (host.entries.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val ext = LedgerlyTheme.colors
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = LocalLedgerlyHaptics.current
+    val strings = LedgerlyStringsCurrent
+
+    BackHandler(enabled = host.entries.isNotEmpty()) {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        host.entries.lastOrNull()?.onDismissRequest?.invoke()
+    }
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val archRimBrush = remember(ext.isDark) {
+        Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = if (ext.isDark) 0.22f else 0.80f),
+            0.22f to Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.44f),
+            0.75f to Color.White.copy(alpha = if (ext.isDark) 0.03f else 0.12f),
+            1.00f to Color.Transparent,
+        )
+    }
+    val dialogRimBrush = remember(ext.isDark, colors.outline) {
+        Brush.linearGradient(
+            colors = if (ext.isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.12f),
+                    Color.White.copy(alpha = 0.05f),
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.90f),
+                    Color.White.copy(alpha = 0.52f),
+                    colors.outline.copy(alpha = 0.24f),
+                )
+            },
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        )
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val fitHeight = (maxHeight - statusTop - 12.dp).coerceAtLeast(160.dp)
+        val slideEnterPx = with(density) { 48.dp.toPx() }
+        val dismissThresholdPx = with(density) { 76.dp.toPx() }
+        val deadzonePx = with(density) { 6.dp.toPx() }
+
+        host.entries.forEachIndexed { index, entry ->
+            key(entry.id) {
+                val isTop = index == host.entries.lastIndex
+                val enterAnim = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    enterAnim.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+                }
+                val coverBlur by animateFloatAsState(
+                    targetValue = if (!isTop) 1f else 0f,
+                    animationSpec = tween(200),
+                    label = "portal_cover_blur_${entry.id}",
+                )
+
+                val scrimColor = when (val k = entry.kind) {
+                    is GlassPortalKind.BottomSheet -> k.scrimColor ?: Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f)
+                    is GlassPortalKind.AlertDialog -> Color.Black.copy(alpha = if (ext.isDark) 0.36f else 0.18f)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .gestureFocusBlur(blurFraction = coverBlur, maxBlur = 10.dp, minScale = 1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(scrimColor.copy(alpha = scrimColor.alpha * enterAnim.value))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                    entry.onDismissRequest()
+                                },
+                            ),
+                    )
+
+                    when (val kind = entry.kind) {
+                        is GlassPortalKind.BottomSheet -> {
+                            var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                            var isDragging by remember { mutableStateOf(false) }
+                            var crossedThreshold by remember { mutableStateOf(false) }
+                            val latestDismiss by rememberUpdatedState(entry.onDismissRequest)
+                            val latestDragToClose by rememberUpdatedState(kind.dragToClose)
+
+                            LaunchedEffect(dragOffsetY, isDragging) {
+                                if (isDragging) {
+                                    val over = dragOffsetY > dismissThresholdPx
+                                    if (over && !crossedThreshold) {
+                                        crossedThreshold = true
+                                        haptics.threshold()
+                                    } else if (!over && crossedThreshold) {
+                                        crossedThreshold = false
+                                    }
+                                } else {
+                                    crossedThreshold = false
+                                }
+                            }
+
+                            val animatedDragY by animateFloatAsState(
+                                targetValue = dragOffsetY,
+                                animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                                label = "portal_sheet_drag_${entry.id}",
+                            )
+
+                            val pullNestedConn = remember(dismissThresholdPx, deadzonePx) {
+                                var pendingPullPx = 0f
+                                object : NestedScrollConnection {
+                                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                        if (available.y < 0f) pendingPullPx = 0f
+                                        if (latestDragToClose && source == NestedScrollSource.UserInput && dragOffsetY > 0f) {
+                                            if (available.y < 0f) {
+                                                isDragging = true
+                                                val prev = dragOffsetY
+                                                dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
+                                                return Offset(0f, dragOffsetY - prev)
+                                            } else if (available.y > 0f) {
+                                                isDragging = true
+                                                dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                                                return Offset(0f, available.y)
+                                            }
+                                        }
+                                        return Offset.Zero
+                                    }
+
+                                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                                        if (!latestDragToClose) {
+                                            pendingPullPx = 0f
+                                            return Offset.Zero
+                                        }
+                                        if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                                            if (!isDragging && dragOffsetY <= 0f) {
+                                                pendingPullPx += available.y
+                                                if (pendingPullPx < deadzonePx) {
+                                                    return Offset(0f, available.y * 0.15f)
+                                                }
+                                                isDragging = true
+                                                dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx) * 1.15f).coerceAtLeast(0f)
+                                                return Offset(0f, available.y)
+                                            }
+                                            isDragging = true
+                                            dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                                            return Offset(0f, available.y)
+                                        }
+                                        return Offset.Zero
+                                    }
+
+                                    override suspend fun onPreFling(available: Velocity): Velocity {
+                                        pendingPullPx = 0f
+                                        if (latestDragToClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                                            isDragging = false
+                                            focusManager.clearFocus(force = true)
+                                            keyboard?.hide()
+                                            latestDismiss()
+                                            return available
+                                        }
+                                        return Velocity.Zero
+                                    }
+
+                                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                                        pendingPullPx = 0f
+                                        if (latestDragToClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                                            isDragging = false
+                                            focusManager.clearFocus(force = true)
+                                            keyboard?.hide()
+                                            latestDismiss()
+                                        } else {
+                                            isDragging = false
+                                            dragOffsetY = 0f
+                                        }
+                                        return Velocity.Zero
+                                    }
+                                }
+                            }
+
+                            val dragModifier = Modifier.pointerInput(dismissThresholdPx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                        if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                            change.consume()
+                                            isDragging = true
+                                            dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                                        }
+                                    }
+                                    if (dragStart != null && isDragging) {
+                                        verticalDrag(dragStart.id) { change ->
+                                            if (!change.isConsumed) {
+                                                val dy = change.positionChange().y
+                                                change.consume()
+                                                dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                                            }
+                                        }
+                                        isDragging = false
+                                        if (dragOffsetY > dismissThresholdPx) {
+                                            focusManager.clearFocus(force = true)
+                                            keyboard?.hide()
+                                            latestDismiss()
+                                        } else {
+                                            dragOffsetY = 0f
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Floating pull-to-close hint matching SheetScaffold / 待審核
+                            AnimatedVisibility(
+                                visible = kind.dragToClose && isDragging && dragOffsetY > 24f,
+                                enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
+                                exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .statusBarsPadding()
+                                    .padding(top = 14.dp)
+                                    .zIndex(30f),
+                            ) {
+                                val accent = if (ext.isDark) ext.brandLime else ext.brandForest
+                                val onAccent = if (ext.isDark) ext.brandForest else Color.White
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (crossedThreshold) accent else (if (ext.isDark) colors.surfaceContainerHigh.copy(alpha = 0.96f) else colors.background.copy(alpha = 0.97f)),
+                                    border = BorderStroke(0.65.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (ext.isDark) 0.20f else 0.72f), Color.Transparent))),
+                                    shadowElevation = 8.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = if (crossedThreshold) onAccent else colors.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = if (crossedThreshold) strings.releaseToClose else strings.pullToClose,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (crossedThreshold) onAccent else colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                            val imeBottomPx = WindowInsets.ime.getBottom(density)
+                            val bottomPad = if (imeBottomPx > 0) 8.dp else (navBottom + 6.dp)
+                            LiquidGlassSurface(
+                                shape = sheetShape,
+                                tint = kind.containerColor ?: themedPanel(0.48f, 0.58f),
+                                blurRadius = 26.dp,
+                                borderOverride = BorderStroke(0.75.dp, archRimBrush),
+                                shadowElevation = if (ext.isDark) 8.dp else 12.dp,
+                                showGlossyHighlight = false,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .widthIn(max = 600.dp)
+                                    .fillMaxWidth()
+                                    .imePadding()
+                                    .heightIn(max = fitHeight)
+                                    .offset { IntOffset(0, (animatedDragY * 0.65f + (1f - enterAnim.value) * slideEnterPx).roundToInt()) }
+                                    .graphicsLayer { alpha = enterAnim.value }
+                                    .then(if (kind.dragToClose) Modifier.nestedScroll(pullNestedConn) else Modifier)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                    )
+                                    .then(if (kind.dragToClose) dragModifier else Modifier),
+                            ) {
+                                CompositionLocalProvider(
+                                    LocalContentColor provides (kind.contentColor ?: colors.onSurface),
+                                    LocalLiquidGlassContext provides LiquidGlassContext(null),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 14.dp, bottom = bottomPad)
+                                            .consumeWindowInsets(WindowInsets.navigationBars)
+                                            .consumeWindowInsets(WindowInsets.ime),
+                                    ) {
+                                        kind.content(this)
+                                    }
+                                }
+                            }
+                        }
+
+                        is GlassPortalKind.AlertDialog -> {
+                            val dialogScale = 0.94f + 0.06f * enterAnim.value
+                            LiquidGlassSurface(
+                                shape = RoundedCornerShape(26.dp),
+                                tint = themedPanel(0.54f, 0.66f),
+                                blurRadius = 26.dp,
+                                borderOverride = BorderStroke(0.9.dp, dialogRimBrush),
+                                shadowElevation = if (ext.isDark) 10.dp else 14.dp,
+                                showGlossyHighlight = false,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .imePadding()
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp)
+                                    .widthIn(max = 420.dp)
+                                    .graphicsLayer {
+                                        alpha = enterAnim.value
+                                        scaleX = dialogScale
+                                        scaleY = dialogScale
+                                    }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                    ),
+                            ) {
+                                CompositionLocalProvider(
+                                    LocalContentColor provides colors.onSurface,
+                                    LocalLiquidGlassContext provides LiquidGlassContext(null),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 22.dp, vertical = 20.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        if (kind.title != null) {
+                                            androidx.compose.material3.ProvideTextStyle(
+                                                MaterialTheme.typography.headlineSmall.copy(
+                                                    color = colors.onSurface,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                            ) {
+                                                kind.title.invoke()
+                                            }
+                                        }
+                                        if (kind.text != null) {
+                                            androidx.compose.material3.ProvideTextStyle(
+                                                MaterialTheme.typography.bodyMedium.copy(
+                                                    color = colors.onSurfaceVariant,
+                                                ),
+                                            ) {
+                                                kind.text.invoke()
+                                            }
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            kind.dismissButton?.invoke()
+                                            kind.confirmButton()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun applyWindowBlur(
+    win: android.view.Window,
+    radiusPx: Int,
+    dimAmount: Float? = null,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val lp = WindowManager.LayoutParams().apply {
+        copyFrom(win.attributes)
+        format = android.graphics.PixelFormat.TRANSLUCENT
+        blurBehindRadius = radiusPx.coerceAtLeast(0)
+        if (dimAmount != null) this.dimAmount = dimAmount
+    }
+    if (radiusPx > 0) {
+        win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+    } else {
+        win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+    }
+    win.attributes = lp
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassModalSheet(
@@ -961,6 +1403,28 @@ fun GlassModalSheet(
     dragToClose: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val host = LocalGlassModalHost.current
+    if (host != null) {
+        val kind = GlassPortalKind.BottomSheet(
+            dragToClose = dragToClose,
+            containerColor = containerColor,
+            contentColor = contentColor,
+            scrimColor = scrimColor,
+            content = content,
+        )
+        val entry = remember(host) {
+            GlassPortalEntry(host.allocId(), onDismissRequest, kind)
+        }
+        SideEffect {
+            entry.onDismissRequest = onDismissRequest
+            entry.kind = kind
+        }
+        DisposableEffect(host, entry) {
+            host.entries.add(entry)
+            onDispose { host.entries.remove(entry) }
+        }
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     // 表單類：手指放在卡片上（或剛放開）時不准變成收起；點外面、按返回照常關閉
@@ -980,17 +1444,15 @@ fun GlassModalSheet(
     val parentCtx = androidx.compose.ui.platform.LocalContext.current
     val physScreenHdp = with(parentDensity) { parentCtx.resources.displayMetrics.heightPixels.toDp() }
     val maxSheetHeight = physScreenHdp * 0.86f
+    val blurRadiusPx = with(parentDensity) { 26.dp.roundToPx() }.coerceIn(56, 120)
     // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
-    val resolvedContainer = containerColor ?: themedPanel(0.50f, 0.60f)
+    val resolvedPanelColor = containerColor ?: themedPanel(0.56f, 0.68f)
     val resolvedContent = contentColor ?: colors.onSurface
+    val isPureGlass = ext.brandLime == Color(0xFFE8ECEF)
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val curvedRimBrush = remember(ext.isDark) {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = if (ext.isDark) 0.28f else 0.88f),
-            0.18f to Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.54f),
-            0.55f to Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.22f),
-            1.00f to Color.Transparent,
-        )
+    var hasOpened by remember { mutableStateOf(false) }
+    if (sheetState.targetValue != SheetValue.Hidden || sheetState.currentValue != SheetValue.Hidden) {
+        hasOpened = true
     }
 
     ModalBottomSheet(
@@ -999,16 +1461,17 @@ fun GlassModalSheet(
         modifier = modifier,
         dragHandle = null,
         shape = sheetShape,
-        containerColor = resolvedContainer,
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
         contentColor = resolvedContent,
-        scrimColor = scrimColor ?: Color.Black.copy(alpha = if (ext.isDark) 0.34f else 0.16f),
+        scrimColor = scrimColor ?: Color.Black.copy(alpha = if (ext.isDark) 0.28f else 0.14f),
         // 底部留白自己算：三鍵導覽列較高、手勢導覽只有一條細線，各留剛好的空間（不重複疊加）
         // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
         contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) {
         CompositionLocalProvider(LocalDensity provides parentDensity) {
         val modalView = LocalView.current
-        val isDismissing = sheetState.targetValue == SheetValue.Hidden && !fingerOnSheet
+        val isDismissing = hasOpened && sheetState.targetValue == SheetValue.Hidden && !fingerOnSheet
         val modalCoordinator = LocalModalBlurCoordinator.current
         val acquireBlur = modalCoordinator != null && !isDismissing
         // 這張是第幾層（0 = 最底下那張）；上面又開了一張時，用來把自己也模糊
@@ -1022,32 +1485,23 @@ fun GlassModalSheet(
                 onDispose { }
             }
         }
-        LaunchedEffect(modalView, isDismissing) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val win = (modalView.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-                if (isDismissing) {
-                    win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    win.attributes = win.attributes.apply {
-                        blurBehindRadius = 0
-                    }
-                } else {
-                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    win.attributes = win.attributes.apply {
-                        blurBehindRadius = 36
-                    }
+        SideEffect {
+            if (!isDismissing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val win = (modalView.parent as? DialogWindowProvider)?.window
+                if (win != null && win.attributes.blurBehindRadius != blurRadiusPx) {
+                    applyWindowBlur(win, blurRadiusPx)
                 }
             }
         }
+        LaunchedEffect(modalView, isDismissing, blurRadiusPx) {
+            val win = (modalView.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+            applyWindowBlur(win, if (isDismissing) 0 else blurRadiusPx)
+        }
         DisposableEffect(modalView) {
             onDispose {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val win = (modalView.parent as? DialogWindowProvider)?.window
-                    if (win != null) {
-                        win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                        win.attributes = win.attributes.apply {
-                            blurBehindRadius = 0
-                        }
-                    }
+                val win = (modalView.parent as? DialogWindowProvider)?.window
+                if (win != null) {
+                    applyWindowBlur(win, 0)
                 }
             }
         }
@@ -1068,12 +1522,47 @@ fun GlassModalSheet(
             androidx.compose.animation.core.tween(220),
             label = "sheet_cover_blur",
         )
+        val topPrimaryGlow = (if (isPureGlass) Color.White else ext.brandLime).copy(
+            alpha = if (ext.isDark) (if (isPureGlass) 0.05f else 0.085f) else (if (isPureGlass) 0.12f else 0.055f),
+        )
+        val bottomSecondaryGlow = (if (isPureGlass) Color(0xFFD8DEE6) else colors.secondary).copy(
+            alpha = if (ext.isDark) (if (isPureGlass) 0.035f else 0.055f) else (if (isPureGlass) 0.08f else 0.04f),
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = fitHeight)
                 .gestureFocusBlur(blurFraction = coverBlur, maxBlur = 14.dp, minScale = 1f)
-                .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.74f), sheetShape)
+                .clip(sheetShape)
+                .background(resolvedPanelColor)
+                .drawBehind {
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(topPrimaryGlow, Color.Transparent),
+                                center = Offset(w * 0.85f, h * 0.12f),
+                                radius = w * 0.78f,
+                            ),
+                        )
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(bottomSecondaryGlow, Color.Transparent),
+                                center = Offset(w * 0.15f, h * 0.90f),
+                                radius = w * 0.70f,
+                            ),
+                        )
+                    }
+                }
+                .background(Color.White.copy(alpha = if (ext.isDark) 0.032f else 0.14f))
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.20f),
+                        0.24f to Color.Transparent,
+                    ),
+                )
+                .border(0.75.dp, Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.76f), sheetShape)
                 // 表單類：整張卡片吃掉上下拖曳，不會被拉下來關掉
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
@@ -1160,7 +1649,7 @@ fun GlassModalSheet(
                     }
                     }
                 }
-                CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
+                CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null)) {
                     content()
                 }
             }
@@ -1269,7 +1758,7 @@ fun SheetTitle(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth().padding(bottom = 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1277,7 +1766,7 @@ fun SheetTitle(
         ) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                 color = colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -1472,6 +1961,27 @@ fun GlassAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
+    val host = LocalGlassModalHost.current
+    if (host != null) {
+        val kind = GlassPortalKind.AlertDialog(
+            title = title,
+            text = text,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+        )
+        val entry = remember(host) {
+            GlassPortalEntry(host.allocId(), onDismissRequest, kind)
+        }
+        SideEffect {
+            entry.onDismissRequest = onDismissRequest
+            entry.kind = kind
+        }
+        DisposableEffect(host, entry) {
+            host.entries.add(entry)
+            onDispose { host.entries.remove(entry) }
+        }
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     val shape = RoundedCornerShape(26.dp)
@@ -1507,28 +2017,19 @@ fun GlassAlertDialog(
             modalCoordinator?.acquire()
             onDispose { modalCoordinator?.release() }
         }
+        val dialogBlurPx = with(parentDensity) { 24.dp.roundToPx() }.coerceIn(48, 110)
+        val dialogDim = if (ext.isDark) 0.44f else 0.26f
         SideEffect {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val win = (dialogView.parent as? DialogWindowProvider)?.window
-                if (win != null) {
-                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    win.attributes = win.attributes.apply {
-                        blurBehindRadius = 36
-                        dimAmount = if (ext.isDark) 0.52f else 0.32f
-                    }
-                }
+            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            if (win != null && (win.attributes.blurBehindRadius != dialogBlurPx || win.attributes.dimAmount != dialogDim)) {
+                applyWindowBlur(win, dialogBlurPx, dimAmount = dialogDim)
             }
         }
         DisposableEffect(dialogView) {
             onDispose {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val win = (dialogView.parent as? DialogWindowProvider)?.window
-                    if (win != null) {
-                        win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                        win.attributes = win.attributes.apply {
-                            blurBehindRadius = 0
-                        }
-                    }
+                val win = (dialogView.parent as? DialogWindowProvider)?.window
+                if (win != null) {
+                    applyWindowBlur(win, 0)
                 }
             }
         }
@@ -1538,7 +2039,7 @@ fun GlassAlertDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 420.dp),
             shape = shape,
-            color = com.enwei.ledgerly.ui.components.themedPanel(0.92f, 0.96f),
+            color = themedPanel(0.76f, 0.86f),
             contentColor = colors.onSurface,
             border = BorderStroke(
                 0.95.dp,

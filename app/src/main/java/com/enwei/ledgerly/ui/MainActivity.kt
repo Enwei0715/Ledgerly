@@ -500,6 +500,7 @@ private fun MainRoot(
         driveConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
     }
 
+    var showCalendarRecurring by remember { mutableStateOf(false) }
     var wasQuickAddShowing by remember { mutableStateOf(false) }
     LaunchedEffect(popupStack) {
         val hasQa = popupStack.any { it is SheetPopup.QuickAdd }
@@ -782,13 +783,34 @@ private fun MainRoot(
             }
         }
     }
-    CompositionLocalProvider(LocalModalBlurCoordinator provides modalBlurCoordinator, com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn) {
+    val glassModalHost = remember { com.enwei.ledgerly.ui.components.GlassModalHost() }
+    val hasInWindowModal = glassModalHost.entries.isNotEmpty()
+    val inWindowModalBlur by animateFloatAsState(
+        targetValue = if (hasInWindowModal) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "in_window_modal_blur",
+    )
+    CompositionLocalProvider(
+        LocalModalBlurCoordinator provides modalBlurCoordinator,
+        com.enwei.ledgerly.ui.components.LocalGlassModalHost provides glassModalHost,
+        com.enwei.ledgerly.ui.components.LocalEditTxn provides editTxn,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .gestureFocusBlur(blurFraction = if (systemBlursPopups) 0f else globalModalBlurFraction, maxBlur = 14.dp, minScale = 1f),
+            .gestureFocusBlur(blurFraction = if (systemBlursPopups) 0f else globalModalBlurFraction, maxBlur = 20.dp, minScale = 1f),
     ) {
+        LiquidGlassBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            active = hasInWindowModal || inWindowModalBlur > 0.01f,
+        ) { modalBackdropMod ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(modalBackdropMod)
+                    .gestureFocusBlur(blurFraction = inWindowModalBlur, maxBlur = 14.dp, minScale = 1f),
+            ) {
         androidx.compose.animation.AnimatedContent(
             targetState = isShowingOnboarding,
             transitionSpec = {
@@ -1358,6 +1380,17 @@ private fun MainRoot(
                         onEditTransaction = { tx ->
                             editTxn(tx)
                         },
+                        onSetCategoryBudget = { catId, budgetMinor ->
+                            viewModel.updateSettings { s ->
+                                s.copy(
+                                    budgets = if (budgetMinor == null || budgetMinor <= 0L) {
+                                        s.budgets - catId
+                                    } else {
+                                        s.budgets + (catId to budgetMinor)
+                                    },
+                                )
+                            }
+                        },
                         onClose = popPopup,
                     )
 
@@ -1365,6 +1398,8 @@ private fun MainRoot(
                         state = state,
                         onSelectPeriod = { y, m -> viewModel.setPeriod(y, m) },
                         onEditTransaction = { tx -> editTxn(tx) },
+                        onOpenRecurring = { showCalendarRecurring = true },
+                        onQuickAddForDate = { iso -> openQuickAdd(dateIso = iso) },
                         onClose = popPopup,
                     )
 
@@ -1557,6 +1592,9 @@ private fun MainRoot(
                         onDeleteSplitFriend = { id -> viewModel.deleteSplitFriend(id) },
                         onUseCloudFriend = { f, customName -> viewModel.useCloudFriendDirectly(f, customName) },
                         onLinkCloudFriend = { f, accId -> viewModel.linkCloudFriendToExisting(f, accId) },
+                        onUpdateTripTag = { tag, endIso ->
+                            viewModel.updateSettings { it.copy(activeTripTag = tag, activeTripEndIso = endIso) }
+                        },
                         onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note, manualLat, manualLon ->
                             val editId = q.editTxId
                             if (editId != null && kind.startsWith("SPLIT")) {
@@ -1595,9 +1633,31 @@ private fun MainRoot(
                             }
                         },
                         onClose = popPopup,
+                        onRepeatAsNew = if (q.editTxId != null) {
+                            {
+                                popPopup()
+                                openQuickAdd(
+                                    mode = q.mode,
+                                    merchant = q.merchant,
+                                    amount = q.amount,
+                                    catMain = q.catMain,
+                                    catSub = q.catSub,
+                                    accountName = q.accountName,
+                                    note = q.note,
+                                )
+                            }
+                        } else null,
                         )
                     }
                 }
+            }
+
+            if (showCalendarRecurring) {
+                com.enwei.ledgerly.ui.components.RecurringSheet(
+                    accounts = state.accounts,
+                    categories = state.categories,
+                    onDismiss = { showCalendarRecurring = false },
+                )
             }
 
             if (showWalkthrough && !isShowingOnboarding && !needsUnlock) {
@@ -1898,6 +1958,12 @@ private fun MainRoot(
 
             null -> Unit
         }
+            } // end top-level modal backdrop recorded Box
+            com.enwei.ledgerly.ui.components.GlassModalHostOverlay(
+                host = glassModalHost,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } // end top-level modal LiquidGlassBackdrop
 
         if (needsUnlock) {
             BiometricLockOverlay(

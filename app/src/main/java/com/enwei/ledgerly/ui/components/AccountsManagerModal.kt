@@ -135,10 +135,9 @@ fun AccountsManagerModal(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -147,7 +146,7 @@ fun AccountsManagerModal(
             ) {
                 Text(
                     text = strings.tr("帳戶管理", "Manage Accounts", "口座の管理"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 Surface(
@@ -477,7 +476,6 @@ fun AccountsManagerModal(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
         }
     }
 

@@ -265,6 +265,7 @@ fun QuickAddScreen(
     onDeleteSplitFriend: (Long) -> Unit = {},
     onUseCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, String) -> Unit = { _, _ -> },
     onLinkCloudFriend: (com.enwei.ledgerly.data.Friends.Friend, Long) -> Unit = { _, _ -> },
+    onUpdateTripTag: (tag: String, endIso: String) -> Unit = { _, _ -> },
     onSave: (
         kind: String,
         amountTwd: Double,
@@ -282,6 +283,7 @@ fun QuickAddScreen(
         manualLon: Double?,
     ) -> Unit,
     onClose: () -> Unit,
+    onRepeatAsNew: (() -> Unit)? = null,
     onMapAnchorBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onMapGesture: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -514,6 +516,14 @@ fun QuickAddScreen(
     }
     var timeText by remember(initialTimeText) { mutableStateOf(initialTimeText.ifBlank { nowTime }) }
     var note by remember(initialNote) { mutableStateOf(initialNote) }
+    val effectiveTripTag = remember(state.settings.activeTripTag, state.settings.activeTripEndIso, editingTxId, mode) {
+        val raw = state.settings.activeTripTag.trim().removePrefix("#").replace(" ", "")
+        val endIso = state.settings.activeTripEndIso.trim()
+        val notExpired = endIso.isBlank() || java.time.LocalDate.now().toString() <= endIso
+        if (editingTxId == null && (mode == "Expense" || mode == "Income") && raw.isNotBlank() && notExpired) raw else ""
+    }
+    var tripTagAttached by remember(editingTxId, effectiveTripTag) { mutableStateOf(effectiveTripTag.isNotBlank()) }
+    var showTripTagSheet by remember { mutableStateOf(false) }
     var noteField by remember(editingTxId, initialNote) {
         mutableStateOf(TextFieldValue(initialNote, TextRange(initialNote.length)))
     }
@@ -1079,12 +1089,121 @@ fun QuickAddScreen(
                                                 }
                                             } else if (mode == "Income") strings.income else strings.expense
                                         }
-                                        FitText(
-                                            text = typeTitle,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accentPrimary,
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            FitText(
+                                                text = typeTitle,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentPrimary,
+                                            )
+                                            if (editingTxId == null && (mode == "Expense" || mode == "Income")) {
+                                                when {
+                                                    effectiveTripTag.isBlank() -> Surface(
+                                                        shape = CircleShape,
+                                                        color = glassPillTint,
+                                                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha * 0.65f)),
+                                                        modifier = Modifier.pressableScale(
+                                                            pressedScale = 0.94f,
+                                                            shape = CircleShape,
+                                                            haptic = HapticStyle.TOGGLE,
+                                                            onClick = { showTripTagSheet = true },
+                                                        ),
+                                                    ) {
+                                                        Text(
+                                                            text = strings.tr("# 期間標籤", "# Period", "# 期間タグ"),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = colors.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                    tripTagAttached -> Surface(
+                                                        shape = CircleShape,
+                                                        color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                                        border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.35f)),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Text(
+                                                                text = "#$effectiveTripTag",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = accentPrimary,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.clickable {
+                                                                    haptics.tap()
+                                                                    showTripTagSheet = true
+                                                                },
+                                                            )
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Close,
+                                                                contentDescription = null,
+                                                                tint = accentPrimary.copy(alpha = 0.8f),
+                                                                modifier = Modifier
+                                                                    .size(14.dp)
+                                                                    .clip(CircleShape)
+                                                                    .clickable {
+                                                                        haptics.toggle()
+                                                                        tripTagAttached = false
+                                                                    },
+                                                            )
+                                                        }
+                                                    }
+                                                    else -> Surface(
+                                                        shape = CircleShape,
+                                                        color = glassPillTint,
+                                                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha * 0.65f)),
+                                                        modifier = Modifier.pressableScale(
+                                                            pressedScale = 0.94f,
+                                                            shape = CircleShape,
+                                                            haptic = HapticStyle.TOGGLE,
+                                                            onClick = { tripTagAttached = true },
+                                                        ),
+                                                    ) {
+                                                        Text(
+                                                            text = "+ #$effectiveTripTag",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = colors.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (editingTxId != null && onRepeatAsNew != null) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                                    modifier = Modifier.pressableScale(
+                                                        pressedScale = 0.94f,
+                                                        shape = CircleShape,
+                                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                                        onClick = onRepeatAsNew,
+                                                    ),
+                                                ) {
+                                                    Text(
+                                                        text = strings.tr("再記一筆", "Repeat", "再記録"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = accentPrimary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
 
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1955,7 +2074,7 @@ fun QuickAddScreen(
                                         val scoreMap = LinkedHashMap<String, Pair<Int, Int>>() // note -> (score, firstSeenIdx)
                                         state.transactions.forEachIndexed { idx, tx ->
                                             val n = tx.note.trim()
-                                            if (n.isBlank() || n.endsWith(" FX")) return@forEachIndexed
+                                            if (n.isBlank() || n.endsWith(" FX") || Regex("^[^，,\\n]{1,24}\\s?先付(?:（總額[^）]*）)?$").matches(n)) return@forEachIndexed
                                             val prev = scoreMap[n]
                                             val contextBonus = when {
                                                 mKey.isNotBlank() && tx.merchantLocation.trim().equals(mKey, ignoreCase = true) -> 100
@@ -2279,6 +2398,10 @@ fun QuickAddScreen(
                                                             } else {
                                                                 ""
                                                             }
+                                                            val rawNote = note.trim().ifBlank { fxNote }
+                                                            val finalNote = if (tripTagAttached && effectiveTripTag.isNotBlank() && !rawNote.contains("#$effectiveTripTag", ignoreCase = true)) {
+                                                                if (rawNote.isBlank()) "#$effectiveTripTag" else "$rawNote #$effectiveTripTag"
+                                                            } else rawNote
                                                             onSave(
                                                                 kind,
                                                                 freshTwd,
@@ -2295,7 +2418,7 @@ fun QuickAddScreen(
                                                                 if (kind.startsWith("SPLIT")) splitPayload(freshTwd, freshNum) else iouContact,
                                                                 dateIso,
                                                                 timeText,
-                                                                note.ifBlank { fxNote },
+                                                                finalNote,
                                                                 manualPinCoords?.first,
                                                                 manualPinCoords?.second,
                                                             )
@@ -4718,7 +4841,7 @@ fun QuickAddScreen(
             val scoreMap = LinkedHashMap<String, Pair<Int, Int>>()
             state.transactions.forEachIndexed { idx, tx ->
                 val n = tx.note.trim()
-                if (n.isBlank() || n.endsWith(" FX")) return@forEachIndexed
+                if (n.isBlank() || n.endsWith(" FX") || Regex("^[^，,\\n]{1,24}\\s?先付(?:（總額[^）]*）)?$").matches(n)) return@forEachIndexed
                 val prev = scoreMap[n]
                 val contextBonus = when {
                     mKey.isNotBlank() && tx.merchantLocation.trim().equals(mKey, ignoreCase = true) -> 100
@@ -4742,7 +4865,8 @@ fun QuickAddScreen(
         }
         val hasContextMatch = remember(state.transactions, catMain, catSub, merchant) {
             state.transactions.any { tx ->
-                tx.note.isNotBlank() && !tx.note.trim().endsWith(" FX") && (
+                val nt = tx.note.trim()
+                nt.isNotBlank() && !nt.endsWith(" FX") && !Regex("^[^，,\\n]{1,24}\\s?先付(?:（總額[^）]*）)?$").matches(nt) && (
                     (mKey.isNotBlank() && tx.merchantLocation.trim().equals(mKey, ignoreCase = true)) ||
                         (catSub.isNotBlank() && tx.categorySub == catSub)
                     )
@@ -4848,6 +4972,24 @@ fun QuickAddScreen(
             Spacer(Modifier.height(6.dp))
         }
     }
+    }
+
+    if (showTripTagSheet) {
+        com.enwei.ledgerly.ui.components.TripTagModalSheet(
+            currentTag = state.settings.activeTripTag,
+            currentEndIso = state.settings.activeTripEndIso,
+            onSave = { tag, endIso ->
+                onUpdateTripTag(tag, endIso)
+                tripTagAttached = true
+                showTripTagSheet = false
+            },
+            onClear = {
+                onUpdateTripTag("", "")
+                tripTagAttached = false
+                showTripTagSheet = false
+            },
+            onDismiss = { showTripTagSheet = false },
+        )
     }
 }
 
