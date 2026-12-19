@@ -84,10 +84,8 @@ fun TransactionRow(
     val pillFg = colors.onSurfaceVariant
 
     val rightSub = when {
-        isTransfer && tx.toAccountOrContact.isNotBlank() ->
+        (isTransfer || isIou) && tx.toAccountOrContact.isNotBlank() ->
             "${tx.accountName.substringBefore(" ")} → ${tx.toAccountOrContact.substringBefore(" ")}"
-        isIou && tx.toAccountOrContact.isNotBlank() ->
-            "${tx.toAccountOrContact} ${tx.accountName}"
         else -> tx.accountName
     }
 

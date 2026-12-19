@@ -185,6 +185,8 @@ fun FilterSearchScreen(
     val sumIn = remember(filtered) { filtered.filter { it.kind == "INCOME" }.sumOf { it.amount } }
     val sumOut = remember(filtered) { filtered.filter { it.kind == "EXPENSE" }.sumOf { it.amount } }
 
+    val filterFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    val filterKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     SheetScaffold(
         title = strings.filterTitle,
         backdropTitle = state.selectedPeriodLabel,
@@ -202,7 +204,11 @@ fun FilterSearchScreen(
                 (if (selectedAccount.isNotBlank()) 1 else 0) +
                 (if (selectedTimeRange != "ALL") 1 else 0)
             SlimActionPill(
-                onClick = { drawerOpen = !drawerOpen },
+                onClick = {
+                    filterFocus.clearFocus(force = true)
+                    filterKeyboard?.hide()
+                    drawerOpen = !drawerOpen
+                },
                 containerColor = if (drawerOpen || activeFilterCount > 0) accentPrimary else colors.surfaceContainerLow.copy(alpha = if (ext.isDark) 0.72f else 0.86f),
                 border = if (drawerOpen || activeFilterCount > 0) null else BorderStroke(0.6.dp, Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.55f)),
             ) {
@@ -284,6 +290,8 @@ fun FilterSearchScreen(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable {
+                                            filterFocus.clearFocus(force = true)
+                                            filterKeyboard?.hide()
                                             selectedType = "ALL"
                                             selectedTimeRange = "ALL"
                                             selectedCategory = ""
@@ -315,10 +323,11 @@ fun FilterSearchScreen(
                                 items(types) { (typeKey, label) ->
                                     val cnt = if (typeKey == "ALL") mergedSource.size else mergedSource.count { it.kind == typeKey }
                                     GlassFilterPill(
-                                        label = "$label $cnt",
+                                        label = label,
+                                        count = cnt,
                                         selected = selectedType == typeKey,
                                         onClick = { selectedType = typeKey },
-                                        horizontalPadding = 12.dp,
+                                        horizontalPadding = 11.dp,
                                     )
                                 }
                             }
@@ -352,7 +361,8 @@ fun FilterSearchScreen(
                                         else -> mergedSource.size
                                     }
                                     GlassFilterPill(
-                                        label = "$lbl $cnt",
+                                        label = lbl,
+                                        count = cnt,
                                         selected = selectedTimeRange == key,
                                         onClick = { selectedTimeRange = key },
                                         horizontalPadding = 4.dp,
@@ -376,7 +386,8 @@ fun FilterSearchScreen(
                                     items(availableCategories) { cat ->
                                         val cnt = mergedSource.count { it.categoryMain == cat }
                                         GlassFilterPill(
-                                            label = "$cat $cnt",
+                                            label = cat,
+                                            count = cnt,
                                             selected = selectedCategory == cat,
                                             onClick = { selectedCategory = if (selectedCategory == cat) "" else cat },
                                             horizontalPadding = 11.dp,
@@ -393,7 +404,8 @@ fun FilterSearchScreen(
                                     com.enwei.ledgerly.ui.components.ScrollHintRow {
                                         items(subs) { (sub, cnt) ->
                                             GlassFilterPill(
-                                                label = "└ $sub $cnt",
+                                                label = "└ $sub",
+                                                count = cnt,
                                                 selected = selectedSub == sub,
                                                 onClick = { selectedSub = if (selectedSub == sub) "" else sub },
                                                 horizontalPadding = 11.dp,
@@ -417,7 +429,8 @@ fun FilterSearchScreen(
                                     items(availableAccounts) { acc ->
                                         val cnt = mergedSource.count { it.accountName == acc }
                                         GlassFilterPill(
-                                            label = "$acc $cnt",
+                                            label = acc,
+                                            count = cnt,
                                             selected = selectedAccount == acc,
                                             onClick = { selectedAccount = if (selectedAccount == acc) "" else acc },
                                             horizontalPadding = 11.dp,

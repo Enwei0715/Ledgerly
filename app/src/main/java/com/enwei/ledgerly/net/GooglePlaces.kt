@@ -139,6 +139,31 @@ object GooglePlaces {
         return r.sortedBy { it.meters ?: 0f }.also { cache.put(k, System.currentTimeMillis() to it) }
     }
 
+    /** 透過 Cloudflare Worker（需登入 Google，嚴格限額）查詢 Google 地點 */
+    suspend fun searchViaServer(q: String, near: Pair<Double, Double>?, limit: Int = 6): Result<List<Mapbox.Place>> {
+        val clean = q.trim()
+        if (clean.length < 2) return Result.success(emptyList())
+        if (Cloud.user.value == null) return Result.failure(IllegalStateException("需要登入 Google 帳號"))
+        val k = "srv|${clean.lowercase()}|${near?.let { "%.3f,%.3f".format(it.first, it.second) }}|$limit"
+        cached(k)?.let { return Result.success(it) }
+        if (!ApiMeter.tryUse(PaidApi.GOOGLE_SERVER_PROXY)) {
+            val msg = ApiMeter.refusal(PaidApi.GOOGLE_SERVER_PROXY)
+            lastOk = false
+            lastError = msg
+            return Result.failure(IllegalStateException(msg))
+        }
+        return LedgerlyApi.searchPlaces(clean, near, limit)
+            .onSuccess { list ->
+                lastOk = true
+                lastError = ""
+                cache.put(k, System.currentTimeMillis() to list)
+            }
+            .onFailure { e ->
+                lastOk = false
+                lastError = e.message ?: "查詢失敗"
+            }
+    }
+
     /** 測試金鑰：成功回傳 null，失敗回傳原因 */
     suspend fun test(): String? {
         if (!enabled) return "金鑰應該是 AIza 開頭"
@@ -150,7 +175,7 @@ object GooglePlaces {
 
 /**
  * 店家搜尋的順序：使用者自己的 Google／Mapbox 金鑰 → 手機裡的商店地圖（OpenStreetMap，位置不離開手機）
- * → App 內建的 Google 金鑰（地圖找不到時，有每日上限）→ 還沒下載地圖時才用線上的 OpenStreetMap（Overpass）。
+ * → 已登入 Google 時才用 Cloudflare 限額代理或內建 Google（先用免費離線地圖以省額度）→ 還沒下載地圖時用線上 OpenStreetMap（Overpass）。
  */
 object PlaceSearch {
     const val ATTRIBUTION = "© OpenStreetMap 貢獻者"
@@ -164,22 +189,44 @@ object PlaceSearch {
         else -> "OpenStreetMap"
     }
     val online: Boolean get() = userKey || hasMap
-    val lastError: String get() = if (GooglePlaces.enabled) GooglePlaces.lastError else Mapbox.lastError
+    val lastError: String get() = if (GooglePlaces.enabled || Cloud.user.value != null) GooglePlaces.lastError else Mapbox.lastError
 
     fun place(s: com.enwei.ledgerly.core.places.StoreMap.Store) =
         Mapbox.Place(s.name + (s.branch?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "", s.lat, s.lon, s.meters)
 
-    /** [allowBuiltIn]：自動辨識與新增交易時打字找店可用內建 Google（商店地圖找不到時才用）；批次找位置不用，保留每日額度 */
+    /** [allowBuiltIn]：先查免費離線商店地圖，找不到且已登入 Google 時才有限額地走雲端 Google Places */
     suspend fun search(q: String, near: Pair<Double, Double>?, limit: Int = 8, allowBuiltIn: Boolean = false): List<Mapbox.Place> =
         withContext(Dispatchers.IO) { searchImpl(q, near, limit, allowBuiltIn) }
+
+    /** 使用者主動按下「用 Google 搜尋」時呼叫（已登入時走 Cloudflare 代理並受每日／全站上限保護） */
+    suspend fun searchGoogleExplicit(q: String, near: Pair<Double, Double>?, limit: Int = 6): Result<List<Mapbox.Place>> =
+        withContext(Dispatchers.IO) {
+            when {
+                GooglePlaces.enabled -> Result.success(GooglePlaces.search(q, near, limit))
+                Cloud.user.value != null -> {
+                    val srv = GooglePlaces.searchViaServer(q, near, limit)
+                    if (srv.isSuccess) srv else if (GooglePlaces.builtInReady) {
+                        Result.success(GooglePlaces.search(q, near, limit, builtIn = true))
+                    } else srv
+                }
+                else -> Result.failure(IllegalStateException("需要登入 Google 帳號"))
+            }
+        }
 
     private suspend fun searchImpl(q: String, near: Pair<Double, Double>?, limit: Int, allowBuiltIn: Boolean): List<Mapbox.Place> {
         if (GooglePlaces.enabled) return GooglePlaces.search(q, near, limit)
         if (Mapbox.enabled) return Mapbox.search(q, near, limit)
         val map = StoreMapClient.map
-        // 打字找店：先問 Google（名稱、分店最準），額度用完或找不到再用商店地圖
-        if (allowBuiltIn && q.trim().length >= 2) GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
+        // 先查免費離線商店地圖，不白白消耗 Google 額度
         if (map != null && near != null) map.search(q, near.first, near.second, 5000, limit).map(::place).ifEmpty { null }?.let { return it }
+        if (allowBuiltIn && q.trim().length >= 2) {
+            if (Cloud.user.value != null) {
+                GooglePlaces.searchViaServer(q, near, limit).getOrNull()?.ifEmpty { null }?.let { return it }
+            }
+            if (GooglePlaces.builtInReady) {
+                GooglePlaces.search(q, near, limit, builtIn = true).ifEmpty { null }?.let { return it }
+            }
+        }
         // 還沒有商店地圖：用 OpenStreetMap（Overpass）在附近 3 公里內依名稱找，免費但資料較少、回應較慢
         return if (map == null && near != null && q.trim().length >= 2)
             com.enwei.ledgerly.data.PlaceHints.overpassSearch(q.trim(), near.first, near.second, 3000).take(limit) else emptyList()
@@ -190,6 +237,6 @@ object PlaceSearch {
         if (Mapbox.enabled) return@withContext Mapbox.nearby(lat, lon)
         StoreMapClient.map?.nearest(lat, lon, 120, 10, exclude = com.enwei.ledgerly.data.PlaceHints.notSpend)
             ?.map(::place)?.ifEmpty { null }?.let { return@withContext it }
-        if (allowBuiltIn) GooglePlaces.nearby(lat, lon, builtIn = true) else emptyList()
+        if (allowBuiltIn && GooglePlaces.builtInReady) GooglePlaces.nearby(lat, lon, builtIn = true) else emptyList()
     }
 }

@@ -227,10 +227,11 @@ fun Modifier.verticalScrollbar(
     width: Dp = 4.dp,
     endInset: Dp = 1.5.dp,
     verticalInset: Dp = 10.dp,
+    outset: Dp? = null,
 ): Modifier = composed {
     val ext = LedgerlyTheme.colors
     val colors = MaterialTheme.colorScheme
-    val sheetOutset = LocalSheetEdgeInset.current
+    val sheetOutset = outset ?: LocalSheetEdgeInset.current
     val canScroll = state.canScrollForward || state.canScrollBackward
     val alpha by animateFloatAsState(
         targetValue = when {
@@ -295,10 +296,11 @@ fun Modifier.verticalScrollbar(
     width: Dp = 4.dp,
     endInset: Dp = 1.5.dp,
     verticalInset: Dp = 10.dp,
+    outset: Dp? = null,
 ): Modifier = composed {
     val ext = LedgerlyTheme.colors
     val colors = MaterialTheme.colorScheme
-    val sheetOutset = LocalSheetEdgeInset.current
+    val sheetOutset = outset ?: LocalSheetEdgeInset.current
     val canScroll = state.maxValue > 0 && state.maxValue < Int.MAX_VALUE
     val alpha by animateFloatAsState(
         targetValue = when {

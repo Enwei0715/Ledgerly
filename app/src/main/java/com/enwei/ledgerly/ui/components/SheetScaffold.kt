@@ -402,6 +402,7 @@ fun SlimIconCircle(
  *   smoothly detaches, shrinks, rounds corners, and fades back into the underlying screen.
  * - Optional subtle back button for deep detail screens (`showBackButton = true`).
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SheetScaffold(
     title: String,
@@ -419,6 +420,7 @@ fun SheetScaffold(
     onOverlayDismiss: (() -> Unit)? = null,
     showBackButton: Boolean = false,
     isPushScreen: Boolean = false,
+    pullToCloseEnabled: Boolean = true,
     onTitleClick: (() -> Unit)? = null,
     titleExpanded: Boolean = false,
     headerExtra: @Composable RowScope.() -> Unit = {},
@@ -430,7 +432,7 @@ fun SheetScaffold(
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 84.dp.toPx() }
+    val dismissThresholdPx = with(density) { 76.dp.toPx() }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -458,29 +460,54 @@ fun SheetScaffold(
         }
     }
 
-    val pullDismissNestedConnection = remember(dismissThresholdPx) {
+    val allowPullClose = pullToCloseEnabled && !overlayActive
+    val latestAllowPullClose by rememberUpdatedState(allowPullClose)
+    val deadzonePx = with(density) { 6.dp.toPx() }
+    val pullDismissNestedConnection = remember(dismissThresholdPx, deadzonePx) {
+        var pendingPullPx = 0f
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && dragOffsetY > 0f && available.y < 0f) {
-                    isDragging = true
-                    val prev = dragOffsetY
-                    dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
-                    return Offset(0f, dragOffsetY - prev)
+                if (available.y < 0f) pendingPullPx = 0f
+                if (latestAllowPullClose && source == NestedScrollSource.UserInput && dragOffsetY > 0f) {
+                    if (available.y < 0f) {
+                        isDragging = true
+                        val prev = dragOffsetY
+                        dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
+                        return Offset(0f, dragOffsetY - prev)
+                    } else if (available.y > 0f) {
+                        isDragging = true
+                        dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                        return Offset(0f, available.y)
+                    }
                 }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!latestAllowPullClose) {
+                    pendingPullPx = 0f
+                    return Offset.Zero
+                }
                 if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    if (!isDragging && dragOffsetY <= 0f) {
+                        pendingPullPx += available.y
+                        if (pendingPullPx < deadzonePx) {
+                            return Offset(0f, available.y * 0.15f)
+                        }
+                        isDragging = true
+                        dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx) * 1.15f).coerceAtLeast(0f)
+                        return Offset(0f, available.y)
+                    }
                     isDragging = true
-                    dragOffsetY = (dragOffsetY + available.y * 1.25f).coerceAtLeast(0f)
+                    dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f)) {
+                pendingPullPx = 0f
+                if (latestAllowPullClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
                     isDragging = false
                     dismissNow(fromDrag = true)
                     return available
@@ -489,7 +516,8 @@ fun SheetScaffold(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f)) {
+                pendingPullPx = 0f
+                if (latestAllowPullClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
                     isDragging = false
                     dismissNow(fromDrag = true)
                 } else {
@@ -553,7 +581,8 @@ fun SheetScaffold(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 18.dp),
+                .padding(top = 18.dp)
+                .zIndex(30f),
         ) {
             Surface(
                 shape = CircleShape,
@@ -610,7 +639,7 @@ fun SheetScaffold(
                 scaleX = sheetScale
                 scaleY = sheetScale
             }
-            .then(if (!isPushScreen) Modifier.nestedScroll(pullDismissNestedConnection) else Modifier)
+            .then(if (allowPullClose) Modifier.nestedScroll(pullDismissNestedConnection) else Modifier)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -619,7 +648,7 @@ fun SheetScaffold(
                 }
             }
             .then(
-                if (!isPushScreen) {
+                if (allowPullClose) {
                     Modifier.pointerInput(dismissThresholdPx) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -627,7 +656,7 @@ fun SheetScaffold(
                                 if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                     change.consume()
                                     isDragging = true
-                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
+                                    dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
                                 }
                             }
                             if (dragStart != null && isDragging) {
@@ -635,7 +664,7 @@ fun SheetScaffold(
                                     if (!change.isConsumed) {
                                         val dy = change.positionChange().y
                                         change.consume()
-                                        dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                        dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
                                     }
                                 }
                                 isDragging = false
@@ -699,6 +728,7 @@ fun SheetScaffold(
                             CompositionLocalProvider(
                                 LocalSheetEdgeInset provides hPad,
                                 LocalLiquidGlassContext provides outerGlassCtx,
+                                androidx.compose.foundation.LocalOverscrollConfiguration provides null,
                             ) {
                                 content()
                             }
@@ -736,7 +766,7 @@ fun SheetScaffold(
                                 .padding(horizontal = hPad)
                                 .height(48.dp)
                                 .then(
-                                    if (!isPushScreen) {
+                                    if (allowPullClose) {
                                         Modifier.pointerInput(dismissThresholdPx) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -744,7 +774,7 @@ fun SheetScaffold(
                                                     if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                                         change.consume()
                                                         isDragging = true
-                                                        dragOffsetY = (dragOffsetY + overSlop.y * 1.35f).coerceAtLeast(0f)
+                                                        dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
                                                     }
                                                 }
                                                 if (dragStart != null && isDragging) {
@@ -752,7 +782,7 @@ fun SheetScaffold(
                                                         if (!change.isConsumed) {
                                                             val dy = change.positionChange().y
                                                             change.consume()
-                                                            dragOffsetY = (dragOffsetY + dy * 1.35f).coerceAtLeast(0f)
+                                                            dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
                                                         }
                                                     }
                                                     isDragging = false
@@ -939,7 +969,10 @@ fun GlassModalSheet(
             target != SheetValue.Hidden || !byFinger || (dragToClose && pastCloseRef[0])
         },
     )
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
+    val parentDensity = LocalDensity.current
+    val parentCtx = androidx.compose.ui.platform.LocalContext.current
+    val physScreenHdp = with(parentDensity) { parentCtx.resources.displayMetrics.heightPixels.toDp() }
+    val maxSheetHeight = physScreenHdp * 0.86f
     // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
     val resolvedContainer = containerColor ?: themedPanel(0.50f, 0.60f)
     val resolvedContent = contentColor ?: colors.onSurface
@@ -966,6 +999,7 @@ fun GlassModalSheet(
         // 不在裡面加狀態列的空白（會在視窗頂端多出一段和一條框線），改成限制高度不碰到狀態列
         contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) {
+        CompositionLocalProvider(LocalDensity provides parentDensity) {
         val modalView = LocalView.current
         val isDismissing = sheetState.targetValue == SheetValue.Hidden && !fingerOnSheet
         val modalCoordinator = LocalModalBlurCoordinator.current
@@ -1012,7 +1046,7 @@ fun GlassModalSheet(
         }
         val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        val screenH = LocalConfiguration.current.screenHeightDp.dp
+        val screenH = physScreenHdp
         val fitHeight = minOf(maxSheetHeight, (screenH - statusTop - imeBottom - 12.dp).coerceAtLeast(160.dp))
         // 手機不支援跨視窗模糊（例如部分 Galaxy、省電模式）時，系統不會模糊下面那張介面：
         // 上面又開了一張（例如帳戶管理裡開編輯帳戶），就由這張自己模糊，和主頁的做法一樣
@@ -1091,6 +1125,7 @@ fun GlassModalSheet(
                     },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
                 ) {
+                    CompositionLocalProvider(LocalDensity provides parentDensity) {
                     // 固定大小、只改透明度與縮放：彈出視窗的大小不會變成 0 而看不到
                     val hintAlpha by androidx.compose.animation.core.animateFloatAsState(if (showPull) 1f else 0f, tween(110), label = "pull_hint_a")
                     Box(Modifier.graphicsLayer { alpha = hintAlpha; val sc = 0.9f + 0.1f * hintAlpha; scaleX = sc; scaleY = sc }) {
@@ -1116,11 +1151,13 @@ fun GlassModalSheet(
                             }
                         }
                     }
+                    }
                 }
                 CompositionLocalProvider(LocalLiquidGlassContext provides LiquidGlassContext(null, null)) {
                     content()
                 }
             }
+        }
         }
     }
 }
@@ -1137,9 +1174,20 @@ fun GlassFilterPill(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 13.dp,
     centerText: Boolean = false,
+    count: Int? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
+    val fg = if (selected) {
+        if (ext.isDark) ext.brandLime else Color.White
+    } else {
+        colors.onSurfaceVariant
+    }
+    val badgeBg = if (selected) {
+        if (ext.isDark) ext.brandLime.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.22f)
+    } else {
+        if (ext.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
+    }
     Surface(
         shape = CircleShape,
         color = if (selected) {
@@ -1159,21 +1207,49 @@ fun GlassFilterPill(
             onClick = onClick,
         ),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) {
-                if (ext.isDark) ext.brandLime else Color.White
-            } else {
-                colors.onSurfaceVariant
-            },
-            textAlign = if (centerText) TextAlign.Center else TextAlign.Unspecified,
-            maxLines = 1,
-            softWrap = false,
-            modifier = (if (centerText) Modifier.fillMaxWidth() else Modifier)
-                .padding(horizontal = horizontalPadding, vertical = 7.dp),
-        )
+        if (count != null) {
+            Row(
+                modifier = (if (centerText) Modifier.fillMaxWidth() else Modifier)
+                    .padding(horizontal = horizontalPadding, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp, if (centerText) Alignment.CenterHorizontally else Alignment.Start),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = badgeBg,
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                textAlign = if (centerText) TextAlign.Center else TextAlign.Unspecified,
+                maxLines = 1,
+                softWrap = false,
+                modifier = (if (centerText) Modifier.fillMaxWidth() else Modifier)
+                    .padding(horizontal = horizontalPadding, vertical = 7.dp),
+            )
+        }
     }
 }
 
@@ -1334,10 +1410,12 @@ fun GlassAlertDialog(
         )
     }
 
+    val parentDensity = LocalDensity.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        CompositionLocalProvider(LocalDensity provides parentDensity) {
         val dialogView = LocalView.current
         val modalCoordinator = LocalModalBlurCoordinator.current
         DisposableEffect(modalCoordinator) {
@@ -1417,6 +1495,7 @@ fun GlassAlertDialog(
                     confirmButton()
                 }
             }
+        }
         }
     }
 }

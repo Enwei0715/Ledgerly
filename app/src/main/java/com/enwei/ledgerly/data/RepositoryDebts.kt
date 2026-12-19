@@ -20,9 +20,33 @@ suspend fun Repository.debtPerson(name: String): Long {
     return id
 }
 
+internal fun advGroupPrefix(key: String?): String? {
+    if (key == null || !key.startsWith("ADV:")) return null
+    val rest = key.removePrefix("ADV:")
+    val head = rest.substringBefore(':').trim()
+    return head.takeIf { it.isNotEmpty() }?.let { "ADV:$it" }
+}
+
 suspend fun Repository.splitsOf(t: TxnEntity): List<TxnEntity> {
     if (t.id == 0L) return emptyList()
     return db.txns().byKeyPrefix("SPLIT:${t.id}", "SPLIT:${t.id}:%").filter { it.type == TxnType.TRANSFER }
+}
+
+/** 找出與 [t] 同一組分帳的所有交易（主支出/收入 + 全部關聯代墊/代收，或同群組全額代墊）。 */
+suspend fun Repository.splitGroupOf(t: TxnEntity): List<TxnEntity> {
+    if (t.externalKey?.startsWith("SPLIT:") == true) {
+        val parent = splitParent(t)
+        if (parent != null) return (listOf(parent) + splitsOf(parent)).distinctBy { it.id }
+    }
+    if (t.id != 0L) {
+        val kids = splitsOf(t)
+        if (kids.isNotEmpty()) return (listOf(t) + kids).distinctBy { it.id }
+    }
+    advGroupPrefix(t.externalKey)?.let { prefix ->
+        val sibs = db.txns().byKeyPrefix(prefix, "$prefix:%").filter { it.type == TxnType.TRANSFER }
+        if (sibs.isNotEmpty()) return sibs.distinctBy { it.id }
+    }
+    return listOf(t)
 }
 
 suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long>>): Long = db.withTransaction {
@@ -32,15 +56,20 @@ suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long
     val incoming = t.type == TxnType.INCOME
     val label = listOfNotNull(if (incoming) "代收" else "代墊", t.merchant?.takeIf { it.isNotBlank() }).joinToString("：")
     val existing = splitsOf(t).toMutableList()
+    val existingAdv = advGroupPrefix(t.externalKey)?.let { prefix ->
+        db.txns().byKeyPrefix(prefix, "$prefix:%").filter { it.type == TxnType.TRANSFER && it.id != t.id }
+    }.orEmpty()
     if (own == 0L && parts.isNotEmpty()) {
         existing.forEach { db.txns().delete(it.id) }
+        existingAdv.forEach { db.txns().delete(it.id) }
+        val grp = advGroupPrefix(t.externalKey) ?: "ADV:${System.nanoTime()}"
         val (p0, v0) = parts.first()
         val firstId = saveTxn(
             t.copy(
                 type = TxnType.TRANSFER, amount = v0,
                 accountId = if (incoming) p0 else t.accountId, toAccountId = if (incoming) t.accountId else p0,
                 categoryId = null, merchant = label,
-                externalKey = t.externalKey ?: "ADV:${System.nanoTime()}",
+                externalKey = "$grp:$p0",
             ),
         )
         parts.drop(1).forEach { (pid, v) ->
@@ -49,13 +78,15 @@ suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long
                     type = TxnType.TRANSFER, amount = v, currency = t.currency,
                     accountId = if (incoming) pid else t.accountId, toAccountId = if (incoming) t.accountId else pid,
                     merchant = label, note = t.note, date = t.date, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
-                    externalKey = "ADV:${System.nanoTime()}:$pid",
+                    externalKey = "$grp:$pid",
                 ),
             )
         }
         return@withTransaction firstId
     }
-    val mainId = saveTxn(t.copy(amount = own))
+    existingAdv.forEach { db.txns().delete(it.id) }
+    val cleanMain = if (t.externalKey?.startsWith("ADV:") == true) t.copy(externalKey = null) else t
+    val mainId = saveTxn(cleanMain.copy(amount = own))
     parts.forEach { (pid, v) ->
         val old = existing.firstOrNull { (if (incoming) it.accountId else it.toAccountId) == pid }?.also { existing.remove(it) }
         saveTxn(

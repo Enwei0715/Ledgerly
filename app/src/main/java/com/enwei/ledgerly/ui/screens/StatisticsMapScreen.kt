@@ -29,10 +29,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -40,6 +44,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,6 +108,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -352,7 +366,9 @@ fun StatisticsMapScreen(
 
     val chartPalette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
     var selectedSliceName by remember(chartMode, periodBadgeLabel) { mutableStateOf<String?>(null) }
-    var pieBottomPx by remember { mutableStateOf(0) }
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var rootHeightPx by remember { mutableIntStateOf(0) }
+    var pieBottomPx by remember { mutableIntStateOf(0) }
     var subPick by remember(selectedSliceName) { mutableStateOf<String?>(null) }
 
     val filteredTx = remember(activeTransactions, chartMode) {
@@ -386,7 +402,18 @@ fun StatisticsMapScreen(
         strings.tabInsights,
     ) + if (state.settings.mapModule) listOf(strings.tabMap) else emptyList()
 
-    SheetScaffold(
+    val statsDensity = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned {
+                rootCoords = it
+                rootHeightPx = it.size.height
+            },
+    ) {
+        val statsFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        val statsKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        SheetScaffold(
         title = strings.stats,
         backdropTitle = periodBadgeLabel,
         backdropMetricLabel = strings.monthlyBalance,
@@ -395,6 +422,7 @@ fun StatisticsMapScreen(
         backLabel = strings.backToLedger,
         isLeftHandMode = state.settings.leftHanded,
         isPushScreen = true,
+        pullToCloseEnabled = selectedSliceName == null && !periodPickerOpen && selectedPinId == null,
         showBackButton = true,
         onClose = onClose,
         headerExtra = {
@@ -515,8 +543,14 @@ fun StatisticsMapScreen(
                 options = tabs,
                 selectedIndex = selectedTab,
                 onSelect = {
+                    statsFocus.clearFocus(force = true)
+                    statsKeyboard?.hide()
                     selectedTab = it
+                    selectedSliceName = null
+                    subPick = null
                     selectedPinId = null
+                    periodPickerOpen = false
+                    pickingDateTarget = 0
                 },
                 modifier = Modifier.padding(vertical = 4.dp),
             )
@@ -683,7 +717,14 @@ fun StatisticsMapScreen(
                             },
                         )
                         .padding(top = 2.dp, bottom = 2.dp)
-                        .onGloballyPositioned { pieBottomPx = it.boundsInWindow().bottom.toInt() }
+                        .onGloballyPositioned { pieCoords ->
+                            val rc = rootCoords
+                            pieBottomPx = if (rc != null && rc.isAttached && pieCoords.isAttached) {
+                                rc.localBoundingBoxOf(pieCoords).bottom.toInt()
+                            } else {
+                                pieCoords.boundsInWindow().bottom.toInt()
+                            }
+                        }
                         .zIndex(2f),
                 ) {
                     if (heroOutT < 0.99f) {
@@ -728,6 +769,8 @@ fun StatisticsMapScreen(
                                                     haptics.toggle()
                                                     chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
                                                     selectedSliceName = null
+                                                    subPick = null
+                                                    periodPickerOpen = false
                                                 }
                                             },
                                         )
@@ -758,6 +801,8 @@ fun StatisticsMapScreen(
                                             onClick = {
                                                 chartMode = if (chartMode == "EXPENSE") "INCOME" else "EXPENSE"
                                                 selectedSliceName = null
+                                                subPick = null
+                                                periodPickerOpen = false
                                             },
                                         ),
                                     ) {
@@ -1049,6 +1094,7 @@ fun StatisticsMapScreen(
                             fallbackCenter = fallbackCenter,
                             fallbackZoom = 14.5,
                             interactive = true,
+                            twoFingerTransformOnly = true,
                             showControls = true,
                             onSelectPin = { pin -> selectedPinId = pin?.id },
                             modifier = Modifier
@@ -1315,15 +1361,17 @@ fun StatisticsMapScreen(
                                                 accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
                                             },
                                         ) {
-                                            Text(
+                                            com.enwei.ledgerly.ui.components.SpoilerText(
                                                 text = "${pacePct.toInt()}%",
-                                                style = MaterialTheme.typography.labelMedium.tabular,
-                                                fontWeight = FontWeight.SemiBold,
+                                                masked = masked,
+                                                style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.SemiBold),
                                                 color = if (pacePct >= state.settings.budgetAlertPct) {
                                                     colors.error
                                                 } else {
                                                     accentPrimary
                                                 },
+                                                contentAlignment = Alignment.Center,
+                                                moteColor = (if (pacePct >= state.settings.budgetAlertPct) colors.error else accentPrimary).copy(alpha = 0.88f),
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             )
                                         }
@@ -1384,8 +1432,78 @@ fun StatisticsMapScreen(
                             }
                         }
 
-                        // Structured Insights List Card (symmetric Home-matched row density)
+                        // Balanced 2×2 KPI Glass Grid (matches Home/Assets/Stocks card density & proportion)
                         item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    InsightKpiTile(
+                                        dotColor = accentPrimary,
+                                        label = strings.savingsRate,
+                                        value = String.format("%.1f%%", savingsRate),
+                                        detail = strings.tr("日均 ${strings.compact(dailyAvg, masked = false)}", "Daily ${strings.compact(dailyAvg, masked = false)}", "日平均 ${strings.compact(dailyAvg, masked = false)}"),
+                                        masked = masked,
+                                        maskValue = true,
+                                        maskDetail = true,
+                                        glassCardTint = glassCardTint,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InsightKpiTile(
+                                        dotColor = colors.secondary,
+                                        label = strings.topCategory,
+                                        value = topCatName,
+                                        detail = if (topCatSum > 0.0) strings.money(topCatSum, masked = false) else "—",
+                                        masked = masked,
+                                        maskValue = false,
+                                        maskDetail = topCatSum > 0.0,
+                                        glassCardTint = glassCardTint,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    InsightKpiTile(
+                                        dotColor = colors.tertiary,
+                                        label = strings.topMerchant,
+                                        value = topMerchantName,
+                                        detail = if (topMerchantCount > 0) strings.tr("$topMerchantCount 筆", "$topMerchantCount visits", "$topMerchantCount 回") else "—",
+                                        masked = masked,
+                                        maskValue = false,
+                                        maskDetail = false,
+                                        glassCardTint = glassCardTint,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InsightKpiTile(
+                                        dotColor = colors.error,
+                                        label = strings.peakExpense,
+                                        value = if (peakSum > 0.0) strings.money(peakSum, masked = false) else "—",
+                                        detail = peakDay?.key ?: "—",
+                                        masked = masked,
+                                        maskValue = peakSum > 0.0,
+                                        maskDetail = false,
+                                        glassCardTint = glassCardTint,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Weekday vs Weekend Visual Comparison Card (unified 24dp segmented pill bar)
+                        item {
+                            val wkTotal = weekdayAvg + weekendAvg
+                            val hasWkData = wkTotal > 0.0
+                            val wkdayPct = if (hasWkData) ((weekdayAvg / wkTotal) * 100.0).toInt().coerceIn(0, 100) else 0
+                            val wkendPct = if (hasWkData) (100 - wkdayPct).coerceIn(0, 100) else 0
+                            val wkdayW = when {
+                                wkdayPct in 1..29 && wkendPct > 0 -> 30f
+                                wkendPct in 1..29 && wkdayPct > 0 -> 70f
+                                else -> wkdayPct.toFloat().coerceAtLeast(1f)
+                            }
+                            val wkendW = (100f - wkdayW).coerceAtLeast(1f)
                             FrostedGlassCard(
                                 shape = RoundedCornerShape(22.dp),
                                 tint = glassCardTint,
@@ -1394,57 +1512,109 @@ fun StatisticsMapScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    InsightMetricRow(
-                                        label = strings.savingsRate,
-                                        value = String.format("%.1f%%", savingsRate),
-                                        detail = strings.tr("日均 ${strings.money(dailyAvg, masked = masked)}", "Daily ${strings.money(dailyAvg, masked = masked)}", "日平均 ${strings.money(dailyAvg, masked = masked)}"),
+                                    Text(
+                                        text = strings.tr("平日與週末日均", "Weekday vs Weekend", "平日と週末の日平均"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.onSurface,
                                     )
-                                    // 分隔線清楚一點，每一項各自分得開
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 1.dp,
-                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
-                                    )
-                                    InsightMetricRow(
-                                        label = strings.topCategory,
-                                        value = topCatName,
-                                        detail = if (topCatSum > 0.0) strings.money(topCatSum, masked = masked) else "",
-                                    )
-                                    // 分隔線清楚一點，每一項各自分得開
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 1.dp,
-                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
-                                    )
-                                    InsightMetricRow(
-                                        label = strings.topMerchant,
-                                        value = topMerchantName,
-                                        detail = if (topMerchantCount > 0) (strings.tr("$topMerchantCount 筆", "$topMerchantCount visits", "$topMerchantCount 回")) else "",
-                                    )
-                                    // 分隔線清楚一點，每一項各自分得開
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 1.dp,
-                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
-                                    )
-                                    InsightMetricRow(
-                                        label = strings.peakExpense,
-                                        value = if (peakSum > 0.0) strings.money(peakSum, masked = masked) else "—",
-                                        detail = peakDay?.key ?: "",
-                                    )
-                                    // 分隔線清楚一點，每一項各自分得開
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 1.dp,
-                                        color = colors.onSurface.copy(alpha = if (ext.isDark) 0.13f else 0.12f),
-                                    )
-                                    InsightMetricRow(
-                                        label = strings.tr("平日與週末日均", "Weekday vs Weekend", "平日と週末の日平均"),
-                                        value = strings.tr("平日 ${strings.money(weekdayAvg, masked = masked)}", "Wkday ${strings.money(weekdayAvg, masked = masked)}", "平日 ${strings.money(weekdayAvg, masked = masked)}"),
-                                        detail = strings.tr("週末 ${strings.money(weekendAvg, masked = masked)}", "Wkend ${strings.money(weekendAvg, masked = masked)}", "週末 ${strings.money(weekendAvg, masked = masked)}"),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(24.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (!hasWkData) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                                    .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
+                                                    .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                            )
+                                        } else {
+                                            if (wkdayPct > 0) {
+                                                val fg = if (ext.isDark) ext.brandForest else Color.White
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(wkdayW)
+                                                        .fillMaxHeight()
+                                                        .clip(CircleShape)
+                                                        .background(accentPrimary),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    com.enwei.ledgerly.ui.components.SpoilerText(
+                                                        text = strings.tr("平日 $wkdayPct%", "Wkday $wkdayPct%", "平日 $wkdayPct%"),
+                                                        masked = masked,
+                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                        color = fg,
+                                                        contentAlignment = Alignment.Center,
+                                                        minFontSize = 9.5.sp,
+                                                        moteColor = fg.copy(alpha = 0.88f),
+                                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                                    )
+                                                }
+                                            }
+                                            if (wkendPct > 0) {
+                                                val fg = if (ext.isDark) colors.onSecondary else Color.White
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(wkendW)
+                                                        .fillMaxHeight()
+                                                        .clip(CircleShape)
+                                                        .background(colors.secondary),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    com.enwei.ledgerly.ui.components.SpoilerText(
+                                                        text = strings.tr("週末 $wkendPct%", "Wkend $wkendPct%", "週末 $wkendPct%"),
+                                                        masked = masked,
+                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                        color = fg,
+                                                        contentAlignment = Alignment.Center,
+                                                        minFontSize = 9.5.sp,
+                                                        moteColor = fg.copy(alpha = 0.88f),
+                                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf(
+                                            Triple(strings.tr("平日日均", "Weekday avg", "平日平均"), weekdayAvg, accentPrimary),
+                                            Triple(strings.tr("週末日均", "Weekend avg", "週末平均"), weekendAvg, colors.secondary),
+                                        ).forEach { (lbl, amt, dot) ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f))
+                                                    .border(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                                }
+                                                SpoilerMoneyText(
+                                                    amount = amt,
+                                                    masked = masked,
+                                                    style = MaterialTheme.typography.bodyMedium.tabular.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = colors.onSurface,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1790,21 +1960,38 @@ fun StatisticsMapScreen(
                 }
         }
     }
+    }
 
-    selectedSliceName?.let { activeCatName ->
-        val allCatEntries = filteredTx.filter { it.categoryMain == activeCatName }
-        // 子分類細項：同一個主分類底下再依子分類拆開，點一下只看那個子分類
-        val subTotals = remember(allCatEntries) {
-            allCatEntries.groupBy { it.categorySub.ifBlank { activeCatName } }
-                .map { (k, l) -> Triple(k, l.sumOf { it.amount }, l.size) }
-                .sortedByDescending { it.second }
-        }
-        val catEntries = if (subPick == null) allCatEntries else allCatEntries.filter { it.categorySub.ifBlank { activeCatName } == subPick }
-        val activeSlice = slices.firstOrNull { it.name == activeCatName }
-        SliceBelowPanel(
-            topPx = pieBottomPx,
-            onDismissRequest = { selectedSliceName = null },
-        ) {
+    val openSliceName = selectedSliceName
+    AnimatedVisibility(
+        visible = openSliceName != null,
+        enter = slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(140)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .zIndex(20f),
+    ) {
+        openSliceName?.let { activeCatName ->
+            val allCatEntries = filteredTx.filter { it.categoryMain == activeCatName }
+            // 子分類細項：同一個主分類底下再依子分類拆開，點一下只看那個子分類
+            val subTotals = remember(allCatEntries) {
+                allCatEntries.groupBy { it.categorySub.ifBlank { activeCatName } }
+                    .map { (k, l) -> Triple(k, l.sumOf { it.amount }, l.size) }
+                    .sortedByDescending { it.second }
+            }
+            val catEntries = if (subPick == null) allCatEntries else allCatEntries.filter { it.categorySub.ifBlank { activeCatName } == subPick }
+            val activeSlice = slices.firstOrNull { it.name == activeCatName }
+            val availPx = (rootHeightPx - pieBottomPx - with(statsDensity) { 8.dp.roundToPx() })
+                .coerceAtLeast(with(statsDensity) { 120.dp.roundToPx() })
+            val panelMaxH = with(statsDensity) { availPx.toDp() }
+            SliceBelowPanel(
+                maxHeight = panelMaxH,
+                onDismiss = {
+                    selectedSliceName = null
+                    subPick = null
+                },
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1862,7 +2049,7 @@ fun StatisticsMapScreen(
                     contentPadding = PaddingValues(bottom = 22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScrollbar(catListState)
+                        .verticalScrollbar(catListState, outset = 18.dp, endInset = 2.dp)
                         .verticalEdgeFeather(
                             topFade = if (catListState.canScrollBackward) 10.dp else 0.dp,
                             bottomFade = 24.dp,
@@ -1903,8 +2090,8 @@ fun StatisticsMapScreen(
                 }
             }
         }
+        }
     }
-}
 
     if (pickingDateTarget != 0) {
         val isStart = pickingDateTarget == 1
@@ -1919,43 +2106,77 @@ fun StatisticsMapScreen(
             },
         )
     }
+    }
 }
 
 @Composable
-private fun InsightMetricRow(
+private fun InsightKpiTile(
+    dotColor: Color,
     label: String,
     value: String,
-    detail: String = "",
+    detail: String,
+    masked: Boolean,
+    maskValue: Boolean,
+    maskDetail: Boolean,
+    glassCardTint: Color,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    FrostedGlassCard(
+        shape = RoundedCornerShape(20.dp),
+        tint = glassCardTint,
+        modifier = modifier,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
-        )
         Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FitText(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.tabular,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-            )
-            if (detail.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                FitText(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (maskValue) {
+                com.enwei.ledgerly.ui.components.SpoilerText(
+                    text = value,
+                    masked = masked,
+                    style = MaterialTheme.typography.titleMedium.tabular.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onSurface,
+                    moteColor = colors.onSurface.copy(alpha = 0.80f),
+                )
+            } else {
+                FitText(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium.tabular,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                )
+            }
+            if (maskDetail) {
+                com.enwei.ledgerly.ui.components.SpoilerText(
+                    text = detail,
+                    masked = masked,
+                    style = MaterialTheme.typography.labelSmall.tabular,
+                    color = colors.onSurfaceVariant,
+                    moteColor = colors.onSurfaceVariant.copy(alpha = 0.80f),
+                )
+            } else {
                 FitText(
                     text = detail,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tabular,
                     color = colors.onSurfaceVariant,
                 )
             }
@@ -1963,38 +2184,153 @@ private fun InsightMetricRow(
     }
 }
 
-
-/** 圓餅下方的明細面板：從圓餅卡片底部往下展開，不蓋住圓餅，點別的扇形可以直接切換 */
+/** 圓餅下方的明細面板：在同一個根容器內從底部展開，支援下滑關閉，嚴格限制高度低於圓餅底部，不蓋住圓餅、點別的扇形可直接切換 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SliceBelowPanel(
-    topPx: Int,
-    onDismissRequest: () -> Unit,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    onDismiss: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val ext = com.enwei.ledgerly.ui.theme.LedgerlyTheme.colors
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val windowH: Int = androidx.compose.ui.platform.LocalView.current.rootView.height
-    val maxH: androidx.compose.ui.unit.Dp = with(density) { (windowH - topPx).coerceAtLeast(0).toDp() } - 6.dp
-    androidx.compose.ui.window.Popup(
-        alignment = Alignment.BottomCenter,
-        onDismissRequest = onDismissRequest,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = false, dismissOnClickOutside = false),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            color = com.enwei.ledgerly.ui.components.themedPanel(0.97f, 0.98f),
-            shadowElevation = 16.dp,
-            border = BorderStroke(0.8.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
-            modifier = Modifier.fillMaxWidth().heightIn(max = maxH),
-        ) {
-            val swallow = remember {
-                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                    override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
-                    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+    val haptics = LocalLedgerlyHaptics.current
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 76.dp.toPx() }
+    val latestOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+
+    val animatedDragY by animateFloatAsState(
+        targetValue = dragY,
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        label = "slice_panel_drag_y",
+    )
+
+    val pullToDismiss = remember(dismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && dragY > 0f) {
+                    if (available.y < 0f) {
+                        isDragging = true
+                        val prev = dragY
+                        dragY = (dragY + available.y).coerceAtLeast(0f)
+                        return Offset(0f, dragY - prev)
+                    } else if (available.y > 0f) {
+                        isDragging = true
+                        dragY = (dragY + available.y).coerceAtLeast(0f)
+                        val over = dragY > dismissThresholdPx
+                        if (over && !crossedThreshold) {
+                            crossedThreshold = true
+                            haptics.threshold()
+                        } else if (!over && crossedThreshold) {
+                            crossedThreshold = false
+                        }
+                        return Offset(0f, available.y)
+                    }
                 }
+                return Offset.Zero
             }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    isDragging = true
+                    dragY = (dragY + available.y).coerceAtLeast(0f)
+                    val over = dragY > dismissThresholdPx
+                    if (over && !crossedThreshold) {
+                        crossedThreshold = true
+                        haptics.threshold()
+                    } else if (!over && crossedThreshold) {
+                        crossedThreshold = false
+                    }
+                    return available
+                }
+                return available
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragY > dismissThresholdPx || (dragY > 32f && available.y > 550f)) {
+                    isDragging = false
+                    crossedThreshold = false
+                    latestOnDismiss()
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (dragY > dismissThresholdPx || (dragY > 32f && available.y > 550f)) {
+                    isDragging = false
+                    crossedThreshold = false
+                    latestOnDismiss()
+                } else {
+                    isDragging = false
+                    crossedThreshold = false
+                    dragY = 0f
+                }
+                return available
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        color = com.enwei.ledgerly.ui.components.themedPanel(0.97f, 0.98f),
+        shadowElevation = 16.dp,
+        border = BorderStroke(
+            0.8.dp,
+            if (crossedThreshold) androidx.compose.ui.graphics.SolidColor(ext.brandLime.copy(alpha = 0.65f)) else com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .offset { IntOffset(0, animatedDragY.roundToInt()) }
+            .nestedScroll(pullToDismiss)
+            .pointerInput(dismissThresholdPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                        if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.4f) {
+                            change.consume()
+                            isDragging = true
+                            dragY = (dragY + overSlop.y).coerceAtLeast(0f)
+                        }
+                    }
+                    if (dragStart != null && isDragging) {
+                        verticalDrag(dragStart.id) { change ->
+                            if (!change.isConsumed) {
+                                val dy = change.positionChange().y
+                                change.consume()
+                                dragY = (dragY + dy).coerceAtLeast(0f)
+                                val over = dragY > dismissThresholdPx
+                                if (over && !crossedThreshold) {
+                                    crossedThreshold = true
+                                    haptics.threshold()
+                                } else if (!over && crossedThreshold) {
+                                    crossedThreshold = false
+                                }
+                            }
+                        }
+                        isDragging = false
+                        if (dragY > dismissThresholdPx) {
+                            crossedThreshold = false
+                            latestOnDismiss()
+                        } else {
+                            crossedThreshold = false
+                            dragY = 0f
+                        }
+                    }
+                }
+            },
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.LocalOverscrollConfiguration provides null,
+        ) {
             Column(
-                Modifier.fillMaxWidth().nestedScroll(swallow).navigationBarsPadding().padding(top = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(top = 4.dp),
                 content = content,
             )
         }

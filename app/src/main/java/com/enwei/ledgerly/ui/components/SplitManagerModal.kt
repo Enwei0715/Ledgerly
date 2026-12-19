@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,7 +113,7 @@ fun SplitManagerModal(
                 .fillMaxWidth()
                 .imePadding()
                 .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -170,12 +172,34 @@ fun SplitManagerModal(
             }
 
             if (acceptedCloud.isNotEmpty()) {
-                Text(
-                    text = if (isZh) "互連 App 好友（自動同步分帳）" else "App Friends (Auto Sync)",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentPrimary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = accentPrimary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = if (isZh) "App 好友" else "App Friends",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentPrimary,
+                        )
+                    }
+                    Text(
+                        text = if (isZh) "自動同步" else "Auto Sync",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 FrostedGlassCard(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
@@ -194,7 +218,7 @@ fun SplitManagerModal(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -229,9 +253,9 @@ fun SplitManagerModal(
                                         )
                                         Text(
                                             text = if (linkedAcc != null) {
-                                                if (isZh) "已同步：${linkedAcc.name}" else "Synced: ${linkedAcc.name}"
+                                                if (isZh) "同步：${linkedAcc.name}" else "Synced: ${linkedAcc.name}"
                                             } else {
-                                                if (isZh) "尚未綁定本地對象" else "Not linked locally yet"
+                                                if (isZh) "未綁定" else "Unlinked"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (linkedAcc != null) accentPrimary else colors.onSurfaceVariant,
@@ -314,12 +338,23 @@ fun SplitManagerModal(
                 }
             }
 
-            Text(
-                text = if (isZh) "本地分帳對象（對方未用 App 也能記）" else "Offline Split Contacts",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurfaceVariant,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonOutline,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = if (isZh) "本地對象" else "Local Contacts",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant,
+                )
+            }
 
             // Inline Add Local Friend / Contact row
             Row(
@@ -343,7 +378,7 @@ fun SplitManagerModal(
                     ) {
                         if (newNameInput.isEmpty()) {
                             Text(
-                                text = if (isZh) "輸入新增本地對象名稱…" else "Add offline contact…",
+                                text = if (isZh) "新增對象名稱" else "New contact name",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
@@ -406,16 +441,39 @@ fun SplitManagerModal(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = if (isZh) {
-                            "尚無本地分帳對象。若好友沒有使用 Ledgerly，可在上方輸入名稱建立。"
-                        } else {
-                            "No offline contacts yet. Add friends who don't use Ledgerly above."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GroupAdd,
+                                contentDescription = null,
+                                tint = accentPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = if (isZh) "尚無本地對象" else "No Local Contacts",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = if (isZh) "輸入名稱即可新增" else "Enter a name above to add",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             } else {
                 FrostedGlassCard(
@@ -445,7 +503,7 @@ fun SplitManagerModal(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -563,9 +621,9 @@ fun SplitManagerModal(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = if (isZh) {
-                                "將建立「${cf.name}」的同步分帳帳戶，可依習慣修改顯示名稱。"
+                                "建立「${cf.name}」的同步分帳帳戶："
                             } else {
-                                "Create & auto-sync a split account for ${cf.name}. You can rename it below."
+                                "Create a synced split contact for ${cf.name}:"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
@@ -617,9 +675,9 @@ fun SplitManagerModal(
                     ) {
                         Text(
                             text = if (isZh) {
-                                "選擇要與雲端好友「${cf.name}」同步的本地對象："
+                                "選擇要綁定至「${cf.name}」的對象："
                             } else {
-                                "Choose which local contact syncs with ${cf.name}:"
+                                "Link to a local contact for ${cf.name}:"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
@@ -716,9 +774,9 @@ fun SplitManagerModal(
                 text = {
                     Text(
                         text = if (isZh) {
-                            "確定要刪除「${target.name}」嗎？歷史交易明細仍會保留，並解除對象連結。"
+                            "刪除「${target.name}」後，歷史交易明細仍會保留。"
                         } else {
-                            "Remove \"${target.name}\"? Historical transactions will be kept unlinked."
+                            "Remove \"${target.name}\"? Historical transactions will remain."
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )

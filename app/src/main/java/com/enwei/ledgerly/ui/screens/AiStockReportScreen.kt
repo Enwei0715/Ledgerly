@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Login
@@ -110,6 +111,7 @@ fun AiStockReportScreen(
     }
     var selectedTheme by remember { mutableStateOf("") }
     var askInput by remember { mutableStateOf("") }
+    var inspectedNews by remember { mutableStateOf<com.enwei.ledgerly.data.NewsItem?>(null) }
 
     val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
     val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f)
@@ -663,23 +665,39 @@ fun AiStockReportScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clickable {
+                                            haptics.tap()
+                                            inspectedNews = item
+                                        }
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
                                             text = item.source,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.secondary,
                                         )
-                                        if (item.theme.isNotBlank()) {
-                                            Text(
-                                                text = item.theme,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (item.theme.isNotBlank()) {
+                                                Text(
+                                                    text = item.theme,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(13.dp),
                                             )
                                         }
                                     }
@@ -735,5 +753,13 @@ fun AiStockReportScreen(
                 }
             }
         }
+    }
+
+    inspectedNews?.let { article ->
+        com.enwei.ledgerly.ui.components.NewsArticleModalSheet(
+            article = article,
+            onDismiss = { inspectedNews = null },
+            onOpenStockDetail = onOpenStockDetail,
+        )
     }
 }

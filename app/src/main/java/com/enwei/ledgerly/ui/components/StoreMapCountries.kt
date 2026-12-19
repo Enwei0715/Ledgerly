@@ -167,7 +167,7 @@ fun StoreMapCountriesSheet(onDismiss: () -> Unit) {
                     val listState = rememberLazyListState()
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScrollbar(listState),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScrollbar(listState, outset = 20.dp, endInset = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(list, key = { it.cc }) { c ->

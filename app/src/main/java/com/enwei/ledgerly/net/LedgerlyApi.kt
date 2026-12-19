@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
@@ -50,5 +51,33 @@ object LedgerlyApi {
     }).map { o ->
         fun list(k: String) = (o[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         ServerAnswer((o["text"] as? JsonPrimitive)?.content.orEmpty(), list("points"), list("newsIds"))
+    }
+
+    /** 透過 Cloudflare 伺服器（需登入 Google，每日／全站嚴格控管用量）查詢 Google 地點 */
+    suspend fun searchPlaces(
+        query: String,
+        near: Pair<Double, Double>?,
+        limit: Int = 6,
+    ): Result<List<Mapbox.Place>> = post("v1/places", buildJsonObject {
+        put("mode", "search")
+        put("query", query.trim())
+        put("limit", limit.coerceIn(1, 8))
+        if (near != null) {
+            put("lat", near.first)
+            put("lon", near.second)
+        }
+    }).map { o ->
+        val arr = o["places"] as? JsonArray ?: return@map emptyList()
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val name = (obj["name"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val addr = (obj["address"] as? JsonPrimitive)?.content.orEmpty()
+            val lat = (obj["lat"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            val lon = (obj["lon"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+            val meters = near?.let { (bLat, bLon) ->
+                FloatArray(1).also { android.location.Location.distanceBetween(bLat, bLon, lat, lon, it) }[0]
+            }
+            Mapbox.Place(name, addr, lat, lon, meters)
+        }.sortedBy { it.meters ?: 0f }
     }
 }

@@ -162,7 +162,7 @@ fun LedgerlyTileMap(
     fallbackCenter: Pair<Double, Double> = 25.0330 to 121.5654,
     fallbackZoom: Double = 14.5,
     interactive: Boolean = true,
-    twoFingerTransformOnly: Boolean = false,
+    twoFingerTransformOnly: Boolean = true,
     showControls: Boolean = true,
     forestTint: Boolean = false,
     userLocation: Pair<Double, Double>? = null,
@@ -645,24 +645,17 @@ fun LedgerlyTileMap(
                 drawCircle(blue, 5.5.dp.toPx(), c)
             }
 
-            // 選位置用的圖釘：尖端對準座標
+            // 選位置用的標記：對齊 App 風格的精簡雙圈定點
             marker?.let { (la, lo) ->
-                val tip = Offset(
+                val c = Offset(
                     (wrapDx(mx(lo) - cx) * world + size.width / 2.0).toFloat(),
                     ((my(la) - cy) * world + centerY).toFloat(),
                 )
-                val r = 11.dp.toPx()
-                val head = tip - Offset(0f, r * 2.3f)
-                drawCircle(Color.Black.copy(alpha = 0.18f), 4.dp.toPx(), tip)
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(tip.x, tip.y)
-                    lineTo(head.x - r * 0.82f, head.y + r * 0.6f)
-                    lineTo(head.x + r * 0.82f, head.y + r * 0.6f)
-                    close()
-                }
-                drawPath(path, markerColor)
-                drawCircle(markerColor, r, head)
-                drawCircle(Color.White, r * 0.42f, head)
+                drawCircle(markerColor.copy(alpha = 0.22f), 17.dp.toPx(), c)
+                drawCircle(Color.Black.copy(alpha = 0.18f), 8.5.dp.toPx(), c + Offset(0f, 1.dp.toPx()))
+                drawCircle(if (dark) Color(0xFFF2F0EC) else Color.White, 7.5.dp.toPx(), c)
+                drawCircle(markerColor, 5.5.dp.toPx(), c)
+                drawCircle(Color.White, 2.dp.toPx(), c)
             }
 
             // Store / Spending Pins

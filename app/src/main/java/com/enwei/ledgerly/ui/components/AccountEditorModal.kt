@@ -279,15 +279,14 @@ fun AccountEditorModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp, bottom = 4.dp)
+                    .verticalScrollbar(formScroll, outset = 14.dp, endInset = 2.dp)
                     .verticalEdgeFeather(
                         topFade = 14.dp,
                         bottomFade = 36.dp,
                         fadeTop = formScroll.canScrollBackward,
                         fadeBottom = formScroll.canScrollForward,
                     )
-                    .verticalScrollbar(formScroll, endInset = 1.dp)
-                    .verticalScroll(formScroll)
-                    .padding(end = 2.dp),
+                    .verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
 

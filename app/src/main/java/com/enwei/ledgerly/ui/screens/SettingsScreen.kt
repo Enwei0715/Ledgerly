@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,19 +46,29 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
@@ -72,6 +83,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
@@ -196,7 +208,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     state: LedgerlyUiState,
@@ -335,24 +347,73 @@ fun SettingsScreen(
     val glassBorderAlpha = if (ext.isDark) 0.16f else 0.70f
     val accentPrimary = if (ext.isDark) ext.brandLime else ext.brandForest
     val accentOnPrimary = if (ext.isDark) ext.brandForest else Color.White
+    val settingsFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    val settingsKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val pullDensity = LocalDensity.current
+    val pullDismissThresholdPx = with(pullDensity) { 76.dp.toPx() }
+    val pullDeadzonePx = with(pullDensity) { 6.dp.toPx() }
+    var pullDragY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var isPullDragging by remember { mutableStateOf(false) }
+    var pullCrossed by remember { mutableStateOf(false) }
+    val latestOnClose by androidx.compose.runtime.rememberUpdatedState(onClose)
+    LaunchedEffect(pullDragY, isPullDragging) {
+        if (isPullDragging) {
+            val over = pullDragY > pullDismissThresholdPx
+            if (over && !pullCrossed) {
+                pullCrossed = true
+                haptics.threshold()
+            } else if (!over && pullCrossed) {
+                pullCrossed = false
+            }
+        } else {
+            pullCrossed = false
+        }
+    }
+    val animatedPullY by animateFloatAsState(
+        targetValue = pullDragY,
+        animationSpec = if (isPullDragging) snap() else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        label = "settings_pull_offset",
+    )
 
     LiquidGlassBackdrop(modifier = modifier.fillMaxSize()) { backdropMod ->
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val boxWidth = maxWidth
+            val fullHpx = with(pullDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val pullCollapse = (animatedPullY / (fullHpx * 0.42f)).coerceIn(0f, 1f)
+            val pullScale = if (onClose != null) 1f - pullCollapse * 0.085f else 1f
+            val pullCorner = if (onClose != null) (pullCollapse * 28f).dp else 0.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (onClose != null) {
+                            Modifier
+                                .offset { IntOffset(0, (animatedPullY * 0.58f).roundToInt()) }
+                                .graphicsLayer {
+                                    scaleX = pullScale
+                                    scaleY = pullScale
+                                }
+                                .clip(RoundedCornerShape(topStart = pullCorner, topEnd = pullCorner))
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(backdropMod)
                     .ambientGlassCanvas(isDark),
             )
-            val boxWidth = maxWidth
             val hPad = adaptiveHorizontalPadding(boxWidth)
             Column(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxSize()
+                    .align(Alignment.TopCenter)
                     .padding(top = topSafe),
             ) {
                 // Screen 1 Proportion Header (matches Home exact height & Hero Y offset)
@@ -366,6 +427,40 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (onClose != null) {
+                                Modifier.pointerInput(pullDismissThresholdPx) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                            if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                                change.consume()
+                                                isPullDragging = true
+                                                pullDragY = (pullDragY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                                            }
+                                        }
+                                        if (dragStart != null && isPullDragging) {
+                                            verticalDrag(dragStart.id) { change ->
+                                                if (!change.isConsumed) {
+                                                    val dy = change.positionChange().y
+                                                    change.consume()
+                                                    pullDragY = (pullDragY + dy * 1.25f).coerceAtLeast(0f)
+                                                }
+                                            }
+                                            isPullDragging = false
+                                            val cb = latestOnClose
+                                            if (cb != null && pullDragY > pullDismissThresholdPx) {
+                                                cb()
+                                            } else {
+                                                pullDragY = 0f
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .padding(horizontal = hPad, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -505,10 +600,24 @@ fun SettingsScreen(
                     }
                 }
 
-                val settingsNestedScroll = remember(listState, maxCollapsePx) {
+                val settingsNestedScroll = remember(listState, maxCollapsePx, onClose != null, pullDismissThresholdPx, pullDeadzonePx) {
+                    var pendingPullPx = 0f
                     object : NestedScrollConnection {
                         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                             val dy = available.y
+                            if (dy < 0f) pendingPullPx = 0f
+                            if (onClose != null && source == NestedScrollSource.UserInput && pullDragY > 0f) {
+                                if (dy < 0f) {
+                                    isPullDragging = true
+                                    val prev = pullDragY
+                                    pullDragY = (pullDragY + dy).coerceAtLeast(0f)
+                                    return Offset(0f, pullDragY - prev)
+                                } else if (dy > 0f) {
+                                    isPullDragging = true
+                                    pullDragY = (pullDragY + dy * 1.15f).coerceAtLeast(0f)
+                                    return Offset(0f, dy)
+                                }
+                            }
                             if (dy < 0f && heroCollapseRaw < 1f && (listState.canScrollForward || heroCollapseRaw > 0.01f)) {
                                 isNestedDragging = true
                                 val prev = heroCollapseRaw
@@ -542,10 +651,46 @@ fun SettingsScreen(
                                 val consumedDelta = (prev - heroCollapseRaw) * maxCollapsePx
                                 return Offset(0f, consumedDelta)
                             }
+                            if (onClose != null && source == NestedScrollSource.UserInput && dy > 0f && heroCollapseRaw <= 0.01f) {
+                                if (!isPullDragging && pullDragY <= 0f) {
+                                    pendingPullPx += dy
+                                    if (pendingPullPx < pullDeadzonePx) {
+                                        return Offset(0f, dy * 0.15f)
+                                    }
+                                    isPullDragging = true
+                                    pullDragY = (pullDragY + (pendingPullPx - pullDeadzonePx) * 1.15f).coerceAtLeast(0f)
+                                    return Offset(0f, dy)
+                                }
+                                isPullDragging = true
+                                pullDragY = (pullDragY + dy * 1.15f).coerceAtLeast(0f)
+                                return Offset(0f, dy)
+                            }
                             return Offset.Zero
                         }
 
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            pendingPullPx = 0f
+                            val cb = latestOnClose
+                            if (cb != null && (pullDragY > pullDismissThresholdPx || (pullDragY > 36f && available.y > 600f))) {
+                                isPullDragging = false
+                                cb()
+                                return available
+                            }
+                            return Velocity.Zero
+                        }
+
                         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                            pendingPullPx = 0f
+                            val cb = latestOnClose
+                            if (cb != null && (pullDragY > pullDismissThresholdPx || (pullDragY > 36f && available.y > 600f))) {
+                                isPullDragging = false
+                                cb()
+                                return Velocity.Zero
+                            }
+                            if (isPullDragging || pullDragY > 0f) {
+                                isPullDragging = false
+                                pullDragY = 0f
+                            }
                             snapHeroState(available.y)
                             return Velocity.Zero
                         }
@@ -978,12 +1123,19 @@ fun SettingsScreen(
                     options = tabs,
                     selectedIndex = selectedTab,
                     onSelect = {
+                        settingsFocus.clearFocus(force = true)
+                        settingsKeyboard?.hide()
                         haptics.toggle()
                         selectedTab = it
                     },
                     modifier = Modifier.padding(horizontal = hPad, vertical = 4.dp),
                 )
 
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.foundation.LocalOverscrollConfiguration provides (
+                        if (onClose != null) null else androidx.compose.foundation.LocalOverscrollConfiguration.current
+                    ),
+                ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1225,15 +1377,6 @@ fun SettingsScreen(
                                     title = strings.tr("顯示幣別", "Currency", "表示通貨"),
                                     subtitle = currentCurrencyLabel,
                                     onClick = { showCurrencyDialog = true },
-                                )
-                                HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.VisibilityOff,
-                                    title = strings.privacyMask,
-                                    checked = state.settings.privacyMask,
-                                    onCheckedChange = { checked ->
-                                        onUpdateSettings { it.copy(privacyMask = checked) }
-                                    },
                                 )
                                 HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
                                 SettingsToggleRow(
@@ -1788,7 +1931,57 @@ fun SettingsScreen(
                 }
             }
                 }
+                }
             }
+            }
+
+            } // end pull-to-close outer Box
+
+            if (onClose != null) {
+                AnimatedVisibility(
+                    visible = isPullDragging && pullDragY > 24f,
+                    enter = androidx.compose.animation.fadeIn(tween(110)) + androidx.compose.animation.scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
+                    exit = androidx.compose.animation.fadeOut(tween(110)) + androidx.compose.animation.scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 18.dp)
+                        .zIndex(30f),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (pullCrossed) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                        border = BorderStroke(
+                            0.65.dp,
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    if (pullCrossed) ext.brandLime.copy(alpha = 0.75f) else Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.65f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = if (pullCrossed) ext.brandLime else colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (pullCrossed) strings.releaseToClose else strings.pullToClose,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (pullCrossed) ext.brandLime else colors.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
             }
 
             if (onClose == null) {
@@ -2543,31 +2736,97 @@ fun SettingsScreen(
         var mapEditing by remember { mutableStateOf<Triple<String, Double, Double>?>(null) }
         mapEditing?.let { (pinName, lat0, lon0) ->
             var center by remember(pinName) { mutableStateOf(lat0 to lon0) }
+            var showPinHelp by remember(pinName) { mutableStateOf(false) }
+            val parentDensity = LocalDensity.current
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { mapEditing = null },
                 properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             ) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides parentDensity) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = com.enwei.ledgerly.ui.components.themedPanel(1f, 1f),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(pinName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                        Text(strings.tr("可縮放、拖曳地圖，點一下店家的位置放上圖釘", "Zoom or drag the map, then tap the shop's spot", "地図を拡大・移動して、店の位置をタップしてください"),
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = pinName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Surface(
+                                onClick = {
+                                    haptics.tap()
+                                    showPinHelp = !showPinHelp
+                                },
+                                shape = CircleShape,
+                                color = if (showPinHelp) accentPrimary.copy(alpha = 0.16f) else colors.surfaceContainerHigh,
+                                border = BorderStroke(0.6.dp, colors.outline.copy(alpha = 0.35f)),
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.HelpOutline,
+                                        contentDescription = strings.tr("操作教學", "Help", "ヘルプ"),
+                                        tint = if (showPinHelp) accentPrimary else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
                         Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(18.dp))) {
                             com.enwei.ledgerly.ui.components.LedgerlyTileMap(
                                 pins = emptyList(),
                                 dark = ext.isDark,
                                 fallbackCenter = lat0 to lon0,
                                 fallbackZoom = 17.0,
-                                showControls = true,
-                                onTapLocation = { la, lo -> haptics.tap(); center = la to lo },
+                                showControls = false,
+                                twoFingerTransformOnly = true,
+                                onTapLocation = { la, lo ->
+                                    haptics.tap()
+                                    showPinHelp = false
+                                    center = la to lo
+                                },
                                 marker = center,
                                 markerColor = accentPrimary,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showPinHelp,
+                                enter = androidx.compose.animation.fadeIn(tween(150)),
+                                exit = androidx.compose.animation.fadeOut(tween(120)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .widthIn(max = 236.dp),
+                            ) {
+                                Surface(
+                                    onClick = { showPinHelp = false },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = com.enwei.ledgerly.ui.components.themedPanel(0.92f, 0.94f),
+                                    border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.45f)),
+                                    shadowElevation = 4.dp,
+                                ) {
+                                    Text(
+                                        text = strings.tr(
+                                            "雙指拖曳與縮放地圖，單指點擊目標位置即可放置標記。",
+                                            "Use two fingers to pan and zoom, tap to drop the pin.",
+                                            "2本指で移動・拡大縮小、タップでピンを配置。",
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
                         }
                         Text("%.5f, %.5f".format(center.first, center.second), style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2588,6 +2847,7 @@ fun SettingsScreen(
                             ) { Text(strings.tr("儲存位置", "Save spot", "保存"), fontWeight = FontWeight.SemiBold) }
                         }
                     }
+                }
                 }
             }
         }

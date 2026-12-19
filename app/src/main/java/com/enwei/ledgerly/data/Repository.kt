@@ -111,13 +111,13 @@ enum class DebtKind(val label: String) { LEND("借出"), ADVANCE("代墊"), COLL
 
 /** 一筆往來：[personId] 是往來對象，[otherId] 是另一邊的帳戶 */
 data class DebtMove(val kind: DebtKind, val personId: Long, val otherId: Long?) {
-    /** 給人看的一句話，例如「收回 黃子懷 欠款」「代墊予 黃子懷」 */
+    /** 給人看的一句話，簡潔直覺例如「幫 黃子懷 代墊」「黃子懷 還款」 */
     fun sentence(who: String): String = when (kind) {
-        DebtKind.LEND -> "借出予 $who"
-        DebtKind.ADVANCE -> "代墊予 $who"
-        DebtKind.COLLECT -> "收回 $who 欠款"
-        DebtKind.BORROW -> "向 $who 借入"
-        DebtKind.REPAY -> "償還 $who 欠款"
+        DebtKind.LEND -> "借給 $who"
+        DebtKind.ADVANCE -> "幫 $who 代墊"
+        DebtKind.COLLECT -> "$who 還款"
+        DebtKind.BORROW -> "向 $who 借款"
+        DebtKind.REPAY -> "還給 $who"
     }
     /** 錢從哪裡來／到哪裡去 */
     fun where(account: String): String = if (kind == DebtKind.COLLECT || kind == DebtKind.BORROW) "存入 $account" else "從 $account 付"
@@ -412,6 +412,44 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         if (t.source == TxnSource.NOTIFICATION) {
             AutoAccuracy.onRestore(t)
             runCatching { db.notificationLog().setResultForTxn(t.id, "RECORDED") }
+        }
+    }
+
+    /** 刪除整組分帳（包含主支出/收入與全部關聯代墊/代收），回傳刪除的整組清單供復原。 */
+    suspend fun deleteSplitGroup(id: Long): List<TxnEntity> {
+        val t = db.txns().get(id) ?: return emptyList()
+        val group = splitGroupOf(t)
+        if (group.size <= 1) {
+            deleteTxn(id)
+            return listOf(t)
+        }
+        group.forEach { Friends.afterDelete(it.id) }
+        db.withTransaction {
+            group.forEach { row ->
+                feeOf(row)?.let { fee -> db.txns().delete(fee.id); cascadedFees[row.id] = fee }
+                db.txns().delete(row.id)
+                if (row.source == TxnSource.NOTIFICATION) {
+                    AutoAccuracy.onDelete(row)
+                    runCatching { db.notificationLog().setResultForTxn(row.id, if (row.status == TxnStatus.PENDING) "DISMISSED" else "DELETED") }
+                }
+            }
+        }
+        return group
+    }
+
+    /** 復原整組刪除（分帳或批次刪除）：直接還原每筆原本的金額與關聯，不扣減主支出。 */
+    suspend fun restoreGroup(list: List<TxnEntity>) {
+        if (list.isEmpty()) return
+        db.withTransaction {
+            list.forEach { row ->
+                db.txns().upsert(row)
+                cascadedFees.remove(row.id)?.let { db.txns().upsert(it) }
+                cascadedSplits.remove(row.id)?.forEach { db.txns().upsert(it) }
+                if (row.source == TxnSource.NOTIFICATION) {
+                    AutoAccuracy.onRestore(row)
+                    runCatching { db.notificationLog().setResultForTxn(row.id, "RECORDED") }
+                }
+            }
         }
     }
 

@@ -307,13 +307,20 @@ class MainActivity : FragmentActivity() {
                     alphaJob.join()
                 }
             }
-            // 介面大小：整個版面一起縮放（原本只放大字，按鈕、間距、卡片不變，所以調了也像沒調）。
-            // 解析度高、系統「顯示大小」偏小的手機（寬度超過約 430dp）再自動放大一點，避免整個介面看起來很小
-            val screenWdp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-            val autoFit = if (screenWdp in 431..599) (screenWdp / 400f).coerceAtMost(1.25f) else 1f
-            val scaledDensity = remember(baseDensity, animatedUiScale, autoFit) {
-                val k = animatedUiScale * autoFit
-                Density(baseDensity.density * k, fontScale = baseDensity.fontScale)
+            // 介面大小與跨機統一基準寬度：所有直式手機都以 362dp 等比例縮放，確保大／小螢幕與不同系統 DPI 下比例一致
+            val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val screenWdp = cfg.screenWidthDp
+            val widthPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels
+            val refDensity = if (screenWdp in 280..599 && widthPx > 0) {
+                (widthPx / 362f).coerceIn(baseDensity.density * 0.78f, baseDensity.density * 1.35f)
+            } else {
+                baseDensity.density
+            }
+            val scaledDensity = remember(baseDensity, refDensity, animatedUiScale) {
+                Density(
+                    density = refDensity * animatedUiScale,
+                    fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.05f),
+                )
             }
 
             LedgerlyTheme(
@@ -540,6 +547,12 @@ private fun MainRoot(
         }
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleTabs.size })
+    val rootFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val rootKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(pagerState.currentPage) {
+        rootFocusManager.clearFocus(force = true)
+        rootKeyboard?.hide()
+    }
 
     val pushPopup: (SheetPopup) -> Unit = { popup ->
         popupStack = popupStack + popup
@@ -949,9 +962,25 @@ private fun MainRoot(
                                         }
                                     }
                                 },
-                                onDeleteMany = { list ->
+                                onDeleteSplitGroup = { uiTx ->
+                                    val isSnackZh = state.settings.language != 2 &&
+                                        (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
+                                    viewModel.deleteSplitGroup(uiTx.id) { gone ->
+                                        scope.launch {
+                                            val res = kotlinx.coroutines.withTimeoutOrNull(8000) { snackbarHostState.showSnackbar(
+                                                message = if (isSnackZh) "已刪除整組分帳（${gone.size} 筆）" else "Deleted split group (${gone.size})",
+                                                actionLabel = if (isSnackZh) "復原" else "Undo",
+                                                duration = SnackbarDuration.Indefinite,
+                                            ) }
+                                            if (res == SnackbarResult.ActionPerformed) {
+                                                viewModel.restoreTransactionGroup(gone)
+                                            }
+                                        }
+                                    }
+                                },
+                                onDeleteMany = { list, includeSplits ->
                                     val zh = state.settings.language != 2
-                                    viewModel.deleteTransactions(list.map { it.id }) { gone ->
+                                    viewModel.deleteTransactions(list.map { it.id }, includeSplitGroups = includeSplits) { gone ->
                                         scope.launch {
                                             // 復原固定留 8 秒，不受系統無障礙設定縮短
                                             val res = kotlinx.coroutines.withTimeoutOrNull(8000) { snackbarHostState.showSnackbar(
@@ -959,7 +988,7 @@ private fun MainRoot(
                                                 actionLabel = if (zh) "復原" else "Undo",
                                                 duration = SnackbarDuration.Indefinite,
                                             ) }
-                                            if (res == SnackbarResult.ActionPerformed) viewModel.restoreTransactions(gone)
+                                            if (res == SnackbarResult.ActionPerformed) viewModel.restoreTransactionGroup(gone)
                                         }
                                     }
                                 },
@@ -979,6 +1008,7 @@ private fun MainRoot(
 
                             PrimaryTab.ASSETS -> AssetsScreen(
                                 state = state,
+                                isPageActive = pagerState.currentPage == pageIndex,
                                 onTogglePrivacyMask = {
                                     viewModel.togglePrivacyMask()
                                 },
@@ -1007,6 +1037,7 @@ private fun MainRoot(
 
                             PrimaryTab.STOCKS -> StocksScreen(
                                 state = state,
+                                isPageActive = pagerState.currentPage == pageIndex,
                                 onTogglePrivacyMask = {
                                     viewModel.togglePrivacyMask()
                                 },
@@ -1182,6 +1213,8 @@ private fun MainRoot(
                         radialActive = radialActive && popupStack.isEmpty(),
                         onAnchorBounds = { id, rect -> walkthroughAnchors[id] = rect },
                         onSelectTab = { tab ->
+                            rootFocusManager.clearFocus(force = true)
+                            rootKeyboard?.hide()
                             val targetIdx = visibleTabs.indexOf(tab)
                             val cur = pagerState.currentPage
                             // 已經在帳本再點一次：回到這個月

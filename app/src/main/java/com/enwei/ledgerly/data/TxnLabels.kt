@@ -8,8 +8,9 @@ object TxnLabels {
     private val SYSTEM = listOf(
         Regex("^轉帳$"), Regex("^提款$"), Regex("^(電支)?儲值$"), Regex("^信用卡卡費$"), Regex("^.+ 卡費$"), Regex("^.+ 自動扣繳$"),
         // 往來（含舊版口語說法）
-        Regex("^借出予 .+"), Regex("^代墊予 .+"), Regex("^收回 .+ 欠款$"), Regex("^償還 .+ 欠款$"), Regex("^向 .+ 借入$"),
-        Regex("^.+ (還款|借出|還你|還給他)$"), Regex("^(借給|還給|幫) .+"),
+        Regex("^借出予 .+"), Regex("^借給 .+"), Regex("^代墊予 .+"), Regex("^幫 .+ 代墊$"),
+        Regex("^收回 .+ 欠款$"), Regex("^償還 .+ 欠款$"), Regex("^向 .+ (借入|借款)$"),
+        Regex("^.+ (還款|借出|還你|還給他)$"), Regex("^(還給|幫) .+"),
     )
 
     /** 系統自動產生的說法（不是使用者輸入的商家） */
@@ -17,8 +18,11 @@ object TxnLabels {
 
     /** 往來的說法（遷移舊資料用：這些不保留在商家欄） */
     fun isDebtPhrase(m: String?): Boolean = m?.trim()?.let { s ->
-        listOf(Regex("^借出予 .+"), Regex("^收回 .+ 欠款$"), Regex("^償還 .+ 欠款$"), Regex("^向 .+ 借入$"), Regex("^.+ (還款|借出|還你|還給他)$"), Regex("^(借給|還給) .+"))
-            .any { it.matches(s) }
+        listOf(
+            Regex("^借出予 .+"), Regex("^幫 .+ 代墊$"), Regex("^收回 .+ 欠款$"),
+            Regex("^償還 .+ 欠款$"), Regex("^向 .+ (借入|借款)$"),
+            Regex("^.+ (還款|借出|還你|還給他)$"), Regex("^(借給|還給) .+"),
+        ).any { it.matches(s) }
     } ?: false
 
     /** 轉帳（非往來）的標題；一般帳戶之間的轉帳回傳 null（只顯示「A → B」） */

@@ -117,6 +117,7 @@ import com.enwei.ledgerly.ui.components.HeaderGlassPill
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.adaptiveHorizontalPadding
 import com.enwei.ledgerly.ui.components.bottomDockClearance
 import com.enwei.ledgerly.ui.components.iconForKey
@@ -147,6 +148,7 @@ fun AssetsScreen(
     onOpenSettings: () -> Unit = {},
     onAddAccountAnchorBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     /** 新增帳戶視窗開關（導覽用：開著時導覽讓開，關掉才繼續） */
+    isPageActive: Boolean = true,
     onAddSheetVisible: (Boolean) -> Unit = {},
     addSheetHint: Pair<String, String>? = null,
     onAddAccountFull: (AddAccountRequest) -> Unit = { req ->
@@ -170,6 +172,9 @@ fun AssetsScreen(
     val haptics = LocalLedgerlyHaptics.current
     val masked = state.settings.privacyMask
     var showAddSheet by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isPageActive) {
+        if (!isPageActive) showAddSheet = false
+    }
     androidx.compose.runtime.LaunchedEffect(showAddSheet) { onAddSheetVisible(showAddSheet) }
 
     val cashPositive = state.totalCashAssets.coerceAtLeast(0.0)
@@ -549,14 +554,24 @@ fun AssetsScreen(
                                             )
                                         }
 
-                                        // Inline-text Cash / Stocks / Debt segmented bar (minimum visual weight ensures "負債 5%" never clips)
+                                        // Inline-text Cash / Stocks / Debt segmented bar (masked hides ratios & % cleanly)
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(24.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            if (hasAnyBalance) {
+                                            if (!hasAnyBalance) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        // 沒有資料：淡淡的軌道底色，而不是一圈空框
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
+                                                        // 空的軌道也有一圈細框，淺色背景上才看得出來
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                                )
+                                            } else {
                                                 val barTextFg = if (ext.isDark) ext.brandForest else Color.White
                                                 if (cashPct > 0) {
                                                     Box(
@@ -567,17 +582,20 @@ fun AssetsScreen(
                                                             .background(accentPrimary),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
-                                                        Text(
+                                                        SpoilerText(
                                                             text = "${strings.cash} $cashPct%",
-                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
-                                                            fontWeight = FontWeight.SemiBold,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                                             color = barTextFg,
-                                                            maxLines = 1,
-                                                            softWrap = false,
+                                                            contentAlignment = Alignment.Center,
+                                                            minFontSize = 9.5.sp,
+                                                            moteColor = barTextFg.copy(alpha = 0.88f),
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
                                                         )
                                                     }
                                                 }
                                                 if (stocksPct > 0) {
+                                                    val stocksFg = if (ext.isDark) colors.onSecondary else Color.White
                                                     Box(
                                                         modifier = Modifier
                                                             .weight(animStocksW.coerceAtLeast(1f))
@@ -586,17 +604,20 @@ fun AssetsScreen(
                                                             .background(colors.secondary),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
-                                                        Text(
+                                                        SpoilerText(
                                                             text = "${strings.stocks} $stocksPct%",
-                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (ext.isDark) colors.onSecondary else Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                            color = stocksFg,
+                                                            contentAlignment = Alignment.Center,
+                                                            minFontSize = 9.5.sp,
+                                                            moteColor = stocksFg.copy(alpha = 0.88f),
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
                                                         )
                                                     }
                                                 }
                                                 if (debtPct > 0) {
+                                                    val debtFg = if (ext.isDark) colors.onError else Color.White
                                                     Box(
                                                         modifier = Modifier
                                                             .weight(animDebtW.coerceAtLeast(1f))
@@ -605,26 +626,18 @@ fun AssetsScreen(
                                                             .background(colors.error),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
-                                                        Text(
+                                                        SpoilerText(
                                                             text = "${strings.debt} $debtPct%",
-                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp),
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (ext.isDark) colors.onError else Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                                            color = debtFg,
+                                                            contentAlignment = Alignment.Center,
+                                                            minFontSize = 9.5.sp,
+                                                            moteColor = debtFg.copy(alpha = 0.88f),
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
                                                         )
                                                     }
                                                 }
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(CircleShape)
-                                                        // 沒有資料：淡淡的軌道底色，而不是一圈空框
-                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.06f else 0.07f))
-                                                        // 空的軌道也有一圈細框，淺色背景上才看得出來
-                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
-                                                )
                                             }
                                         }
                                     }

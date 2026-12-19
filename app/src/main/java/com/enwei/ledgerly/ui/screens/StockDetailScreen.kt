@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -150,6 +151,7 @@ fun StockDetailScreen(
     }
     var pickerOpen by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var inspectedNews by remember { mutableStateOf<com.enwei.ledgerly.data.NewsItem?>(null) }
     var showAlertModal by remember { mutableStateOf(false) }
     var showIndicatorModal by remember { mutableStateOf(false) }
 
@@ -1643,10 +1645,18 @@ fun StockDetailScreen(
                         strings.tr("目標警示", "Alerts", "目標アラート"),
                         strings.tabNews,
                     )
+                    val detailFocus = androidx.compose.ui.platform.LocalFocusManager.current
+                    val detailKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                     GlassSegmentedControl(
                         options = tabs,
                         selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it },
+                        onSelect = {
+                            detailFocus.clearFocus(force = true)
+                            detailKeyboard?.hide()
+                            activeKlineMenu = 0
+                            pickerOpen = false
+                            selectedTab = it
+                        },
                     )
                 }
 
@@ -1753,17 +1763,36 @@ fun StockDetailScreen(
                             items(stock.news, key = { it.id }) { item ->
                                 FrostedGlassCard(
                                     shape = RoundedCornerShape(22.dp),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressableScale(
+                                            pressedScale = 0.985f,
+                                            shape = RoundedCornerShape(22.dp),
+                                            haptic = HapticStyle.LIGHT_IMPACT,
+                                            onClick = { inspectedNews = item },
+                                        ),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            text = item.source,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.secondary,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = item.source,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.secondary,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
                                         Text(
                                             text = item.title,
                                             style = MaterialTheme.typography.titleSmall,
@@ -1785,6 +1814,17 @@ fun StockDetailScreen(
                         }
                     }
                 }
+            }
+
+            inspectedNews?.let { article ->
+                com.enwei.ledgerly.ui.components.NewsArticleModalSheet(
+                    article = article,
+                    onDismiss = { inspectedNews = null },
+                    onOpenStockDetail = { sym ->
+                        inspectedNews = null
+                        selectedTicker = sym
+                    },
+                )
             }
 
             if (showIndicatorModal) {

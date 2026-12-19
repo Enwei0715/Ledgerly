@@ -70,7 +70,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -176,6 +178,9 @@ private fun FramelessParticleMoney(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.CenterStart,
+    minFontSize: TextUnit = 10.sp,
+    moteColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val density = LocalDensity.current
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -235,17 +240,16 @@ private fun FramelessParticleMoney(
         remember { mutableStateOf(0f) }
     }
 
-    val moteColor = MaterialTheme.colorScheme.onSurfaceVariant
-
     Box(
         modifier = modifier.onSizeChanged { boxSize = it },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = contentAlignment,
     ) {
         // Hidden layout anchor guarantees 0px shift across all states
         FitText(
             text = text,
             style = style,
             color = color,
+            minFontSize = minFontSize,
             modifier = Modifier.graphicsLayer { alpha = 0f },
         )
 
@@ -254,6 +258,7 @@ private fun FramelessParticleMoney(
                 text = text,
                 style = style,
                 color = color,
+                minFontSize = minFontSize,
                 modifier = Modifier.graphicsLayer { alpha = textAlpha },
             )
         }
@@ -370,6 +375,33 @@ fun iconForKey(key: String): ImageVector = when (key) {
     "car" -> Icons.Rounded.DirectionsCar
     "category", "other" -> Icons.Rounded.Category
     else -> Icons.Rounded.Payments
+}
+
+/**
+ * Displays arbitrary text (balances, percentages, ratios) with a frameless glyph-to-particle
+ * dissolve cloud and 0px layout shift on privacy toggle.
+ */
+@Composable
+fun SpoilerText(
+    text: String,
+    masked: Boolean,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.CenterStart,
+    minFontSize: TextUnit = 10.sp,
+    moteColor: Color = color.copy(alpha = 0.86f),
+) {
+    FramelessParticleMoney(
+        text = text,
+        masked = masked,
+        style = style,
+        color = color,
+        modifier = modifier,
+        contentAlignment = contentAlignment,
+        minFontSize = minFontSize,
+        moteColor = moteColor,
+    )
 }
 
 /**

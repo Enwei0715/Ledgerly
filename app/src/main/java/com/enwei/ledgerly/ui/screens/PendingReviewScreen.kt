@@ -241,6 +241,7 @@ fun PendingReviewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -258,7 +259,7 @@ fun PendingReviewScreen(
                                     color = colors.onSurface,
                                 )
                                 Text(
-                                    text = strings.tr("開啟通知權限後自動辨識消費", "Enable access to auto-detect alerts", "通知へのアクセスを許可すると自動で認識します"),
+                                    text = strings.tr("開啟權限以自動辨識消費", "Enable to auto-detect alerts", "許可すると自動で認識します"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -330,6 +331,8 @@ fun PendingReviewScreen(
                             .clip(CircleShape)
                             .background(if (ext.isDark) colors.surfaceContainerHigh else Color.White),
                     )
+                    val reviewFocus = androidx.compose.ui.platform.LocalFocusManager.current
+                    val reviewKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                     Row(modifier = Modifier.fillMaxSize()) {
                         filterTabs.forEach { (key, label) ->
                             val selected = sourceFilter == key
@@ -345,7 +348,11 @@ fun PendingReviewScreen(
                                         pressedScale = 0.96f,
                                         shape = CircleShape,
                                         haptic = HapticStyle.NONE,
-                                        onClick = { sourceFilter = key },
+                                        onClick = {
+                                            reviewFocus.clearFocus(force = true)
+                                            reviewKeyboard?.hide()
+                                            sourceFilter = key
+                                        },
                                     )
                                     .testTag("review_filter_$key"),
                                 contentAlignment = Alignment.Center,
@@ -411,12 +418,12 @@ fun PendingReviewScreen(
                                     strings.emptyReviewTitle
                                 },
                                 description = if (notifListenerGranted) {
-                                    strings.tr("已啟用通知讀取權限，銀行與電子支付通知將自動辨識匯入。", "Notification access active. Bank and e-wallet alerts will auto-log here.", "通知へのアクセスが有効です。銀行や電子マネーの通知がここに自動で記録されます。")
+                                    strings.tr("銀行與支付通知會自動辨識並顯示於此", "Bank & e-pay alerts appear here automatically.", "銀行や電子決済の通知が自動で表示されます。")
                                 } else {
                                     strings.emptyReviewDesc
                                 },
                                 shimmerHint = if (notifListenerGranted) {
-                                    strings.tr("已啟用通知權限  等待新交易通知", "Permission active  Waiting for transactions", "通知アクセス有効  新しい取引を待っています")
+                                    strings.tr("等待新交易通知…", "Waiting for new alerts…", "新しい通知を待機中…")
                                 } else {
                                     strings.emptyReviewShimmer
                                 },

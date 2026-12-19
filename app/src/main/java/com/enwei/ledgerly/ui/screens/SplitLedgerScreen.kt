@@ -743,7 +743,7 @@ fun SplitLedgerScreen(
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
-                                                        text = strings.tr("已加雲端好友，設定為分帳對象即可同步", "Cloud connected · ready for splits", "クラウド接続済み・割り勘に追加可能"),
+                                                        text = strings.tr("雲端好友 · 可用於分帳", "App friend · ready to split", "アプリ友達・割り勘可能"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = colors.onSurfaceVariant,
                                                         maxLines = 1,

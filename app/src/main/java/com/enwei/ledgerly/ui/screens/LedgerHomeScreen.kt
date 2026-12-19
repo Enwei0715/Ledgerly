@@ -130,10 +130,12 @@ import com.enwei.ledgerly.ui.UiTransaction
 import com.enwei.ledgerly.ui.components.AnimatedMoneyText
 import com.enwei.ledgerly.ui.components.BottomEdgeFadeScrim
 import com.enwei.ledgerly.ui.components.FrostedFlowLoadingCard
+import com.enwei.ledgerly.ui.components.GlassAlertDialog
 import com.enwei.ledgerly.ui.components.GlassModalSheet
 import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.PeriodPickerDrawer
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.TransactionRow
 import com.enwei.ledgerly.ui.components.adaptiveHorizontalPadding
 import com.enwei.ledgerly.ui.components.bottomDockClearance
@@ -176,8 +178,9 @@ fun LedgerHomeScreen(
     onOpenSettings: () -> Unit = {},
     onSaveMonthlyBudget: (Long) -> Unit = {},
     onDeleteTransaction: (UiTransaction) -> Unit,
+    onDeleteSplitGroup: (UiTransaction) -> Unit = onDeleteTransaction,
     onEditTransaction: (UiTransaction) -> Unit = {},
-    onDeleteMany: (List<UiTransaction>) -> Unit = {},
+    onDeleteMany: (List<UiTransaction>, Boolean) -> Unit = { _, _ -> },
     onMakeRecurring: (UiTransaction) -> Unit = {},
     onSetCategoryMany: (List<Long>, Long) -> Unit = { _, _ -> },
     onSetAccountMany: (List<Long>, Long) -> Unit = { _, _ -> },
@@ -203,6 +206,7 @@ fun LedgerHomeScreen(
     // 換頁或打開其他畫面時結束選取，選取列不會蓋在別的畫面上
     LaunchedEffect(isForeground) { if (!isForeground) selectedIds.clear() }
     var batchPick by remember { mutableStateOf(0) } // 1 選分類、2 選帳戶、3 確認刪除
+    var pendingSplitDeleteTx by remember { mutableStateOf<UiTransaction?>(null) }
     var showBudgetSheet by remember { mutableStateOf(false) }
 
     val chevronRotation by animateFloatAsState(
@@ -319,11 +323,19 @@ fun LedgerHomeScreen(
                         }
                     }
 
-                    // 從資產、股市切回帳本：卡片完全展開、回到最上面（不會停在收到一半的狀態而重疊）
+                    // 從資產、股市切回帳本：卡片完全展開、回到最上面，並關閉原本開啟的彈窗與選取狀態
                     LaunchedEffect(isPageActive) {
                         isNestedDragging = false
                         heroCollapseRaw = 0f
-                        if (isPageActive) listState.scrollToItem(0)
+                        if (isPageActive) {
+                            listState.scrollToItem(0)
+                        } else {
+                            periodDrawerOpen = false
+                            selectedIds.clear()
+                            batchPick = 0
+                            showBudgetSheet = false
+                            inspectedTx = null
+                        }
                     }
                     // 新增一筆後：捲到那一天，讓新的那筆出現在畫面上，並短暫亮一下
                     // 只在「剛從記一筆回來」的幾秒內才這樣做：切換月份、背景自動記帳進來時不會把清單拉走
@@ -621,7 +633,6 @@ fun LedgerHomeScreen(
                                                     )
                                                     val budgetLabel = when {
                                                         budgetCap <= 0.0 -> strings.tr("設定預算", "Set Budget", "予算を設定")
-                                                        masked -> strings.tr("預算 $budgetUsedPct%", "Budget $budgetUsedPct%", "予算 $budgetUsedPct%")
                                                         budgetRemaining >= 0.0 -> if (isHomeZh) {
                                                             "預算 $budgetUsedPct%　餘 ${strings.compact(budgetRemaining, false)}"
                                                         } else {
@@ -633,16 +644,28 @@ fun LedgerHomeScreen(
                                                             "Budget $budgetUsedPct%　Over ${strings.compact(-budgetRemaining, false)}"
                                                         }
                                                     }
-                                                    FitText(
-                                                        text = budgetLabel,
-                                                        style = MaterialTheme.typography.labelSmall.tabular,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = if (budgetCap > 0.0 && budgetRemaining < 0.0 && !masked) {
-                                                            colors.error
-                                                        } else {
-                                                            colors.onSurface
-                                                        },
-                                                    )
+                                                    val budgetFg = if (budgetCap > 0.0 && budgetRemaining < 0.0) {
+                                                        colors.error
+                                                    } else {
+                                                        colors.onSurface
+                                                    }
+                                                    if (budgetCap <= 0.0) {
+                                                        FitText(
+                                                            text = budgetLabel,
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = budgetFg,
+                                                        )
+                                                    } else {
+                                                        SpoilerText(
+                                                            text = budgetLabel,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontWeight = FontWeight.Medium),
+                                                            color = budgetFg,
+                                                            contentAlignment = Alignment.Center,
+                                                            moteColor = budgetFg.copy(alpha = 0.80f),
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -658,23 +681,24 @@ fun LedgerHomeScreen(
                                             ),
                                             color = colors.onSurface,
                                         )
-                                        // 本月還能花多少：有設預算、看的是這個月才顯示，一行小字不佔版面
+                                        // 本月還能花多少：有設預算、看的是這個月才顯示，一行小字不佔版面；開啟遮罩時保留高度並遮住金額
                                         val today = java.time.LocalDate.now()
-                                        if (budgetCap > 0.0 && budgetRemaining > 0.0 && !masked && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
+                                        if (budgetCap > 0.0 && budgetRemaining > 0.0 && state.selectedYear == today.year && state.selectedMonth == today.monthValue) {
                                             val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
                                             // 每天可花只顯示整數（無條件捨去，不會多算）
                                             val perDay = kotlin.math.floor(budgetRemaining / daysLeft)
-                                            Text(
+                                            val dailyText = strings.tr(
+                                                "每天約可花 ${strings.compact(perDay, false)}",
+                                                "About ${strings.compact(perDay, false)} a day",
+                                                "1日あたり約 ${strings.compact(perDay, false)}",
+                                            )
+                                            SpoilerText(
                                                 // 剩多少已經寫在右上的預算膠囊裡，這裡只放每天的量
-                                                text = strings.tr(
-                                                    "每天約可花 ${strings.compact(perDay, false)}",
-                                                    "About ${strings.compact(perDay, false)} a day",
-                                                    "1日あたり約 ${strings.compact(perDay, false)}",
-                                                ),
+                                                text = dailyText,
+                                                masked = masked,
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                moteColor = colors.onSurfaceVariant.copy(alpha = 0.82f),
                                                 modifier = Modifier.padding(top = 0.dp, bottom = 2.dp),
                                             )
                                         }
@@ -724,47 +748,49 @@ fun LedgerHomeScreen(
                                                         // 空的軌道也有一圈細框，淺色背景上才看得出來
                                                         .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f), CircleShape),
                                                 )
-                                            }
-                                            if (hasFlowData && spentPct > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(animatedSpentWeight)
-                                                        .fillMaxHeight()
-                                                        .clip(CircleShape)
-                                                        .background(colors.error),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    if (spentPct > 0) {
-                                                        Text(
+                                            } else {
+                                                if (spentPct > 0) {
+                                                    val spentFg = if (ext.isDark) colors.onError else Color.White
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(animatedSpentWeight)
+                                                            .fillMaxHeight()
+                                                            .clip(CircleShape)
+                                                            .background(colors.error),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        SpoilerText(
                                                             text = "${strings.spentLabel} $spentPct%",
-                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (ext.isDark) colors.onError else Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                            color = spentFg,
+                                                            contentAlignment = Alignment.Center,
+                                                            minFontSize = 9.5.sp,
+                                                            moteColor = spentFg.copy(alpha = 0.88f),
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
                                                         )
                                                     }
                                                 }
-                                            }
-                                            if (hasFlowData && savedPct > 0) {
-                                                val remLabel = if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "剩餘 $savedPct%"
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(animatedSavedWeight)
-                                                        .fillMaxHeight()
-                                                        .clip(CircleShape)
-                                                        .background(accentPrimary),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    if (savedPct > 0) {
-                                                        Text(
+                                                if (savedPct > 0) {
+                                                    val remLabel = if (strings.locale == AppLocale.EN_TWD) "Left $savedPct%" else "剩餘 $savedPct%"
+                                                    val remFg = if (ext.isDark) ext.brandForest else Color.White
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(animatedSavedWeight)
+                                                            .fillMaxHeight()
+                                                            .clip(CircleShape)
+                                                            .background(accentPrimary),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        SpoilerText(
                                                             text = remLabel,
-                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (ext.isDark) ext.brandForest else Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                            color = remFg,
+                                                            contentAlignment = Alignment.Center,
+                                                            minFontSize = 9.5.sp,
+                                                            moteColor = remFg.copy(alpha = 0.88f),
+                                                            modifier = Modifier.padding(horizontal = 8.dp),
                                                         )
                                                     }
                                                 }
@@ -1311,53 +1337,106 @@ fun LedgerHomeScreen(
         val picked = state.monthTransactions.filter { it.id in selectedIds }
         // 選取列放在底部（蓋住導覽列的位置），只在尚未打開子彈窗時顯示，避免確認刪除等彈窗後面看到「已選 1 筆」
         if (batchPick == 0) {
+            val popupDensity = LocalDensity.current
             androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
+            CompositionLocalProvider(LocalDensity provides popupDensity) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = themedPanel(1f, 1f).compositeOver(colors.background),
                 shadowElevation = 14.dp,
-                border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.55f)),
+                border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.50f)),
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { selectedIds.clear() }) {
-                        Icon(Icons.Rounded.Close, contentDescription = strings.tr("取消選取", "Cancel", "キャンセル"), tint = colors.onSurfaceVariant)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            strings.tr("已選 ${selectedIds.size} 筆", "${selectedIds.size} selected", "${selectedIds.size} 件選択"),
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accentPrimary,
-                        )
-                        Text(
-                            strings.tr("可再點選其他筆", "Tap to add more", "続けて選択できます"),
-                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1,
-                        )
-                    }
-                    listOf(
-                        Triple(strings.tr("分類", "Category", "分類"), Icons.Rounded.Category, 1),
-                        Triple(strings.tr("帳戶", "Account", "口座"), Icons.Rounded.AccountBalanceWallet, 2),
-                        Triple(strings.tr("刪除", "Delete", "削除"), Icons.Rounded.DeleteOutline, 3),
-                    ).forEach { (label, icon, k) ->
-                        val tint = if (k == 3) colors.error else accentPrimary
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { haptics.tap(); batchPick = k }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            onClick = { selectedIds.clear() },
+                            shape = CircleShape,
+                            color = colors.onSurface.copy(alpha = if (ext.isDark) 0.10f else 0.06f),
+                            modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings.tr("取消選取", "Cancel", "キャンセル"),
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = strings.tr("已選 ${selectedIds.size} 筆", "${selectedIds.size} selected", "${selectedIds.size} 件選択"),
+                            style = MaterialTheme.typography.titleSmall.tabular,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentPrimary,
+                            maxLines = 1,
+                        )
+                        FitText(
+                            text = strings.tr("可再點選其他筆", "Tap to select more", "続けて選択できます"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            Triple(strings.tr("分類", "Category", "分類"), Icons.Rounded.Category, 1),
+                            Triple(strings.tr("帳戶", "Account", "口座"), Icons.Rounded.AccountBalanceWallet, 2),
+                            Triple(strings.tr("刪除", "Delete", "削除"), Icons.Rounded.DeleteOutline, 3),
+                        ).forEach { (label, icon, k) ->
+                            val isDelete = k == 3
+                            val tint = if (isDelete) colors.error else accentPrimary
+                            val pillBg = if (isDelete) {
+                                colors.error.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
+                            } else {
+                                accentPrimary.copy(alpha = if (ext.isDark) 0.15f else 0.10f)
+                            }
+                            Surface(
+                                onClick = { haptics.tap(); batchPick = k },
+                                shape = CircleShape,
+                                color = pillBg,
+                                border = BorderStroke(0.6.dp, tint.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                                    FitText(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tint,
+                                        minFontSize = 10.sp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
         }
         }
         when (batchPick) {
@@ -1445,15 +1524,69 @@ fun LedgerHomeScreen(
                     }
                 }
             }
-            3 -> com.enwei.ledgerly.ui.components.ConfirmDeleteDialog(
-                title = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
-                message = strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。"),
-                onConfirm = {
-                    onDeleteMany(picked)
-                    selectedIds.clear()
-                },
-                onDismiss = { batchPick = 0 },
-            )
+            3 -> {
+                val hasGroupedSplit = picked.any { it.splitGroupCount > 1 }
+                GlassAlertDialog(
+                    onDismissRequest = { batchPick = 0 },
+                    title = {
+                        Text(
+                            text = strings.tr("刪除這 ${selectedIds.size} 筆？", "Delete ${selectedIds.size} entries?", "${selectedIds.size} 件を削除しますか？"),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = if (hasGroupedSplit) {
+                                strings.tr("所選項目包含分帳群組，預設將連同關聯分帳一起刪除。", "Selection includes split entries. Linked split cards will be deleted together by default.", "選択項目に割り勘グループが含まれます。関連する割り勘も一緒に削除されます。")
+                            } else {
+                                strings.tr("刪除後可按「復原」恢復。", "You can undo right after.", "直後なら元に戻せます。")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    },
+                    confirmButton = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    haptics.warning()
+                                    onDeleteMany(picked, true)
+                                    batchPick = 0
+                                    selectedIds.clear()
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Text(
+                                    text = if (hasGroupedSplit) strings.tr("刪除含關聯分帳", "Delete with Split Group", "グループごと削除")
+                                    else strings.tr("確認刪除", "Delete", "削除"),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (hasGroupedSplit) {
+                                TextButton(
+                                    onClick = {
+                                        haptics.warning()
+                                        onDeleteMany(picked, false)
+                                        batchPick = 0
+                                        selectedIds.clear()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(strings.tr("僅刪除所選項目", "Delete Selected Only", "選択項目のみ削除"), color = colors.onSurfaceVariant)
+                                }
+                            }
+                            TextButton(
+                                onClick = { batchPick = 0 },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurfaceVariant)
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -1548,8 +1681,13 @@ fun LedgerHomeScreen(
                     Button(
                         onClick = {
                             haptics.warning()
-                            onDeleteTransaction(tx)
-                            inspectedTx = null
+                            if (tx.splitGroupCount > 1) {
+                                pendingSplitDeleteTx = tx
+                                inspectedTx = null
+                            } else {
+                                onDeleteTransaction(tx)
+                                inspectedTx = null
+                            }
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -1580,6 +1718,57 @@ fun LedgerHomeScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+
+    pendingSplitDeleteTx?.let { target ->
+        GlassAlertDialog(
+            onDismissRequest = { pendingSplitDeleteTx = null },
+            title = {
+                Text(
+                    text = strings.tr("刪除整組分帳？（共 ${target.splitGroupCount} 筆）", "Delete Split Group (${target.splitGroupCount} entries)?", "割り勘グループを削除（全 ${target.splitGroupCount} 件）？"),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            },
+            text = {
+                Text(
+                    text = strings.tr("這筆屬於同一筆分帳的關聯紀錄，預設將整組一起刪除，也可以只刪這一筆。", "This card is part of a split group. You can delete the entire group together or only this card.", "この項目は同じ割り勘に紐づいています。グループ全体またはこの項目のみ削除できます。"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            haptics.warning()
+                            onDeleteSplitGroup(target)
+                            pendingSplitDeleteTx = null
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) {
+                        Text(strings.tr("刪除整組（${target.splitGroupCount} 筆）", "Delete Whole Group (${target.splitGroupCount})", "グループ全体を削除"), fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = {
+                            haptics.warning()
+                            onDeleteTransaction(target)
+                            pendingSplitDeleteTx = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(strings.tr("僅刪除此筆", "Delete This Entry Only", "この項目のみ削除"), color = colors.onSurfaceVariant)
+                    }
+                    TextButton(
+                        onClick = { pendingSplitDeleteTx = null },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(strings.tr("取消", "Cancel", "キャンセル"), color = colors.onSurfaceVariant)
+                    }
+                }
+            },
+        )
     }
 
     if (showBudgetSheet) {

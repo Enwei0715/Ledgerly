@@ -3,7 +3,13 @@ package com.enwei.ledgerly.ui.screens
 import com.enwei.ledgerly.ui.components.FitText
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,8 +31,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -52,6 +61,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -77,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,9 +117,13 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +150,7 @@ import com.enwei.ledgerly.ui.components.LedgerlyEmptyState
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SlimIconCircle
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.adaptiveHorizontalPadding
 import com.enwei.ledgerly.ui.components.bottomDockClearance
 import com.enwei.ledgerly.ui.components.topSafeBarPadding
@@ -170,6 +186,7 @@ fun StocksScreen(
     onImportCsv: (android.net.Uri, (String) -> Unit) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
     /** 更新「我關注的題材」：手機會另外查這些新聞 */
+    isPageActive: Boolean = true,
     onSetNewsTopics: (Set<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -199,8 +216,27 @@ fun StocksScreen(
     var searchQuery by remember { mutableStateOf("") }
     // 點搜尋框和推薦清單以外的地方：收起游標並關掉推薦
     val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val searchCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(3) } // 0 根、1 搜尋框、2 推薦清單
     var searchFocused by remember { mutableStateOf(false) }
+    var stockSearchActive by remember { mutableStateOf(false) }
+    val isStockSearchMode = selectedTab != 2 && (stockSearchActive || searchFocused || searchQuery.isNotBlank())
+    val exitStockSearch: () -> Unit = {
+        searchQuery = ""
+        stockSearchActive = false
+        searchFocusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    BackHandler(enabled = isStockSearchMode) {
+        exitStockSearch()
+    }
+    LaunchedEffect(stockSearchActive) {
+        if (stockSearchActive && selectedTab != 2) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
     var showAddSheet by remember { mutableStateOf(false) }
     var showFeeSheet by remember { mutableStateOf(false) }
     var newsFilter by remember { mutableIntStateOf(0) }
@@ -209,6 +245,15 @@ fun StocksScreen(
     var inspectedNews by remember { mutableStateOf<NewsItem?>(null) }
     var remoteSearchResults by remember { mutableStateOf<List<com.enwei.ledgerly.net.TwData.StockInfo>>(emptyList()) }
     var isSearchingRemote by remember { mutableStateOf(false) }
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive) {
+            exitStockSearch()
+            showAddSheet = false
+            showFeeSheet = false
+            inspectedNews = null
+            showTopicDialog = false
+        }
+    }
 
     LaunchedEffect(searchQuery) {
         val q = searchQuery.trim()
@@ -251,6 +296,22 @@ fun StocksScreen(
             (localMatches + remoteMapped).take(12)
         }
     }
+    val popularStocks = remember(state.stocks) {
+        val existingByCode = state.stocks.associateBy { it.ticker.uppercase() }
+        listOf(
+            Triple("2330", "台積電", "TW"),
+            Triple("0050", "元大台灣50", "TW"),
+            Triple("2317", "鴻海", "TW"),
+            Triple("2454", "聯發科", "TW"),
+            Triple("0056", "元大高股息", "TW"),
+            Triple("AAPL", "Apple", "US"),
+            Triple("NVDA", "NVIDIA", "US"),
+            Triple("TSLA", "Tesla", "US"),
+            Triple("MSFT", "Microsoft", "US"),
+            Triple("7203.T", "Toyota", "JP"),
+            Triple("005930.KS", "Samsung", "KR"),
+        ).map { meta -> meta to existingByCode[meta.first.uppercase()] }
+    }
 
     val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
     val glassPillTint = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.68f)
@@ -274,7 +335,7 @@ fun StocksScreen(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val root = searchCoords[0]
-                            if (searchFocused && root != null && root.isAttached) {
+                            if (searchFocused && root != null && root.isAttached && selectedTab == 2) {
                                 val inside = listOf(searchCoords[1], searchCoords[2]).any { c ->
                                     c != null && c.isAttached && root.localBoundingBoxOf(c).contains(down.position)
                                 }
@@ -368,7 +429,17 @@ fun StocksScreen(
                     .fillMaxSize()
                     .padding(top = topSafe),
             ) {
-                // Screen 1 Proportion Header (exact match with Home header height & pill rhythm)
+                // Screen 1 Proportion Header + Scroll-Collapsible Hero (hidden smoothly in focused stock search mode)
+                val gain = state.portfolioGain
+                val gainColor = if (gain >= 0.0) ext.stockGain else ext.stockLoss
+                val pctStr = String.format("%+.2f%%", state.portfolioGainPct)
+                val gainStr = strings.money(gain, signed = true, masked = masked)
+                AnimatedVisibility(
+                    visible = !isStockSearchMode,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -455,10 +526,6 @@ fun StocksScreen(
                 }
 
                 // Scroll-Collapsible Portfolio Summary Card (morphs smoothly into compact pill on scroll)
-                val gain = state.portfolioGain
-                val gainColor = if (gain >= 0.0) ext.stockGain else ext.stockLoss
-                val pctStr = if (masked) "••%" else String.format("%+.2f%%", state.portfolioGainPct)
-                val gainStr = strings.money(gain, signed = true, masked = masked)
                 val fallbackHeroPx = with(density) { 184.dp.toPx() }
                 val effectiveHeroPx = if (expandedHeroHeightPx > 0) expandedHeroHeightPx.toFloat() else fallbackHeroPx
                 val collapsedPillPx = with(density) { 46.dp.toPx() }
@@ -518,121 +585,128 @@ fun StocksScreen(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Top Row: Portfolio Value label + eye icon | Sync + AI Check pills
+                        // Top Hero Value Header (exact alignment with Home & Assets)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(
-                                    text = strings.portfolioValue,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accentPrimary,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            haptics.toggle()
-                                            onTogglePrivacyMask()
-                                        }
-                                        .padding(4.dp),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = if (masked) strings.show else strings.hide,
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp),
+                                    Text(
+                                        text = strings.portfolioValue,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentPrimary,
                                     )
-                                }
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HeaderGlassPill(
-                                    onClick = { onSyncNews() },
-                                    tint = glassPillTint,
-                                    borderHighlightAlpha = glassBorderAlpha,
-                                    horizontalPadding = 7.dp,
-                                    verticalPadding = 7.dp,
-                                    haptic = HapticStyle.NONE,
-                                ) {
-                                    if (state.isSyncing) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 1.8.dp,
-                                            color = accentPrimary,
-                                        )
-                                    } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                haptics.toggle()
+                                                onTogglePrivacyMask()
+                                            }
+                                            .padding(4.dp),
+                                    ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = "Sync",
-                                            tint = accentPrimary,
+                                            imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (masked) strings.show else strings.hide,
+                                            tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
                                 }
+                                AnimatedMoneyText(
+                                    amount = state.portfolioMarketValue,
+                                    masked = masked,
+                                    style = MaterialTheme.typography.displaySmall.tabular.copy(
+                                        fontSize = 26.sp,
+                                        lineHeight = 30.sp,
+                                    ),
+                                    color = colors.onSurface,
+                                )
+                            }
 
-                                HeaderGlassPill(
-                                    onClick = onOpenAiReport,
-                                    tint = accentPrimary,
-                                    borderHighlightAlpha = glassBorderAlpha * 0.7f,
-                                    horizontalPadding = 10.dp,
-                                    verticalPadding = 5.dp,
-                                    haptic = HapticStyle.NONE,
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = strings.aiCheck,
-                                        tint = accentOnPrimary,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Text(
-                                        text = strings.aiCheck,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accentOnPrimary,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                    HeaderGlassPill(
+                                        onClick = { onSyncNews() },
+                                        tint = glassPillTint,
+                                        borderHighlightAlpha = glassBorderAlpha,
+                                        horizontalPadding = 7.dp,
+                                        verticalPadding = 7.dp,
+                                        haptic = HapticStyle.NONE,
+                                    ) {
+                                        if (state.isSyncing) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(12.dp),
+                                                strokeWidth = 1.8.dp,
+                                                color = accentPrimary,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Sync",
+                                                tint = accentPrimary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+
+                                    HeaderGlassPill(
+                                        onClick = onOpenAiReport,
+                                        tint = accentPrimary,
+                                        borderHighlightAlpha = glassBorderAlpha * 0.7f,
+                                        horizontalPadding = 10.dp,
+                                        verticalPadding = 5.dp,
+                                        haptic = HapticStyle.NONE,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = strings.aiCheck,
+                                            tint = accentOnPrimary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = strings.aiCheck,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentOnPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = gainColor.copy(alpha = if (ext.isDark) 0.16f else 0.11f),
+                                    border = BorderStroke(0.65.dp, gainColor.copy(alpha = if (ext.isDark) 0.36f else 0.30f)),
+                                ) {
+                                    SpoilerText(
+                                        text = pctStr,
+                                        masked = masked,
+                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
+                                        color = gainColor,
+                                        contentAlignment = Alignment.Center,
+                                        moteColor = gainColor.copy(alpha = 0.88f),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     )
                                 }
-                            }
-                        }
-
-                        // Full-width Hero Value (supports 8-digit 10M+ values cleanly) + % return badge
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AnimatedMoneyText(
-                                amount = state.portfolioMarketValue,
-                                masked = masked,
-                                style = MaterialTheme.typography.displaySmall.tabular.copy(
-                                    fontSize = 26.sp,
-                                    lineHeight = 30.sp,
-                                ),
-                                color = colors.onSurface,
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = gainColor.copy(alpha = if (ext.isDark) 0.16f else 0.11f),
-                                border = BorderStroke(0.65.dp, gainColor.copy(alpha = if (ext.isDark) 0.36f else 0.30f)),
-                            ) {
-                                Text(
-                                    text = pctStr,
-                                    style = MaterialTheme.typography.labelSmall.tabular,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = gainColor,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                )
                             }
                         }
 
@@ -717,7 +791,7 @@ fun StocksScreen(
                                     val pct = ((stock.marketValue.coerceAtLeast(0.0) / totalHoldVal) * 100.0).roundToInt()
                                     if (pct > 0) {
                                         val pair = pillPalette[idx]
-                                        add(Triple(if (masked) stock.ticker else "${stock.ticker} $pct%", pct.toFloat().coerceAtLeast(26f), pair))
+                                        add(Triple("${stock.ticker} $pct%", pct.toFloat().coerceAtLeast(26f), pair))
                                     }
                                 }
                                 if (state.holdings.size > 2 && otherPct > 0) {
@@ -734,9 +808,6 @@ fun StocksScreen(
                                 ) {
                                     segments.forEach { (label, weightVal, colorPair) ->
                                         val (bg, fg) = colorPair
-                                        val parts = label.split(" ", limit = 2)
-                                        val segName = parts.getOrElse(0) { label }
-                                        val segPct = parts.getOrNull(1).orEmpty()
                                         Box(
                                             modifier = Modifier
                                                 .weight(weightVal.coerceAtLeast(32f))
@@ -745,30 +816,16 @@ fun StocksScreen(
                                                 .background(bg),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Text(
-                                                    text = segName,
-                                                    style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp),
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = fg,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                                if (segPct.isNotEmpty()) {
-                                                    Text(
-                                                        text = segPct,
-                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 9.5.sp),
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = fg.copy(alpha = 0.80f),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                }
-                                            }
+                                            SpoilerText(
+                                                text = label,
+                                                masked = masked,
+                                                style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                                color = fg,
+                                                contentAlignment = Alignment.Center,
+                                                minFontSize = 9.sp,
+                                                moteColor = fg.copy(alpha = 0.88f),
+                                                modifier = Modifier.padding(horizontal = 8.dp),
+                                            )
                                         }
                                     }
                                 }
@@ -846,11 +903,13 @@ fun StocksScreen(
                                         style = MaterialTheme.typography.titleSmall.tabular,
                                         color = colors.onSurface,
                                     )
-                                    Text(
+                                    SpoilerText(
                                         text = pctStr,
-                                        style = MaterialTheme.typography.labelSmall.tabular,
-                                        fontWeight = FontWeight.SemiBold,
+                                        masked = masked,
+                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
                                         color = gainColor,
+                                        contentAlignment = Alignment.CenterEnd,
+                                        moteColor = gainColor.copy(alpha = 0.88f),
                                     )
                                 }
                             }
@@ -859,8 +918,18 @@ fun StocksScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
+                }
+                } // end collapsible header + portfolio card
 
-                // Compact 42dp Frosted Search Bar
+                // Compact 42dp Frosted Search Bar (tap enters focused top-anchored search mode above keyboard)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad)
+                        .padding(top = if (isStockSearchMode) 6.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 LiquidGlassSurface(
                     shape = CircleShape,
                     tint = glassCardTint,
@@ -869,9 +938,16 @@ fun StocksScreen(
                     shadowElevation = 2.dp,
                     modifier = Modifier
                         .onGloballyPositioned { searchCoords[1] = it }
-                        .fillMaxWidth()
-                        .padding(horizontal = hPad)
-                        .height(42.dp),
+                        .weight(1f)
+                        .height(44.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (selectedTab != 2) stockSearchActive = true
+                            searchFocusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
                 ) {
                     Row(
                         modifier = Modifier
@@ -903,12 +979,13 @@ fun StocksScreen(
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                                 cursorBrush = SolidColor(accentPrimary),
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { f ->
-                                    val was = searchFocused
-                                    searchFocused = f.isFocused
-                                    // 離開搜尋框就關掉推薦（新聞分頁的關鍵字篩選保留）
-                                    if (was && !f.isFocused && selectedTab != 2) searchQuery = ""
-                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                                    .onFocusChanged { f ->
+                                        searchFocused = f.isFocused
+                                        if (f.isFocused && selectedTab != 2) stockSearchActive = true
+                                    },
                             )
                         }
                         if (searchQuery.isNotBlank()) {
@@ -929,105 +1006,201 @@ fun StocksScreen(
                         }
                     }
                 }
-
-                if (searchQuery.isNotBlank() && selectedTab != 2 && (mergedSearchResults.isNotEmpty() || isSearchingRemote)) {
-                    Spacer(Modifier.height(8.dp))
-                    LiquidGlassSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        // 跟其他卡片同一種中性玻璃（以前是寫死的深綠色）
-                        tint = if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.72f),
-                        blurRadius = 26.dp,
-                        shadowElevation = 6.dp,
-                        showGlossyHighlight = false,
-                        modifier = Modifier.onGloballyPositioned { searchCoords[2] = it }
-                            .fillMaxWidth()
-                            .padding(horizontal = hPad),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 320.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(6.dp),
-                        ) {
-                            if (isSearchingRemote && mergedSearchResults.isEmpty()) {
-                                AppIconFlowLoader(
-                                    caption = strings.tr("搜尋台 / 美 / 日 / 韓股市場中…", "Searching TW / US / JP / KR…", "台湾／米国／日本／韓国を検索中…"),
-                                    compact = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                )
+                AnimatedVisibility(visible = isStockSearchMode) {
+                    Text(
+                        text = strings.tr("取消", "Cancel", "キャンセル"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentPrimary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.tap()
+                                exitStockSearch()
                             }
-                            mergedSearchResults.forEach { (meta, existing) ->
-                                val (code, name, mkt) = meta
-                                Row(
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
+                }
+                }
+
+                if (isStockSearchMode) {
+                    val displayResults = if (searchQuery.isBlank()) popularStocks else mergedSearchResults
+                    val resultsScroll = rememberScrollState()
+                    val moreResultsScope = androidx.compose.runtime.rememberCoroutineScope()
+                    val imeBottomDp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    val searchBottomPad = if (imeBottomDp > 40.dp) imeBottomDp + 10.dp else bottomClearance
+                    val moreHintAlpha by animateFloatAsState(
+                        if (resultsScroll.canScrollForward && resultsScroll.value < 40) 1f else 0f,
+                        label = "stock_search_more_hint",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .onGloballyPositioned { searchCoords[2] = it }
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = searchBottomPad)
+                            .verticalScrollbar(resultsScroll, outset = 0.dp, endInset = 2.dp),
+                    ) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            tint = if (ext.isDark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.68f),
+                            blurRadius = 26.dp,
+                            borderHighlightAlpha = glassBorderAlpha,
+                            shadowElevation = if (ext.isDark) 4.dp else 8.dp,
+                            showGlossyHighlight = false,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = hPad),
+                        ) {
+                            Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 6.dp, start = 6.dp, end = 6.dp)) {
+                                if (displayResults.isNotEmpty()) {
+                                    Text(
+                                        text = if (searchQuery.isBlank()) {
+                                            strings.tr("熱門推薦 · 共 ${displayResults.size} 檔", "Popular · ${displayResults.size}", "人気 · ${displayResults.size}件")
+                                        } else {
+                                            strings.tr("搜尋結果 · 共 ${displayResults.size} 筆", "Results · ${displayResults.size}", "検索結果 · ${displayResults.size}件")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            searchQuery = ""
-                                            onOpenStockDetail(code)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .fillMaxSize()
+                                        .verticalEdgeFeather(
+                                            topFade = 6.dp,
+                                            bottomFade = 32.dp,
+                                            fadeTop = resultsScroll.canScrollBackward,
+                                            fadeBottom = resultsScroll.canScrollForward,
+                                        )
+                                        .verticalScroll(resultsScroll),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
-                                        ) {
-                                            Text(
-                                                text = mkt,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accentPrimary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                        FitText(
-                                            text = "$code $name",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurface,
+                                    if (isSearchingRemote && mergedSearchResults.isEmpty()) {
+                                        AppIconFlowLoader(
+                                            caption = strings.tr("搜尋台 / 美 / 日 / 韓股市場中…", "Searching TW / US / JP / KR…", "台湾／米国／日本／韓国を検索中…"),
+                                            compact = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
                                         )
                                     }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (existing != null && existing.price > 0.0) {
-                                            Text(
-                                                text = stockPriceText(existing, strings),
-                                                style = MaterialTheme.typography.labelLarge.tabular,
-                                                color = colors.onSurface,
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                haptics.toggle()
-                                                onToggleWatchlist(code)
-                                            },
-                                            modifier = Modifier.size(30.dp),
+                                    displayResults.forEach { (meta, existing) ->
+                                        val (code, name, mkt) = meta
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    haptics.tap()
+                                                    exitStockSearch()
+                                                    onOpenStockDetail(code)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Icon(
-                                                imageVector = if (existing?.isWatchlist == true) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                                contentDescription = "Watchlist",
-                                                tint = if (existing?.isWatchlist == true) accentPrimary else colors.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
+                                                ) {
+                                                    Text(
+                                                        text = mkt,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = accentPrimary,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                                FitText(
+                                                    text = "$code $name",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colors.onSurface,
+                                                )
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (existing != null && existing.price > 0.0) {
+                                                    Text(
+                                                        text = stockPriceText(existing, strings),
+                                                        style = MaterialTheme.typography.labelLarge.tabular,
+                                                        color = colors.onSurface,
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        haptics.toggle()
+                                                        onToggleWatchlist(code)
+                                                    },
+                                                    modifier = Modifier.size(30.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (existing?.isWatchlist == true) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                        contentDescription = "Watchlist",
+                                                        tint = if (existing?.isWatchlist == true) accentPrimary else colors.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
+                                    Spacer(Modifier.height(28.dp))
+                                }
+                                if (resultsScroll.maxValue > 0 && moreHintAlpha > 0.01f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 8.dp)
+                                            .graphicsLayer { alpha = moreHintAlpha },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = glassPillTint,
+                                            border = BorderStroke(0.6.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
+                                            modifier = Modifier.pressableScale(
+                                                pressedScale = 0.95f,
+                                                shape = CircleShape,
+                                                haptic = HapticStyle.NONE,
+                                                onClick = { moreResultsScope.launch { resultsScroll.animateScrollTo(resultsScroll.maxValue) } },
+                                            ),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = strings.tr("下方還有更多標的", "More below", "下にさらに表示"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                    contentDescription = null,
+                                                    tint = colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 }
                             }
                         }
                     }
-                }
+                } else {
 
                 Spacer(Modifier.height(10.dp))
 
@@ -1087,7 +1260,13 @@ fun StocksScreen(
                                             pressedScale = 0.96f,
                                             shape = CircleShape,
                                             haptic = HapticStyle.TOGGLE,
-                                            onClick = { selectedTab = index },
+                                            onClick = {
+                                                searchFocusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                                stockSearchActive = false
+                                                if (index != 2) searchQuery = ""
+                                                selectedTab = index
+                                            },
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1433,6 +1612,7 @@ fun StocksScreen(
                         }
                     }
                 }
+                } // end normal tabs + list mode
             }
 
             BottomEdgeFadeScrim(
@@ -1444,147 +1624,11 @@ fun StocksScreen(
     }
 
     inspectedNews?.let { article ->
-        GlassModalSheet(
-            onDismissRequest = { inspectedNews = null },
-        ) {
-            val publishedDate = remember(article.epochSec) {
-                if (article.epochSec > 0L) {
-                    java.time.Instant.ofEpochSecond(article.epochSec)
-                        .atZone(java.time.ZoneId.systemDefault())
-                        .toLocalDate()
-                        .toString()
-                } else ""
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.secondaryContainer,
-                        ) {
-                            Text(
-                                text = article.source.ifBlank { if (article.local) "TW" else "Global" },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                        if (article.theme.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    text = article.theme,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                    if (publishedDate.isNotBlank()) {
-                        Text(
-                            text = publishedDate,
-                            style = MaterialTheme.typography.labelSmall.tabular,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Text(
-                    text = article.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                )
-
-                if (article.note.isNotBlank()) {
-                    FrostedGlassCard(
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = strings.tr("AI 重點摘要", "AI Takeaway", "AI 要点"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (ext.isDark) ext.brandLime else colors.secondary,
-                            )
-                            Text(
-                                text = article.note,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurface,
-                            )
-                        }
-                    }
-                }
-
-                val fullBody = article.content.ifBlank { article.note }
-                if (fullBody.isNotBlank()) {
-                    Text(
-                        text = fullBody,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-
-                if (article.symbols.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        article.symbols.take(5).forEach { ticker ->
-                            GlassFilterPill(
-                                label = ticker,
-                                selected = false,
-                                onClick = {
-                                    inspectedNews = null
-                                    onOpenStockDetail(ticker)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                if (article.url.isNotBlank()) {
-                    Button(
-                        onClick = {
-                            haptics.confirm()
-                            runCatching {
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.url)))
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (ext.isDark) ext.brandLime else ext.brandForest,
-                            contentColor = if (ext.isDark) ext.brandForest else Color.White,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.tr("開啟原文報導", "Open Full Article", "元の記事を開く"))
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-        }
+        com.enwei.ledgerly.ui.components.NewsArticleModalSheet(
+            article = article,
+            onDismiss = { inspectedNews = null },
+            onOpenStockDetail = onOpenStockDetail,
+        )
     }
 
     if (showAddSheet) {
@@ -2358,9 +2402,8 @@ private fun StockAddSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScrollbar(formScroll, endInset = 0.dp)
-                    .verticalScroll(formScroll)
-                    .padding(end = 10.dp),
+                    .verticalScrollbar(formScroll, outset = 20.dp, endInset = 2.dp)
+                    .verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 com.enwei.ledgerly.ui.components.AccountFormField(
@@ -2373,6 +2416,12 @@ private fun StockAddSheet(
                 )
                 if (suggestions.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = 0.05f), fieldShape)) {
+                        Text(
+                            text = strings.tr("推薦標的 · 共 ${suggestions.size} 筆", "Suggested · ${suggestions.size}", "候補 · ${suggestions.size}件"),
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp),
+                        )
                         suggestions.forEach { st ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable {

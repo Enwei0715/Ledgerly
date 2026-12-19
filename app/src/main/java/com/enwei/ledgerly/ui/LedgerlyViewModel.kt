@@ -37,11 +37,15 @@ import com.enwei.ledgerly.data.TxnEntity
 import com.enwei.ledgerly.data.TxnSource
 import com.enwei.ledgerly.data.TxnStatus
 import com.enwei.ledgerly.data.TxnType
+import com.enwei.ledgerly.data.DebtKind
+import com.enwei.ledgerly.data.TxnLabels
+import com.enwei.ledgerly.data.advGroupPrefix
 import com.enwei.ledgerly.data.debtPerson
 import com.enwei.ledgerly.data.deleteSplitRows
 import com.enwei.ledgerly.data.recordDebtMove
 import com.enwei.ledgerly.data.refreshNews
 import com.enwei.ledgerly.data.saveWithSplits
+import com.enwei.ledgerly.data.splitGroupOf
 import com.enwei.ledgerly.data.splitParent
 import com.enwei.ledgerly.data.splitsOf
 import com.enwei.ledgerly.data.toLocalDate
@@ -97,6 +101,7 @@ data class UiTransaction(
     val dateIso: String,
     val timeText: String,
     val iconKey: String,
+    val splitGroupCount: Int = 1,
 )
 
 /** 新增股票交易表單的內容（買進或賣出）。fee / tax 為 null 時依手續費設定自動計算。 */
@@ -368,11 +373,38 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun mergeNewerServerReport(cur: DailyReport?, serverRep: DailyReport?): DailyReport? {
+        if (serverRep == null) return cur
+        if (cur == null) return serverRep
+        return when {
+            serverRep.day > cur.day -> serverRep
+            serverRep.day == cur.day && serverRep.createdAt > cur.createdAt && cur.picks.isEmpty() -> serverRep
+            else -> cur
+        }
+    }
+
+    private fun cachedServerReport(appCtx: Context, itemCount: Int): DailyReport? {
+        return FeedClient.cached(appCtx).report?.report?.let { r ->
+            DailyReport(
+                createdAt = r.createdAt,
+                day = runCatching { LocalDate.parse(r.day).toEpochDay() }.getOrDefault(LocalDate.now().toEpochDay()),
+                newsCount = itemCount,
+                trend = r.outlook,
+                summary = r.summary,
+                themes = r.themes,
+                keyNews = r.keyNews.map { KeyNews(it.id, it.why) },
+                checklist = r.overview,
+                outlook = r.outlook,
+            )
+        }
+    }
+
     private suspend fun loadNewsData(): UiNewsData {
         val store = newsDataset.load()
+        val serverRep = withContext(Dispatchers.IO) { cachedServerReport(getApplication(), store.items.size) }
         return UiNewsData(
             items = store.items,
-            report = store.report,
+            report = mergeNewerServerReport(store.report, serverRep),
             overview = store.overview,
             digests = store.digests.values.toList().sortedByDescending { it.day },
             lastSyncMs = store.lastCollect,
@@ -443,7 +475,22 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         catMap: Map<Long, CategoryEntity>,
         loanIds: Set<Long>,
         debtMoves: Map<Long, com.enwei.ledgerly.data.DebtMove>,
-    ): List<UiTransaction> = txns.map { t ->
+    ): List<UiTransaction> {
+        val idSet = txns.mapTo(HashSet()) { it.id }
+        val splitKidsCount = HashMap<Long, Int>()
+        val advGroupCounts = HashMap<String, Int>()
+        txns.forEach { t ->
+            val ek = t.externalKey
+            if (ek?.startsWith("SPLIT:") == true) {
+                val pid = ek.removePrefix("SPLIT:").substringBefore(':').toLongOrNull()
+                if (pid != null) splitKidsCount[pid] = (splitKidsCount[pid] ?: 0) + 1
+            } else {
+                advGroupPrefix(ek)?.let { grp ->
+                    advGroupCounts[grp] = (advGroupCounts[grp] ?: 0) + 1
+                }
+            }
+        }
+        return txns.map { t ->
         val ldt = Instant.ofEpochMilli(t.date).atZone(zone)
         val dateIso = ldt.toLocalDate().format(dateFmt)
         val timeStr = ldt.toLocalTime().format(timeFmt)
@@ -470,11 +517,21 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
         val srcAcc = t.accountId?.let { accMap[it] }
         val dstAcc = t.toAccountId?.let { accMap[it] }
+        val isIncomingSplit = isIou && t.merchant?.startsWith("代收") == true
+        val whoName = if (debtMove != null) accMap[debtMove.personId]?.name.orEmpty() else ""
+        val cleanMerch = t.merchant
+            ?.removePrefix("代墊：")
+            ?.removePrefix("代收：")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !TxnLabels.isSystem(it) && it != whoName }
 
         val title = when {
             debtMove != null -> {
-                val who = accMap[debtMove.personId]?.name ?: ""
-                debtMove.sentence(who)
+                if ((debtMove.kind == DebtKind.ADVANCE || isIncomingSplit) && cleanMerch != null && whoName.isNotBlank()) {
+                    "$cleanMerch · $whoName"
+                } else {
+                    debtMove.sentence(whoName)
+                }
             }
             !t.merchant.isNullOrBlank() -> t.merchant!!
             t.type == TxnType.TRANSFER -> "${srcAcc?.name ?: ""} → ${dstAcc?.name ?: ""}".trim(' ', '→')
@@ -482,11 +539,21 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             else -> catSub
         }
 
-        val isOwed = debtMove?.let { !it.settles && it.kind != com.enwei.ledgerly.data.DebtKind.BORROW }
+        val isOwed = debtMove?.let { !it.settles && it.kind != DebtKind.BORROW }
             ?: (t.toAccountId in loanIds)
         val assetIncreases = debtMove?.let {
-            it.kind == com.enwei.ledgerly.data.DebtKind.COLLECT || it.kind == com.enwei.ledgerly.data.DebtKind.BORROW
+            it.kind == DebtKind.COLLECT || it.kind == DebtKind.BORROW
         } ?: (isIou && t.accountId in loanIds && t.toAccountId !in loanIds)
+
+        val splitCount = when {
+            t.externalKey?.startsWith("SPLIT:") == true -> {
+                val pid = t.externalKey.removePrefix("SPLIT:").substringBefore(':').toLongOrNull()
+                val kids = pid?.let { splitKidsCount[it] } ?: 0
+                if (pid != null && pid in idSet) kids + 1 else kids.coerceAtLeast(1)
+            }
+            (splitKidsCount[t.id] ?: 0) > 0 -> (splitKidsCount[t.id] ?: 0) + 1
+            else -> advGroupPrefix(t.externalKey)?.let { advGroupCounts[it] } ?: 1
+        }
 
         UiTransaction(
             id = t.id,
@@ -497,17 +564,19 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             isOwedToYou = isOwed,
             iouAssetIncreases = assetIncreases,
             categoryMain = catMain,
-            categorySub = if (isIou) (debtMove?.kind?.label ?: "往來") else catSub,
+            categorySub = if (isIou) (if (isIncomingSplit) "代收" else debtMove?.kind?.label ?: "往來") else catSub,
             accountId = t.accountId,
             accountName = srcAcc?.name ?: "未指定帳戶",
             toAccountOrContact = dstAcc?.name.orEmpty(),
             note = t.note.orEmpty(),
-            merchantLocation = t.merchant.orEmpty(),
+            merchantLocation = cleanMerch ?: t.merchant.orEmpty(),
             district = "",
             dateIso = dateIso,
             timeText = timeStr,
             iconKey = iconKeyForCategory(catSub, kindStr),
+            splitGroupCount = splitCount,
         )
+    }
     }
 
     private val computedStateFlow: kotlinx.coroutines.flow.Flow<LedgerlyUiState> = combine(
@@ -1085,6 +1154,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val newDate = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date
                 val oldSplits = repo.splitsOf(existing)
                 if (oldSplits.isNotEmpty()) repo.deleteSplitRows(oldSplits)
+                val advSiblings = repo.splitGroupOf(existing).filter { it.id != existing.id }
+                if (advSiblings.isNotEmpty()) repo.deleteSplitRows(advSiblings)
                 val savedId = repo.saveTxn(
                     existing.copy(
                         type = type,
@@ -1095,6 +1166,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                         merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
                         note = note.trim().takeIf { it.isNotEmpty() },
                         date = newDate,
+                        externalKey = existing.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
                     ),
                 )
                 if (manualLat != null && manualLon != null) {
@@ -1260,17 +1332,51 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** 批次刪除：回傳刪掉的原始資料，給「復原」用 */
-    fun deleteTransactions(ids: Collection<Long>, onDeleted: (List<TxnEntity>) -> Unit = {}) {
+    /** 刪除整組分帳，並回傳已刪除的群組清單給「復原」用。 */
+    fun deleteSplitGroup(id: Long, onDeleted: (List<TxnEntity>) -> Unit = {}) {
         viewModelScope.launch {
-            val gone = ids.mapNotNull { repo.getTxn(it) }
-            gone.forEach { repo.deleteTxn(it.id) }
-            onDeleted(gone)
+            val gone = repo.deleteSplitGroup(id)
+            if (gone.isNotEmpty()) onDeleted(gone)
+        }
+    }
+
+    /** 批次刪除：預設連同關聯分帳一起刪除（[includeSplitGroups] 為 false 時僅刪所選）。 */
+    fun deleteTransactions(
+        ids: Collection<Long>,
+        includeSplitGroups: Boolean = true,
+        onDeleted: (List<TxnEntity>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val targets = if (includeSplitGroups) {
+                val all = LinkedHashMap<Long, TxnEntity>()
+                ids.mapNotNull { repo.getTxn(it) }.forEach { root ->
+                    repo.splitGroupOf(root).forEach { m -> all[m.id] = m }
+                }
+                all.values.toList()
+            } else {
+                ids.mapNotNull { repo.getTxn(it) }
+            }
+            if (targets.isEmpty()) return@launch
+            if (includeSplitGroups) {
+                val done = HashSet<Long>()
+                ids.forEach { id ->
+                    if (id !in done) {
+                        repo.deleteSplitGroup(id).forEach { done += it.id }
+                    }
+                }
+            } else {
+                targets.forEach { repo.deleteTxn(it.id) }
+            }
+            onDeleted(targets)
         }
     }
 
     fun restoreTransactions(list: List<TxnEntity>) {
-        viewModelScope.launch { list.forEach { repo.restoreTxn(it) } }
+        viewModelScope.launch { repo.restoreGroup(list) }
+    }
+
+    fun restoreTransactionGroup(list: List<TxnEntity>) {
+        viewModelScope.launch { repo.restoreGroup(list) }
     }
 
     /** 批次改分類（轉帳不改）／改帳戶 */
@@ -1430,25 +1536,41 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
 
         if (t.type == TxnType.TRANSFER && t.externalKey?.startsWith("ADV:") == true) {
-            val isExpAdv = t.toAccountId in loanIds
-            val friendId = if (isExpAdv) t.toAccountId else t.accountId
-            val assetId = if (isExpAdv) t.accountId else t.toAccountId
-            val friendName = friendId?.let { accMap[it]?.name }.orEmpty()
+            val group = repo.splitGroupOf(t).sortedBy { it.id }
+            val lead = group.firstOrNull() ?: t
+            val isExpAdv = lead.toAccountId in loanIds
+            val totalMinor = group.sumOf { it.amount }
+            val friendShares = group.mapNotNull { row ->
+                val fid = if (isExpAdv) row.toAccountId else row.accountId
+                accMap[fid]?.name?.let { it to row.amount }
+            }
+            val assetId = if (isExpAdv) lead.accountId else lead.toAccountId
+            val equalEach = if (friendShares.isNotEmpty()) {
+                com.enwei.ledgerly.core.SplitCalc.equalPayerCovers(totalMinor, friendShares.size).first
+            } else 0L
+            val customMap = buildMap {
+                if (friendShares.isNotEmpty()) {
+                    put("\u0000me", "0")
+                    if (friendShares.any { it.second != equalEach }) {
+                        friendShares.forEach { (n, m) -> put(n, (m / 100L).toString()) }
+                    }
+                }
+            }
             return@withContext QuickAddSeed(
                 mode = if (isExpAdv) "Expense" else "Income",
-                merchant = t.merchant?.removePrefix("代墊：")?.removePrefix("代收：").orEmpty(),
-                amount = fmtAmount(t.amount),
+                merchant = lead.merchant?.removePrefix("代墊：")?.removePrefix("代收：").orEmpty(),
+                amount = fmtAmount(totalMinor),
                 catMain = catMainStr,
                 catSub = catSubStr,
-                editTxId = t.id,
+                editTxId = lead.id,
                 accountName = assetId?.let { accMap[it]?.name }.orEmpty(),
                 dateIso = dateIso,
                 timeText = timeText,
-                note = t.note.orEmpty(),
-                splitOn = friendName.isNotBlank(),
-                splitFriends = listOfNotNull(friendName.takeIf { it.isNotBlank() }),
+                note = lead.note.orEmpty(),
+                splitOn = friendShares.isNotEmpty(),
+                splitFriends = friendShares.map { it.first }.distinct(),
                 splitPayer = null,
-                splitCustom = if (friendName.isNotBlank()) mapOf("\u0000me" to "0") else emptyMap(),
+                splitCustom = customMap,
             )
         }
 
@@ -1974,25 +2096,13 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                         repo.refreshNews(newsDataset, onStep = { step -> lastStep = step })
                     }
                 }
-                // 若本地尚未有個人化 AI 報告，補入伺服器最新公共每日報告
+                // 同步伺服器最新公共每日報告（若比本地報告新就覆蓋，避免永遠卡在舊報告日期）
                 val curStore = newsDataset.load()
-                if (curStore.report == null) {
-                    val cached = withContext(Dispatchers.IO) { FeedClient.cached(appCtx) }
-                    val rep = cached.report?.report?.let { r ->
-                        DailyReport(
-                            createdAt = r.createdAt,
-                            day = runCatching { LocalDate.parse(r.day).toEpochDay() }.getOrDefault(LocalDate.now().toEpochDay()),
-                            newsCount = curStore.items.size,
-                            trend = r.outlook,
-                            summary = r.summary,
-                            themes = r.themes,
-                            keyNews = r.keyNews.map { KeyNews(it.id, it.why) },
-                            checklist = r.overview,
-                            outlook = r.outlook,
-                        )
-                    }
-                    if (rep != null) {
-                        newsDataset.update { cur -> cur.copy(report = cur.report ?: rep) }
+                val rep = withContext(Dispatchers.IO) { cachedServerReport(appCtx, curStore.items.size) }
+                if (rep != null && mergeNewerServerReport(curStore.report, rep) != curStore.report) {
+                    newsDataset.update { cur ->
+                        val next = mergeNewerServerReport(cur.report, rep)
+                        if (next != cur.report) cur.copy(report = next) else cur
                     }
                 }
                 newsState.value = loadNewsData()

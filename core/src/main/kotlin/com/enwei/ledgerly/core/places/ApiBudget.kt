@@ -10,6 +10,8 @@ enum class PaidApi(val daily: Int, val monthly: Int, val label: String) {
     MAPBOX_TILES(1_500, 20_000, "Mapbox 底圖"),
     /** 帳理內建的 Google 金鑰（另外計算，同時也計入該次的名稱／附近搜尋） */
     GOOGLE_BUILTIN(20, 300, "Google 內建查詢"),
+    /** 登入 Google 後經 Cloudflare Worker 代查（嚴格每日每帳號與全站月限額內使用） */
+    GOOGLE_SERVER_PROXY(5, 80, "Google 雲端地點查詢"),
 }
 
 object ApiBudget {
