@@ -307,15 +307,19 @@ fun StatisticsMapScreen(
         }
     }
 
-    val samples = remember(state.monthTransactions) {
+    val samples = remember(activeTransactions) {
         PlaceHints.samples(ctx).associateBy { it.txnId }
     }
-    val merchantPins = remember(state.monthTransactions) { PlaceHints.merchantPins() }
-    val merchantGeo = remember(state.monthTransactions) { PlaceHints.merchantGeo() }
+    val merchantPins = remember(activeTransactions) { PlaceHints.merchantPins() }
+    val merchantGeo = remember(activeTransactions) { PlaceHints.merchantGeo() }
 
     fun coordsFor(t: com.enwei.ledgerly.ui.UiTransaction): Pair<Double, Double>? {
         fun valid(p: Pair<Double, Double>?): Pair<Double, Double>? =
-            p?.takeIf { (la, lo) -> la.isFinite() && lo.isFinite() && la in -90.0..90.0 && lo in -180.0..180.0 }
+            p?.takeIf { (la, lo) ->
+                la.isFinite() && lo.isFinite() &&
+                    la in -90.0..90.0 && lo in -180.0..180.0 &&
+                    !(abs(la) < 0.0001 && abs(lo) < 0.0001)
+            }
         val m = t.merchantLocation.trim()
         if (m.isNotBlank()) {
             valid(merchantPins[m])?.let { return it }

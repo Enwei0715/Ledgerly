@@ -1606,6 +1606,13 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun assignPendingAccount(txnId: Long, accountId: Long) {
+        viewModelScope.launch {
+            val cur = repo.getTxn(txnId) ?: return@launch
+            repo.saveTxn(cur.copy(accountId = accountId))
+        }
+    }
+
     fun dismissPendingItem(item: UiPendingLog) {
         viewModelScope.launch {
             repo.deleteTxn(item.id)

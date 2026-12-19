@@ -1344,6 +1344,8 @@ private fun MainRoot(
                         },
                         onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
                         onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
+                        onAssignAccount = { txnId, accId -> viewModel.assignPendingAccount(txnId, accId) },
+                        onUpdateSettings = { fn -> viewModel.updateSettings(fn) },
                         onClose = popPopup,
                     )
 
@@ -1385,6 +1387,7 @@ private fun MainRoot(
                         onDeleteAccount = { id -> viewModel.deleteAccount(id) },
                         onAdjustBalance = { id, v -> viewModel.adjustBalance(id, v) },
                         onSetDefaultAccount = { id -> viewModel.updateSettings { it.copy(defaultAccountId = id) } },
+                        onEditTransaction = { tx -> editTxn(tx) },
                     )
 
                     is SheetPopup.StockDetail -> StockDetailScreen(

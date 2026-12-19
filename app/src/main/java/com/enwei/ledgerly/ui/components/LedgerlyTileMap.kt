@@ -64,6 +64,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -77,6 +78,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.roundToInt
@@ -98,6 +100,7 @@ private const val LEDGERLY_3D_LAYER_ID = "ledgerly-3d-buildings"
 
 private fun safeLatLng(lat: Double, lon: Double): LatLng? {
     if (!lat.isFinite() || !lon.isFinite()) return null
+    if (abs(lat) < 0.0001 && abs(lon) < 0.0001) return null
     return LatLng(lat.coerceIn(-85.0, 85.0), lon.coerceIn(-180.0, 180.0))
 }
 
@@ -228,22 +231,14 @@ private fun applyLedgerlyStyleTuning(style: Style, dark: Boolean, forestTint: Bo
             }
         }
 
-        if (style.getLayer("ledgerly-dark-building-outline") == null) {
+        // Tune OpenFreeMap dark mode's default building layer (rgb(10,10,10) on rgb(12,12,12) background is nearly invisible).
+        (style.getLayer("building") as? FillLayer)?.let { bld ->
             runCatching {
-                val outline = LineLayer("ledgerly-dark-building-outline", "openmaptiles").apply {
-                    setSourceLayer("building")
-                    minZoom = 14.0f
-                    setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor(if (forestTint) "#2E463B" else "#38424D")),
-                        PropertyFactory.lineWidth(0.65f),
-                        PropertyFactory.lineOpacity(0.55f),
-                    )
-                }
-                if (style.getLayer("building") != null) {
-                    style.addLayerAbove(outline, "building")
-                } else {
-                    style.addLayer(outline)
-                }
+                bld.setProperties(
+                    PropertyFactory.fillColor(android.graphics.Color.parseColor(if (forestTint) "#1B2821" else "#1D242E")),
+                    PropertyFactory.fillOutlineColor(android.graphics.Color.parseColor(if (forestTint) "#3E5B4D" else "#4C5C70")),
+                    PropertyFactory.fillOpacity(0.92f),
+                )
             }
         }
 
@@ -382,24 +377,53 @@ private fun applyLedgerlyStyleTuning(style: Style, dark: Boolean, forestTint: Bo
     } else if (style.getLayer(LEDGERLY_3D_LAYER_ID) == null && style.getSource("openmaptiles") != null) {
         runCatching {
             val buildingColor = if (forestTint) {
-                android.graphics.Color.parseColor("#24352C")
+                android.graphics.Color.parseColor("#273930")
             } else {
-                android.graphics.Color.parseColor("#2B313B")
+                android.graphics.Color.parseColor("#2D3644")
             }
             val extrusion = FillExtrusionLayer(LEDGERLY_3D_LAYER_ID, "openmaptiles").apply {
                 setSourceLayer("building")
-                minZoom = 14.5f
+                minZoom = 15.2f
                 setProperties(
                     PropertyFactory.fillExtrusionColor(buildingColor),
                     PropertyFactory.fillExtrusionHeight(Expression.get("render_height")),
                     PropertyFactory.fillExtrusionBase(Expression.get("render_min_height")),
-                    PropertyFactory.fillExtrusionOpacity(0.85f),
+                    PropertyFactory.fillExtrusionVerticalGradient(true),
+                    PropertyFactory.fillExtrusionOpacity(0.84f),
                 )
             }
             if (style.getLayer("building") != null) {
                 style.addLayerAbove(extrusion, "building")
             } else {
                 style.addLayer(extrusion)
+            }
+        }
+    }
+
+    // Place crisp dark-mode building outlines ABOVE both the flat building fill and 3D extrusion layer so they are never occluded.
+    if (dark && style.getSource("openmaptiles") != null && style.getLayer("ledgerly-dark-building-outline") == null) {
+        runCatching {
+            val outline = LineLayer("ledgerly-dark-building-outline", "openmaptiles").apply {
+                setSourceLayer("building")
+                minZoom = 12.5f
+                setProperties(
+                    PropertyFactory.lineColor(android.graphics.Color.parseColor(if (forestTint) "#456556" else "#54657A")),
+                    PropertyFactory.lineWidth(
+                        Expression.interpolate(
+                            Expression.linear(),
+                            Expression.zoom(),
+                            Expression.stop(12.5, 0.7f),
+                            Expression.stop(15.0, 1.0f),
+                            Expression.stop(17.0, 1.25f),
+                        ),
+                    ),
+                    PropertyFactory.lineOpacity(0.84f),
+                )
+            }
+            when {
+                style.getLayer(LEDGERLY_3D_LAYER_ID) != null -> style.addLayerAbove(outline, LEDGERLY_3D_LAYER_ID)
+                style.getLayer("building") != null -> style.addLayerAbove(outline, "building")
+                else -> style.addLayer(outline)
             }
         }
     }
@@ -488,6 +512,8 @@ fun LedgerlyTileMap(
 
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
     var userPanned by remember { mutableStateOf(false) }
+    var hasFittedCamera by remember { mutableStateOf(false) }
+    var styleReadyTick by remember { mutableIntStateOf(0) }
     var cameraVersion by remember { mutableIntStateOf(0) }
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyleKey by remember { mutableStateOf("") }
@@ -630,6 +656,7 @@ fun LedgerlyTileMap(
             map.setStyle(styleUrl) { style ->
                 if (isDisposed || mapView.isDestroyed) return@setStyle
                 applyLedgerlyStyleTuning(style, dark = dark, forestTint = forestTint)
+                styleReadyTick++
                 cameraVersion++
             }
         }
@@ -673,40 +700,62 @@ fun LedgerlyTileMap(
         cameraVersion++
     }
 
-    // Re-apply viewport padding when container size or viewportCenterYFraction changes.
+    // Re-apply viewport padding only AFTER the initial camera fit so we never lock onto (0,0) Null Island.
     LaunchedEffect(mapRef, sizePx, viewportCenterYFraction) {
         val map = mapRef ?: return@LaunchedEffect
+        if (!hasFittedCamera || viewportCenterYFraction == 0.5f) return@LaunchedEffect
         if (isDisposed || mapView.isDestroyed || sizePx.width <= 0 || sizePx.height <= 0) return@LaunchedEffect
         val cur = runCatching { map.cameraPosition }.getOrNull() ?: return@LaunchedEffect
-        val target = cur.target ?: safeLatLng(fallbackCenter.first, fallbackCenter.second) ?: return@LaunchedEffect
+        val validTarget = cur.target?.let { safeLatLng(it.latitude, it.longitude) } ?: return@LaunchedEffect
         val z = if (cur.zoom.isFinite() && cur.zoom > 0.5) cur.zoom else fallbackZoom
-        moveMapTo(target.latitude, target.longitude, z, animate = false)
+        moveMapTo(validTarget.latitude, validTarget.longitude, z, animate = false)
     }
 
-    LaunchedEffect(mapRef, pinSignature, sizePx, userLocation, me, fallbackCenter, fallbackZoom, focusTick) {
-        if (mapRef == null || isDisposed || mapView.isDestroyed || sizePx.width <= 0 || sizePx.height <= 0) return@LaunchedEffect
+    val emptyFallbackKey = if (validPins.isEmpty()) Triple(activeMe, fallbackCenter, fallbackZoom) else null
+    LaunchedEffect(mapRef, styleReadyTick, pinSignature, sizePx, focusTick, emptyFallbackKey) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (isDisposed || mapView.isDestroyed || sizePx.width <= 0 || sizePx.height <= 0) return@LaunchedEffect
         if (userPanned && focusTick == 0) return@LaunchedEffect
         if (focusTick > 0) userPanned = false
         val safeFallback = safeLatLng(fallbackCenter.first, fallbackCenter.second) ?: LatLng(25.0330, 121.5654)
-        val fit = validPins.ifEmpty {
-            activeMe?.let { listOf(MapPin("__me", it.first, it.second, "", 0.0)) }
-                ?: listOf(MapPin("__fb", safeFallback.latitude, safeFallback.longitude, "", 0.0))
-        }
-        val minLat = fit.minOf { it.lat }
-        val maxLat = fit.maxOf { it.lat }
-        val minLon = fit.minOf { it.lon }
-        val maxLon = fit.maxOf { it.lon }
-        val targetLat = (minLat + maxLat) / 2.0
-        val targetLon = (minLon + maxLon) / 2.0
-        val targetZoom = if (validPins.size <= 1) {
-            fallbackZoom
+        val pts = validPins.mapNotNull { safeLatLng(it.lat, it.lon) }
+        if (pts.size >= 2) {
+            val minLat = pts.minOf { it.latitude }
+            val maxLat = pts.maxOf { it.latitude }
+            val minLon = pts.minOf { it.longitude }
+            val maxLon = pts.maxOf { it.longitude }
+            if (maxLat - minLat > 0.0003 || maxLon - minLon > 0.0003) {
+                val bounds = LatLngBounds.Builder().includes(pts).build()
+                val padH = (sizePx.width * 0.14f).roundToInt().coerceIn(32, 120)
+                val padTop = (sizePx.height * 0.24f).roundToInt().coerceIn(48, 120)
+                val padBottom = (sizePx.height * 0.16f).roundToInt().coerceIn(32, 100)
+                val cam = runCatching {
+                    map.getCameraForLatLngBounds(bounds, intArrayOf(padH, padTop, padH, padBottom))
+                }.getOrNull()
+                val camTarget = cam?.target?.let { safeLatLng(it.latitude, it.longitude) }
+                if (cam != null && camTarget != null && cam.zoom.isFinite()) {
+                    moveMapTo(camTarget.latitude, camTarget.longitude, cam.zoom.coerceIn(2.5, 16.0), animate = false)
+                } else {
+                    val latSpan = (maxLat - minLat).coerceAtLeast(0.002)
+                    val lonSpan = (maxLon - minLon).coerceAtLeast(0.002)
+                    val aspect = (sizePx.width.toDouble() / sizePx.height.toDouble()).coerceAtLeast(0.5)
+                    val span = maxOf(latSpan, lonSpan / aspect)
+                    val z = (15.0 - log2(span / 0.008)).coerceIn(2.5, 16.0)
+                    moveMapTo((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0, z, animate = false)
+                }
+            } else {
+                moveMapTo((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0, fallbackZoom.coerceIn(13.5, 16.0), animate = false)
+            }
+            hasFittedCamera = true
+        } else if (pts.size == 1) {
+            val only = pts.first()
+            moveMapTo(only.latitude, only.longitude, fallbackZoom.coerceIn(13.5, 16.0), animate = false)
+            hasFittedCamera = true
         } else {
-            val latSpan = (maxLat - minLat).coerceAtLeast(0.002)
-            val lonSpan = (maxLon - minLon).coerceAtLeast(0.002)
-            val span = maxOf(latSpan, lonSpan * 0.85)
-            (15.2 - log2(span / 0.008)).coerceIn(3.0, 16.5)
+            val target = activeMe?.let { safeLatLng(it.first, it.second) } ?: safeFallback
+            moveMapTo(target.latitude, target.longitude, fallbackZoom, animate = false)
+            hasFittedCamera = true
         }
-        moveMapTo(targetLat, targetLon, targetZoom, animate = false)
     }
 
     LaunchedEffect(mapRef, selectedPinId, focusTick) {

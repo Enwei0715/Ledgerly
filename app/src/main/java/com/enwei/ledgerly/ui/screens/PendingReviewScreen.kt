@@ -99,6 +99,8 @@ fun PendingReviewScreen(
     onConfirmIds: (List<Long>) -> Unit = {},
     onDismissIds: (List<Long>) -> Unit = {},
     onEditItem: (UiPendingLog) -> Unit,
+    onAssignAccount: (txnId: Long, accountId: Long) -> Unit = { _, _ -> },
+    onUpdateSettings: ((com.enwei.ledgerly.data.AppSettings) -> com.enwei.ledgerly.data.AppSettings) -> Unit = {},
     onApplyFriendShare: (Friends.Share, Long?) -> Unit = { _, _ -> },
     onSkipFriendShare: (Friends.Share) -> Unit = {},
     onClose: () -> Unit,
@@ -116,7 +118,17 @@ fun PendingReviewScreen(
     val picking = picked.isNotEmpty()
     if (picking) androidx.activity.compose.BackHandler { picked.clear() }
     val selectedShareAccountIds = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
-    val notifListenerGranted = remember(context) {
+    var expandedAccTxnId by remember { mutableStateOf<Long?>(null) }
+    var showNotifManager by remember { mutableStateOf(false) }
+    val activeAccounts = remember(state.accounts) { state.accounts.filter { !it.raw.archived } }
+    if (showNotifManager) {
+        com.enwei.ledgerly.ui.components.NotifManageSheet(
+            state = state,
+            onUpdateSettings = onUpdateSettings,
+            onDismiss = { showNotifManager = false },
+        )
+    }
+    val notifListenerGranted = remember(context, showNotifManager) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
 
@@ -212,9 +224,15 @@ fun PendingReviewScreen(
                         shape = CircleShape,
                         color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
                         border = BorderStroke(0.6.dp, accentPrimary.copy(alpha = 0.36f)),
+                        modifier = Modifier.pressableScale(
+                            pressedScale = 0.94f,
+                            shape = CircleShape,
+                            haptic = HapticStyle.TOGGLE,
+                            onClick = { showNotifManager = true },
+                        ),
                     ) {
                         Text(
-                            text = strings.tr("已開啟 ✓", "Active ✓", "有効 ✓"),
+                            text = strings.tr("管理 ▸", "Manage ▸", "管理 ▸"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = accentPrimary,
@@ -646,18 +664,67 @@ fun PendingReviewScreen(
                                             }
                                         }
 
-                                        Column(horizontalAlignment = Alignment.End) {
+                                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                             SpoilerMoneyText(
                                                 amount = -item.amount,
                                                 masked = state.settings.privacyMask,
                                                 style = MaterialTheme.typography.titleMedium.tabular.copy(fontSize = 17.sp),
                                                 color = colors.error,
                                             )
-                                            Text(
-                                                text = item.accountName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                            )
+                                            val missingAcc = item.raw.accountId == null
+                                            val accPillText = if (missingAcc) {
+                                                strings.tr("選帳戶", "Account", "口座選択")
+                                            } else {
+                                                item.accountName
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (missingAcc) {
+                                                    ext.warning.copy(alpha = if (ext.isDark) 0.18f else 0.14f)
+                                                } else {
+                                                    glassPillTint
+                                                },
+                                                border = BorderStroke(
+                                                    0.6.dp,
+                                                    if (missingAcc) ext.warning.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.35f),
+                                                ),
+                                                modifier = Modifier.pressableScale(
+                                                    pressedScale = 0.94f,
+                                                    shape = CircleShape,
+                                                    haptic = HapticStyle.TOGGLE,
+                                                    onClick = {
+                                                        expandedAccTxnId = if (expandedAccTxnId == item.id) null else item.id
+                                                    },
+                                                ),
+                                            ) {
+                                                Text(
+                                                    text = "$accPillText ▾",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (missingAcc) ext.warning else colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (expandedAccTxnId == item.id && activeAccounts.isNotEmpty()) {
+                                        com.enwei.ledgerly.ui.components.ScrollHintRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentPadding = PaddingValues(end = 24.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(activeAccounts, key = { "pending_acc_${item.id}_${it.id}" }) { acc ->
+                                                GlassFilterPill(
+                                                    label = acc.name,
+                                                    selected = item.raw.accountId == acc.id,
+                                                    onClick = {
+                                                        haptics.selection()
+                                                        onAssignAccount(item.id, acc.id)
+                                                        expandedAccTxnId = null
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
 

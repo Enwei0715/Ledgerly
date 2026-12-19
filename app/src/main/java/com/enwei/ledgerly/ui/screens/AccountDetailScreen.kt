@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,7 @@ fun AccountDetailScreen(
     onDeleteAccount: (Long) -> Unit = {},
     onSetDefaultAccount: (Long?) -> Unit = {},
     onAdjustBalance: (Long, Double) -> Unit = { _, _ -> },
+    onEditTransaction: (com.enwei.ledgerly.ui.UiTransaction) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -413,6 +415,19 @@ fun AccountDetailScreen(
                                                     isDark = ext.isDark,
                                                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
                                                 )
+                                                actual.toDoubleOrNull()?.let { target ->
+                                                    val diff = target - selectedAcc.balance
+                                                    Text(
+                                                        text = strings.tr(
+                                                            "與帳面相差 ${strings.money(diff, signed = true)}",
+                                                            "Diff vs book ${strings.money(diff, signed = true)}",
+                                                            "帳簿との差 ${strings.money(diff, signed = true)}",
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = if (diff >= 0) accentPrimary else colors.error,
+                                                    )
+                                                }
                                             }
                                         },
                                         confirmButton = {
@@ -587,32 +602,34 @@ fun AccountDetailScreen(
                         )
                     }
                 } else {
-                    item {
-                        val visible = remember(accTxns) { accTxns.take(100) }
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(22.dp),
-                            tint = glassCardTint,
-                            blurRadius = 18.dp,
-                            borderHighlightAlpha = glassBorderAlpha,
-                            shadowElevation = if (ext.isDark) 2.dp else 6.dp,
-                            modifier = Modifier.fillMaxWidth(),
+                    itemsIndexed(accTxns, key = { _, tx -> tx.id }) { idx, tx ->
+                        val isFirst = idx == 0
+                        val isLast = idx == accTxns.lastIndex
+                        val rowShape = when {
+                            isFirst && isLast -> RoundedCornerShape(22.dp)
+                            isFirst -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                            isLast -> RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+                            else -> RoundedCornerShape(0.dp)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .background(glassCardTint),
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                visible.forEachIndexed { idx, tx ->
-                                    TransactionRow(
-                                        tx = tx,
-                                        masked = masked,
-                                        showDateInSubtitle = true,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                                    )
-                                    if (idx < visible.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 64.dp, end = 14.dp),
-                                            thickness = 0.5.dp,
-                                            color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
-                                        )
-                                    }
-                                }
+                            TransactionRow(
+                                tx = tx,
+                                masked = masked,
+                                showDateInSubtitle = true,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                                onClick = { onEditTransaction(tx) },
+                            )
+                            if (!isLast) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 64.dp, end = 14.dp),
+                                    thickness = 0.5.dp,
+                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.25f else 0.35f),
+                                )
                             }
                         }
                     }

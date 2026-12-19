@@ -49,9 +49,11 @@ object QuickActions {
         val repo = LedgerlyApp.repo
         val t = txnId?.let { repo.getTxn(it) }
         val nid = notifId(txnId ?: System.currentTimeMillis())
+        val masked = repo.settings.value.privacyMask
         if (t == null) {
-            // 股票成交等不是一般交易的紀錄：只顯示訊息
-            val b = AppNotices.builder(context, NoticeKind.RECORDED, nid, tr(if (pending) "已記下，待確認" else "已自動記帳"), message,
+            // 股票成交等不是一般交易的紀錄：開啟隱私遮罩時不透露金額與內容
+            val safeBody = if (masked) tr("隱私遮罩已開啟 · 點擊查看") else message
+            val b = AppNotices.builder(context, NoticeKind.RECORDED, nid, tr(if (pending) "已記下，待確認" else "已自動記帳"), safeBody,
                 if (pending) "pending" else "txns").setOnlyAlertOnce(silent)
             nm.notify(nid, b.build())
             return
@@ -85,13 +87,22 @@ object QuickActions {
             },
             if (pending) tr("點選確認或修改") else if (t.categoryId == null && t.type != TxnType.TRANSFER) tr("還沒有分類，可直接按下方按鈕") else null,
         )
-        val b = AppNotices.builder(
-            context, NoticeKind.RECORDED, notifId(t.id),
-            (if (pending) tr("待確認") + " · " else "") + "${tr(t.type.label)} $amount",
-            listOfNotNull(what, if (t.type != TxnType.TRANSFER) (cat?.let(::tr) ?: tr("未分類")) else null, account).joinToString(" · "),
-            // 通知時間用發出的時間（交易時間已列在內容裡），才會排在最新的位置
-            "txn/${t.id}", lines,
-        ).setOnlyAlertOnce(silent)
+        val b = if (masked) {
+            AppNotices.builder(
+                context, NoticeKind.RECORDED, notifId(t.id),
+                if (pending) tr("待確認 · 新交易") else tr("已自動記帳"),
+                tr("隱私遮罩已開啟 · 點擊查看"),
+                "txn/${t.id}", emptyList(),
+            ).setOnlyAlertOnce(silent)
+        } else {
+            AppNotices.builder(
+                context, NoticeKind.RECORDED, notifId(t.id),
+                (if (pending) tr("待確認") + " · " else "") + "${tr(t.type.label)} $amount",
+                listOfNotNull(what, if (t.type != TxnType.TRANSFER) (cat?.let(::tr) ?: tr("未分類")) else null, account).joinToString(" · "),
+                // 通知時間用發出的時間（交易時間已列在內容裡），才會排在最新的位置
+                "txn/${t.id}", lines,
+            ).setOnlyAlertOnce(silent)
+        }
         if (t.type == TxnType.TRANSFER) { nm.notify(notifId(t.id), b.build()); return }
         // 輸入說明（通知上直接回覆）
         val noteIntent = PendingIntent.getBroadcast(
