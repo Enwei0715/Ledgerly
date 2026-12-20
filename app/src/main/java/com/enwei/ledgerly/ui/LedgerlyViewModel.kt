@@ -102,6 +102,7 @@ data class UiTransaction(
     val timeText: String,
     val iconKey: String,
     val splitGroupCount: Int = 1,
+    val splitGroupKey: String = "",
     val splitTagKind: String = "", // "", "FRIEND_PAID", "ADVANCE", "COLLECT_SPLIT", "SPLIT"
     val splitTagActor: String = "",
 )
@@ -579,6 +580,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             (splitKidsCount[t.id] ?: 0) > 0 -> (splitKidsCount[t.id] ?: 0) + 1
             else -> advGroupPrefix(t.externalKey)?.let { advGroupCounts[it] } ?: 1
         }
+        val splitGrpKey = when {
+            t.externalKey?.startsWith("SPLIT:") == true ->
+                "SPLIT:${t.externalKey.removePrefix("SPLIT:").substringBefore(':')}"
+            (splitKidsCount[t.id] ?: 0) > 0 -> "SPLIT:${t.id}"
+            else -> advGroupPrefix(t.externalKey).orEmpty()
+        }
 
         UiTransaction(
             id = t.id,
@@ -604,6 +611,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             timeText = timeStr,
             iconKey = iconKeyForCategory(catSub, kindStr),
             splitGroupCount = splitCount,
+            splitGroupKey = splitGrpKey,
             splitTagKind = splitTagKind,
             splitTagActor = splitTagActor,
         )

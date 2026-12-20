@@ -1689,6 +1689,8 @@ fun BudgetWheelPicker(
     var editField by remember { mutableStateOf(TextFieldValue(currentBudget.toString())) }
     val editFocusRequester = remember { FocusRequester() }
     var scrollAnchorBudget by remember { mutableStateOf(currentBudget) }
+    var programmaticScroll by remember { mutableStateOf(false) }
+    var pendingScrollValue by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(currentBudget, editingCenter) {
         if (!editingCenter) {
             scrollAnchorBudget = currentBudget
@@ -1703,6 +1705,19 @@ fun BudgetWheelPicker(
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIdx)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+    LaunchedEffect(presets, pendingScrollValue) {
+        val target = pendingScrollValue ?: return@LaunchedEffect
+        val idx = presets.indexOf(target)
+        if (idx >= 0) {
+            programmaticScroll = true
+            try {
+                listState.scrollToItem(idx)
+            } finally {
+                programmaticScroll = false
+                pendingScrollValue = null
+            }
+        }
+    }
 
     val centerIndex by remember {
         derivedStateOf {
@@ -1716,12 +1731,29 @@ fun BudgetWheelPicker(
 
     var isNudging by remember { mutableStateOf(false) }
     var userInteracted by remember { mutableStateOf(false) }
-    var wasScrolling by remember { mutableStateOf(false) }
+
+    val capsuleTint = glassInputTint(isDark)
+    val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var hasGainedFocus by remember(editingCenter) { mutableStateOf(false) }
+    var imeWasVisible by remember(editingCenter) { mutableStateOf(false) }
+
+    fun cancelInlineEdit() {
+        if (!editingCenter) return
+        editingCenter = false
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
 
     LaunchedEffect(listState.interactionSource) {
         listState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) {
                 userInteracted = true
+                if (editingCenter) {
+                    cancelInlineEdit()
+                }
             }
         }
     }
@@ -1741,32 +1773,15 @@ fun BudgetWheelPicker(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(presets) {
         snapshotFlow { centerIndex }
             .distinctUntilChanged()
             .drop(1)
-            .collect {
-                if (!isNudging && userInteracted) {
+            .collect { idx ->
+                if (!isNudging && userInteracted && !programmaticScroll && !editingCenter) {
                     haptics.selection()
                     softKeyClick.play()
-                }
-            }
-    }
-
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to centerIndex }
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { (scrolling, idx) ->
-                if (scrolling && !isNudging) {
-                    wasScrolling = true
-                } else if (!scrolling && wasScrolling) {
-                    wasScrolling = false
-                    if (userInteracted && !isNudging) {
-                        haptics.selection()
-                        softKeyClick.playImmediate()
-                    }
-                    if (userInteracted && !isNudging && !editingCenter && idx in presets.indices) {
+                    if (idx in presets.indices) {
                         val chosen = presets[idx]
                         if (chosen != currentBudget) {
                             onSelectBudget(chosen)
@@ -1776,25 +1791,17 @@ fun BudgetWheelPicker(
             }
     }
 
-    val capsuleTint = glassInputTint(isDark)
-    val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    var hasGainedFocus by remember(editingCenter) { mutableStateOf(false) }
-    var imeWasVisible by remember(editingCenter) { mutableStateOf(false) }
-
     fun commitInlineEdit() {
+        if (!editingCenter) return
         editingCenter = false
         focusManager.clearFocus()
         keyboardController?.hide()
         val parsed = editField.text.filter { it.isDigit() }.toLongOrNull()?.coerceIn(1L, 999_999_999L)
         if (parsed != null) {
             userInteracted = true
+            scrollAnchorBudget = parsed
             onSelectBudget(parsed)
-            val updated = (basePresets + parsed).distinct().sorted()
-            val targetIdx = updated.indexOf(parsed).coerceAtLeast(0)
-            scope.launch { listState.animateScrollToItem(targetIdx) }
+            pendingScrollValue = parsed
         }
     }
 
@@ -1927,16 +1934,23 @@ fun BudgetWheelPicker(
                             .background(if (isCentered && !editingCenter) activeBg else Color.Transparent)
                             .clickable {
                                 userInteracted = true
-                                if (isCentered) {
+                                if (isCentered && !editingCenter) {
                                     haptics.tap()
                                     val txt = value.toString()
                                     editField = TextFieldValue(txt, selection = TextRange(0, txt.length))
                                     editingCenter = true
                                 } else {
+                                    if (editingCenter) cancelInlineEdit()
                                     haptics.selection()
                                     softKeyClick.play()
+                                    scrollAnchorBudget = value
                                     onSelectBudget(value)
-                                    scope.launch { listState.animateScrollToItem(index) }
+                                    scrollJob?.cancel()
+                                    scrollJob = scope.launch {
+                                        programmaticScroll = true
+                                        try { listState.animateScrollToItem(index) }
+                                        finally { programmaticScroll = false }
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center,
@@ -1982,23 +1996,10 @@ fun BudgetWheelPicker(
                             val digits = nv.text.filter { it.isDigit() }.take(9)
                             editField = nv.copy(text = digits)
                             val parsed = digits.toLongOrNull()
-                            if (parsed != null) {
-                                // 打字當下就更新，鍵盤還開著直接按「儲存」也會存到打的數字
-                                onSelectBudget(parsed.coerceIn(1L, 999_999_999L))
-                                val visualTarget = parsed.coerceIn(presets.first(), presets.last())
-                                val nearestIdx = presets.indices.minByOrNull { abs(presets[it] - visualTarget) } ?: centerIndex
-                                if (nearestIdx != centerIndex) {
-                                    userInteracted = true
-                                    scrollJob?.cancel()
-                                    scrollJob = scope.launch {
-                                        haptics.selection()
-                                        softKeyClick.play()
-                                        listState.animateScrollToItem(nearestIdx)
-                                    }
-                                }
-                                if (parsed >= 1L) {
-                                    onSelectBudget(parsed.coerceIn(1L, 999_999_999L))
-                                }
+                            if (parsed != null && parsed >= 1L) {
+                                // Live-update so tapping Save directly while keyboard is open uses the exact typed number
+                                val exact = parsed.coerceIn(1L, 999_999_999L)
+                                onSelectBudget(exact)
                             }
                         },
                         singleLine = true,
@@ -2044,12 +2045,20 @@ fun BudgetWheelPicker(
                                 shape = CircleShape,
                                 haptic = HapticStyle.NONE,
                                 onClick = {
+                                    if (editingCenter) cancelInlineEdit()
                                     val nextIdx = (centerIndex - 1).coerceAtLeast(0)
                                     userInteracted = true
                                     haptics.selection()
                                     softKeyClick.play()
-                                    onSelectBudget(presets[nextIdx])
-                                    scope.launch { listState.animateScrollToItem(nextIdx) }
+                                    val v = presets[nextIdx]
+                                    scrollAnchorBudget = v
+                                    onSelectBudget(v)
+                                    scrollJob?.cancel()
+                                    scrollJob = scope.launch {
+                                        programmaticScroll = true
+                                        try { listState.animateScrollToItem(nextIdx) }
+                                        finally { programmaticScroll = false }
+                                    }
                                 },
                             ),
                         contentAlignment = Alignment.Center,
@@ -2072,12 +2081,20 @@ fun BudgetWheelPicker(
                                 shape = CircleShape,
                                 haptic = HapticStyle.NONE,
                                 onClick = {
+                                    if (editingCenter) cancelInlineEdit()
                                     val nextIdx = (centerIndex + 1).coerceAtMost(presets.lastIndex)
                                     userInteracted = true
                                     haptics.selection()
                                     softKeyClick.play()
-                                    onSelectBudget(presets[nextIdx])
-                                    scope.launch { listState.animateScrollToItem(nextIdx) }
+                                    val v = presets[nextIdx]
+                                    scrollAnchorBudget = v
+                                    onSelectBudget(v)
+                                    scrollJob?.cancel()
+                                    scrollJob = scope.launch {
+                                        programmaticScroll = true
+                                        try { listState.animateScrollToItem(nextIdx) }
+                                        finally { programmaticScroll = false }
+                                    }
                                 },
                             ),
                         contentAlignment = Alignment.Center,

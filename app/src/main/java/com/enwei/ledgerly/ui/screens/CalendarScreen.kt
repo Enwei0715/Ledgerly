@@ -14,8 +14,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.rememberScrollableState
-import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -155,6 +156,9 @@ fun CalendarScreen(
     val selectedDayTx = remember(state.monthTransactions, selectedIso) {
         state.monthTransactions.filter { it.dateIso == selectedIso }
     }
+    val orderedDayTx = remember(selectedDayTx) {
+        com.enwei.ledgerly.ui.components.orderAdjacentSplitGroups(selectedDayTx)
+    }
     val selectedDayNet = remember(selectedDayTx) {
         selectedDayTx.sumOf {
             when (it.kind) {
@@ -208,35 +212,21 @@ fun CalendarScreen(
             }
     }
 
-    // 只有「日曆收合後清單仍然放不下」才允許收合。原本用「清單現在能不能捲」判斷：
-    // 收合一點 → 清單變高 → 變成不能捲 → 自動展開 → 又能捲……來回抖動。
-    val collapseDeltaPx = with(density) { ((82 + weekCount * 54) - 50).dp.toPx() }
-    val canCollapseCalendar by remember(selectedDayTx.size, collapseDeltaPx) {
-        derivedStateOf {
-            if (selectedDayTx.isEmpty()) return@derivedStateOf false
-            val info = listState.layoutInfo
-            val items = info.visibleItemsInfo
-            if (items.isEmpty()) return@derivedStateOf false
-            val allVisible = items.first().index == 0 && items.last().index == info.totalItemsCount - 1
-            if (!allVisible) return@derivedStateOf true
-            val contentH = items.last().offset + items.last().size - items.first().offset + info.afterContentPadding + info.beforeContentPadding
-            val viewportCollapsed = info.viewportSize.height + (1f - collapseRaw) * collapseDeltaPx
-            contentH > viewportCollapsed + 1f
-        }
-    }
-    LaunchedEffect(selectedDayTx.size, canCollapseCalendar) {
-        if (!canCollapseCalendar && collapseRaw > 0.01f) {
+    // Allow collapsing smoothly whenever the selected day has transactions (no viewport feedback loop).
+    val latestHasTx by rememberUpdatedState(selectedDayTx.isNotEmpty())
+    LaunchedEffect(selectedDayTx.isEmpty()) {
+        if (selectedDayTx.isEmpty() && collapseRaw > 0.01f) {
             isCollapseDragging = false
             collapseRaw = 0f
         }
     }
 
-    val calendarNestedConnection = remember(collapseRangePx, listState, canCollapseCalendar) {
+    val calendarNestedConnection = remember(collapseRangePx, listState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 val p = collapseRaw
-                if (canCollapseCalendar && available.y < 0f && p < 1f) {
+                if (latestHasTx && available.y < 0f && p < 1f) {
                     isCollapseDragging = true
                     val neededPx = (1f - p) * collapseRangePx
                     val consumePx = (-available.y).coerceAtMost(neededPx)
@@ -284,7 +274,6 @@ fun CalendarScreen(
         }
     }
 
-    val headerPassThroughScrollState = rememberScrollableState { 0f }
     val collapseProgress by animateFloatAsState(
         targetValue = collapseRaw,
         animationSpec = if (isCollapseDragging) {
@@ -319,27 +308,6 @@ fun CalendarScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                com.enwei.ledgerly.ui.components.HeaderGlassPill(
-                    onClick = {
-                        haptics.tap()
-                        onOpenRecurring()
-                    },
-                    tint = glassPillTint,
-                    borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Repeat,
-                        contentDescription = null,
-                        tint = accentPrimary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = strings.tr("固定", "Fixed", "定期"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accentPrimary,
-                    )
-                }
                 val periodChevronRot by animateFloatAsState(
                     targetValue = if (periodPickerOpen) 180f else 0f,
                     animationSpec = tween(durationMillis = 220),
@@ -363,6 +331,29 @@ fun CalendarScreen(
                         modifier = Modifier
                             .size(15.dp)
                             .graphicsLayer { rotationZ = periodChevronRot },
+                    )
+                }
+                com.enwei.ledgerly.ui.components.HeaderGlassPill(
+                    onClick = {
+                        haptics.tap()
+                        onOpenRecurring()
+                    },
+                    tint = glassPillTint,
+                    borderHighlightAlpha = if (ext.isDark) 0.16f else 0.70f,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = null,
+                        tint = accentPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = strings.tr("固定收支", "Fixed", "定期"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentPrimary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -399,37 +390,31 @@ fun CalendarScreen(
                     }
                 }
                 .nestedScroll(calendarNestedConnection)
-                .pointerInput(collapseRangePx, listState, canCollapseCalendar) {
+                .pointerInput(collapseRangePx, listState) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val tracker = VelocityTracker()
                         tracker.addPointerInputChange(down)
-                        var handlingCollapse = false
+                        var handlingExpand = false
                         val dragStart = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
-                            if (!change.isConsumed) {
+                            if (!change.isConsumed && overSlop > 0f && collapseRaw > 0.01f) {
                                 val listAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                val p = collapseRaw
-                                val shouldHandle = (canCollapseCalendar && overSlop < 0f && p < 1f) || (overSlop > 0f && listAtTop && p > 0f)
-                                if (shouldHandle) {
-                                    handlingCollapse = true
+                                if (listAtTop) {
+                                    handlingExpand = true
                                     isCollapseDragging = true
-                                    if (overSlop > 0f) blockPullCloseUntilRelease = true
+                                    blockPullCloseUntilRelease = true
                                     change.consume()
                                     tracker.addPointerInputChange(change)
-                                    collapseRaw = (p - overSlop / collapseRangePx).coerceIn(0f, 1f)
+                                    collapseRaw = (collapseRaw - overSlop / collapseRangePx).coerceIn(0f, 1f)
                                 }
                             }
                         }
-                        if (dragStart != null && handlingCollapse) {
+                        if (dragStart != null && handlingExpand) {
                             verticalDrag(dragStart.id) { change ->
                                 tracker.addPointerInputChange(change)
                                 val dy = change.positionChange().y
-                                val p = collapseRaw
-                                val next = (p - dy / collapseRangePx).coerceIn(0f, 1f)
-                                if (next != p || dy != 0f) {
-                                    change.consume()
-                                    collapseRaw = next
-                                }
+                                change.consume()
+                                collapseRaw = (collapseRaw - dy / collapseRangePx).coerceIn(0f, 1f)
                             }
                             settleCalendar(tracker.calculateVelocity().y)
                         }
@@ -438,12 +423,7 @@ fun CalendarScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .scrollable(
-                        state = headerPassThroughScrollState,
-                        orientation = Orientation.Vertical,
-                    ),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Paper-Shrink Morph: tight, readable calendar cells with clear grid separators
@@ -454,7 +434,25 @@ fun CalendarScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(containerHeight),
+                        .height(containerHeight)
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { dy ->
+                                val p = collapseRaw
+                                if (dy < 0f && latestHasTx && p < 1f) {
+                                    isCollapseDragging = true
+                                    collapseRaw = (p - dy / collapseRangePx).coerceIn(0f, 1f)
+                                } else if (dy > 0f && p > 0f) {
+                                    isCollapseDragging = true
+                                    blockPullCloseUntilRelease = true
+                                    collapseRaw = (p - dy / collapseRangePx).coerceIn(0f, 1f)
+                                }
+                            },
+                            onDragStopped = { vy ->
+                                if (collapseRaw in 0.01f..0.99f) settleCalendar(vy)
+                                else isCollapseDragging = false
+                            },
+                        ),
                 ) {
                     if (collapseProgress < 0.72f) {
                         val paperFade = (1f - collapseProgress / 0.42f).coerceIn(0f, 1f)
@@ -695,7 +693,13 @@ fun CalendarScreen(
                                     alpha = cardFade
                                     scaleX = cardScale
                                     scaleY = cardScale
-                                },
+                                }
+                                .pressableScale(
+                                    pressedScale = 0.98f,
+                                    shape = RoundedCornerShape(18.dp),
+                                    haptic = HapticStyle.TOGGLE,
+                                    onClick = { collapseRaw = 0f },
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -877,14 +881,20 @@ fun CalendarScreen(
                             }
                         }
                     }
-                    itemsIndexed(selectedDayTx, key = { _, tx -> tx.id }) { idx, tx ->
+                    itemsIndexed(orderedDayTx, key = { _, tx -> tx.id }) { idx, tx ->
+                        val linkPrev = tx.splitGroupKey.isNotBlank() &&
+                            idx > 0 && orderedDayTx[idx - 1].splitGroupKey == tx.splitGroupKey
+                        val linkNext = tx.splitGroupKey.isNotBlank() &&
+                            idx < orderedDayTx.lastIndex && orderedDayTx[idx + 1].splitGroupKey == tx.splitGroupKey
                         Column {
                             TransactionRow(
                                 tx = tx,
                                 masked = masked,
+                                linkPrev = linkPrev,
+                                linkNext = linkNext,
                                 onClick = { onEditTransaction(tx) },
                             )
-                            if (idx < selectedDayTx.lastIndex) {
+                            if (idx < orderedDayTx.lastIndex) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(start = 52.dp),
                                     thickness = 0.5.dp,

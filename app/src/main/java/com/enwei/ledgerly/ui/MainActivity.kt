@@ -396,6 +396,8 @@ class MainActivity : FragmentActivity() {
         pendingExternalRoute = mapExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
     }
 
+    private var lastFriendSyncMs = 0L
+
     override fun onStart() {
         super.onStart()
         val settings = LedgerlyApp.repo.settings.value
@@ -409,6 +411,16 @@ class MainActivity : FragmentActivity() {
         if (lastBackgroundMs > 0L && System.currentTimeMillis() - lastBackgroundMs > 10 * 60_000L) {
             val now = java.time.LocalDate.now()
             viewModel.setPeriod(now.year, now.monthValue)
+        }
+        val nowMs = System.currentTimeMillis()
+        if (com.enwei.ledgerly.net.Cloud.configured &&
+            com.enwei.ledgerly.net.Cloud.user.value != null &&
+            nowMs - lastFriendSyncMs >= 20_000L
+        ) {
+            lastFriendSyncMs = nowMs
+            LedgerlyApp.instance.appScope.launch {
+                runCatching { com.enwei.ledgerly.data.Friends.sync() }
+            }
         }
         lastBackgroundMs = 0L
     }
@@ -438,7 +450,7 @@ class MainActivity : FragmentActivity() {
             r == "stocks" || r == "invest" -> Routes.STOCKS
             r == "assets" || r == "accounts" -> Routes.ASSETS
             r == "settings" || r == "more" || r == "config" -> Routes.SETTINGS
-            r == "split" || r == "loans" -> Routes.SPLIT
+            r == "split" || r == "loans" || r == "friends" -> Routes.SPLIT
             r == "calendar" -> Routes.CALENDAR
             r == "search" || r == "filter" -> Routes.FILTER
             r.startsWith("txn/") -> rawTrim // 通知編輯 & 小工具快捷鍵
@@ -524,6 +536,16 @@ private fun MainRoot(
     LaunchedEffect(pagerState.currentPage) {
         rootFocusManager.clearFocus(force = true)
         rootKeyboard?.hide()
+    }
+    LaunchedEffect(state.cloudUser?.uid) {
+        if (state.cloudUser != null && com.enwei.ledgerly.net.Cloud.configured) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.enwei.ledgerly.data.Friends.sync() }
+                }
+            }
+        }
     }
 
     val pushPopup: (SheetPopup) -> Unit = { popup ->

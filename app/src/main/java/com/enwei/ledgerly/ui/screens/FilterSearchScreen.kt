@@ -592,6 +592,44 @@ fun FilterSearchScreen(
                 }
             }
 
+            // Pinned summary card (stays stationary while scrolling matching transactions below)
+            val palette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
+            val outSlices = remember(filtered) {
+                filtered.filter { it.kind == "EXPENSE" }
+                    .groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
+                    .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
+            }
+            val inSlices = remember(filtered) {
+                filtered.filter { it.kind == "INCOME" }
+                    .groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
+                    .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
+            }
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                tint = glassCardTint,
+                blurRadius = 22.dp,
+                borderHighlightAlpha = glassBorderAlpha,
+                shadowElevation = if (ext.isDark) 4.dp else 10.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = strings.tr("${filtered.size} 筆符合條件", "${filtered.size} matches", "${filtered.size} 件が該当"),
+                        style = MaterialTheme.typography.labelMedium.tabular,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilterCategoryDonut(strings.expense, outSlices, sumOut, palette, chartEntrance.value, masked, Modifier.weight(1f))
+                        FilterCategoryDonut(strings.income, inSlices, sumIn, palette, chartEntrance.value, masked, Modifier.weight(1f))
+                    }
+                }
+            }
+
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
                 state = listState,
@@ -608,37 +646,6 @@ fun FilterSearchScreen(
                 contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-            // 篩選結果摘要：支出、收入各一個分類圓餅圖（篩選條件改變時重新播放動畫）
-            item(key = "filter_summary_card") {
-                val palette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
-                fun slicesOf(kind: String) = filtered.filter { it.kind == kind }.groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
-                    .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
-                val outSlices = remember(filtered) { slicesOf("EXPENSE") }
-                val inSlices = remember(filtered) { slicesOf("INCOME") }
-                LiquidGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    tint = glassCardTint,
-                    blurRadius = 22.dp,
-                    borderHighlightAlpha = glassBorderAlpha,
-                    shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = strings.tr("${filtered.size} 筆符合條件", "${filtered.size} matches", "${filtered.size} 件が該当"),
-                            style = MaterialTheme.typography.labelMedium.tabular,
-                            color = colors.onSurfaceVariant,
-                        )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FilterCategoryDonut(strings.expense, outSlices, sumOut, palette, chartEntrance.value, masked, Modifier.weight(1f))
-                            FilterCategoryDonut(strings.income, inSlices, sumIn, palette, chartEntrance.value, masked, Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
 
             if (filtered.isEmpty()) {
                 item(key = "filter_empty") {
@@ -713,11 +720,18 @@ fun FilterSearchScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
                             ) {
-                                dayTxs.forEachIndexed { dIdx, tx ->
+                                val orderedDayTxs = remember(dayTxs) { com.enwei.ledgerly.ui.components.orderAdjacentSplitGroups(dayTxs) }
+                                orderedDayTxs.forEachIndexed { dIdx, tx ->
+                                    val linkPrev = tx.splitGroupKey.isNotBlank() &&
+                                        dIdx > 0 && orderedDayTxs[dIdx - 1].splitGroupKey == tx.splitGroupKey
+                                    val linkNext = tx.splitGroupKey.isNotBlank() &&
+                                        dIdx < orderedDayTxs.lastIndex && orderedDayTxs[dIdx + 1].splitGroupKey == tx.splitGroupKey
                                     TransactionRow(
                                         tx = tx,
                                         masked = masked,
                                         showDateInSubtitle = false,
+                                        linkPrev = linkPrev,
+                                        linkNext = linkNext,
                                         modifier = Modifier.padding(horizontal = 10.dp),
                                         onClick = {
                                             filterFocus.clearFocus(force = true)
@@ -725,7 +739,7 @@ fun FilterSearchScreen(
                                             onEditTransaction(tx)
                                         },
                                     )
-                                    if (dIdx < dayTxs.lastIndex) {
+                                    if (dIdx < orderedDayTxs.lastIndex) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(start = 60.dp, end = 14.dp),
                                             thickness = 0.6.dp,

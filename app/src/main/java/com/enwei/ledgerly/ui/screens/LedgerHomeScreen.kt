@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -576,6 +577,7 @@ fun LedgerHomeScreen(
                                                 }
                                                 Box(
                                                     modifier = Modifier
+                                                        .requiredSize(26.dp)
                                                         .clip(CircleShape)
                                                         .clickable(
                                                             interactionSource = remember { MutableInteractionSource() },
@@ -583,8 +585,8 @@ fun LedgerHomeScreen(
                                                         ) {
                                                             haptics.toggle()
                                                             onTogglePrivacyMask()
-                                                        }
-                                                        .padding(4.dp),
+                                                        },
+                                                    contentAlignment = Alignment.Center,
                                                 ) {
                                                     AnimatedContent(
                                                         targetState = masked,
@@ -598,7 +600,7 @@ fun LedgerHomeScreen(
                                                             imageVector = if (isMaskedNow) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                                             contentDescription = if (isMaskedNow) strings.show else strings.hide,
                                                             tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                                            modifier = Modifier.size(13.dp),
+                                                            modifier = Modifier.size(15.dp),
                                                         )
                                                     }
                                                 }
@@ -870,7 +872,7 @@ fun LedgerHomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(
-                                            text = strings.monthlyBalance,
+                                            text = strings.tr("結餘", "Balance", "残高"),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = accentPrimary,
@@ -878,15 +880,17 @@ fun LedgerHomeScreen(
                                             softWrap = false,
                                         )
                                         AnimatedMoneyText(
-    wholeNumbers = true,
+                                            wholeNumbers = true,
                                             amount = balance,
                                             masked = masked,
                                             compact = kotlin.math.abs(balance) >= 100_000.0,
                                             style = MaterialTheme.typography.titleMedium.tabular,
                                             color = colors.onSurface,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Box(
                                             modifier = Modifier
+                                                .requiredSize(28.dp)
                                                 .clip(CircleShape)
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
@@ -894,14 +898,14 @@ fun LedgerHomeScreen(
                                                 ) {
                                                     haptics.toggle()
                                                     onTogglePrivacyMask()
-                                                }
-                                                .padding(4.dp),
+                                                },
+                                            contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = null,
+                                                contentDescription = if (masked) strings.show else strings.hide,
                                                 tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                                modifier = Modifier.size(14.dp),
+                                                modifier = Modifier.size(15.dp),
                                             )
                                         }
                                     }
@@ -1118,7 +1122,12 @@ fun LedgerHomeScreen(
                                             .fillMaxWidth()
                                             .padding(vertical = 4.dp),
                                     ) {
-                                        dayTxs.forEachIndexed { idx, tx ->
+                                        val orderedDayTxs = remember(dayTxs) { com.enwei.ledgerly.ui.components.orderAdjacentSplitGroups(dayTxs) }
+                                        orderedDayTxs.forEachIndexed { idx, tx ->
+                                            val linkPrev = tx.splitGroupKey.isNotBlank() &&
+                                                idx > 0 && orderedDayTxs[idx - 1].splitGroupKey == tx.splitGroupKey
+                                            val linkNext = tx.splitGroupKey.isNotBlank() &&
+                                                idx < orderedDayTxs.lastIndex && orderedDayTxs[idx + 1].splitGroupKey == tx.splitGroupKey
                                             // 剛新增的那筆：由小放大淡入，底色亮一下再退掉
                                             val isFresh = tx.id in freshTxIds
                                             val appear = remember(tx.id) { androidx.compose.animation.core.Animatable(if (isFresh) 0f else 1f) }
@@ -1141,6 +1150,8 @@ fun LedgerHomeScreen(
                                             TransactionRow(
                                                 tx = tx,
                                                 masked = masked,
+                                                linkPrev = linkPrev,
+                                                linkNext = linkNext,
                                                 onClick = {
                                                     if (selecting) {
                                                         haptics.selection()
@@ -1155,7 +1166,7 @@ fun LedgerHomeScreen(
                                                 modifier = Modifier.padding(horizontal = 6.dp),
                                             )
                                             }
-                                            if (idx < dayTxs.lastIndex) {
+                                            if (idx < orderedDayTxs.lastIndex) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(start = 64.dp, end = 14.dp),
                                                     thickness = 0.75.dp,
@@ -1739,18 +1750,18 @@ fun LedgerHomeScreen(
         val activeBtnFg = if (ext.isDark) ext.brandForest else Color.White
         GlassModalSheet(
             onDismissRequest = { showBudgetSheet = false },
+            dragToClose = false,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
                     text = "${strings.tr("編輯本月預算", "Edit Monthly Budget", "月間予算を編集")} (${state.settings.baseCurrency})",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = colors.onSurface,
                 )
                 BudgetWheelPicker(
@@ -1778,7 +1789,6 @@ fun LedgerHomeScreen(
                 ) {
                     Text(strings.saveLabel, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(6.dp))
             }
         }
     }

@@ -432,11 +432,42 @@ object Friends {
     /** 略過：不加入（之後對方修改會再出現） */
     suspend fun skip(s: Share) = ack(s)
 
-    /** 登入後、開 App、背景定時：檢查一次 */
+    /** 登入後、開 App、背景定時：檢查一次，有新的共用帳或好友邀請就發系統通知 */
     suspend fun sync(): Boolean = runCatching {
         if (me() == null || !Cloud.configured) return false
-        ensureProfile(); runCatching { restoreState() }; refresh(); true
+        ensureProfile(); runCatching { restoreState() }; refresh()
+        runCatching { notifyUnseen(LedgerlyApp.instance) }
+        true
     }.getOrDefault(false)
+
+    /** 若有還沒通知過的新共用帳或好友邀請，發送系統通知並標記已通知。 */
+    fun notifyUnseen(context: Context) {
+        val fresh = unseen()
+        if (fresh.isEmpty()) return
+        val shares = _inbox.value
+        val reqs = _friends.value.filter { !it.accepted && it.incoming }
+        val lines = shares.take(5).map { "${it.title}：${describe(it)}" } +
+            reqs.map { "${it.name} 想加你為好友" }
+        val (title, body, route) = when {
+            shares.size == 1 && reqs.isEmpty() -> {
+                val s = shares.first()
+                Triple("${s.nameOf(s.createdBy)} 新增分帳", "${s.title} · ${describe(s)}", "review")
+            }
+            shares.isNotEmpty() -> Triple("${shares.size} 筆共用帳待確認", lines.firstOrNull().orEmpty(), "review")
+            reqs.size == 1 -> Triple("新的好友邀請", "${reqs.first().name} 想加你為好友", "friends")
+            else -> Triple("${reqs.size} 個好友邀請", lines.firstOrNull().orEmpty(), "friends")
+        }
+        com.enwei.ledgerly.notify.AppNotices.post(
+            context,
+            com.enwei.ledgerly.notify.NoticeKind.SHARED,
+            7301,
+            title,
+            body,
+            route,
+            lines,
+        )
+        markSeen()
+    }
 
     /** 背景通知用：還沒通知過的（共用帳 id＋版本、好友邀請） */
     fun unseen(): List<String> {

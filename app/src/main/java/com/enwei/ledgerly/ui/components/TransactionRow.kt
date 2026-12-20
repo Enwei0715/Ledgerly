@@ -28,8 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,32 @@ import com.enwei.ledgerly.ui.theme.tabular
 /** 交易列的預設點擊：開啟編輯。由 MainActivity 提供 */
 val LocalEditTxn = androidx.compose.runtime.staticCompositionLocalOf<((UiTransaction) -> Unit)?> { null }
 
+/**
+ * Reorders same-day transactions so entries belonging to the same split/advance group
+ * sit adjacent to one another (with the non-IOU parent entry placed first), preserving
+ * the overall order of first appearance.
+ */
+fun orderAdjacentSplitGroups(txns: List<UiTransaction>): List<UiTransaction> {
+    if (txns.size <= 1) return txns
+    val byGroup = txns.filter { it.splitGroupKey.isNotBlank() }.groupBy { it.splitGroupKey }
+    if (byGroup.values.none { it.size > 1 }) return txns
+    val emittedGroups = HashSet<String>()
+    val result = ArrayList<UiTransaction>(txns.size)
+    for (tx in txns) {
+        val g = tx.splitGroupKey
+        if (g.isBlank() || (byGroup[g]?.size ?: 0) <= 1) {
+            result.add(tx)
+        } else if (emittedGroups.add(g)) {
+            val siblings = byGroup[g].orEmpty()
+            val parents = siblings.filter { it.kind != "IOU" }
+            val kids = siblings.filter { it.kind == "IOU" }
+            result.addAll(parents)
+            result.addAll(kids)
+        }
+    }
+    return result
+}
+
 @Composable
 fun TransactionRow(
     tx: UiTransaction,
@@ -54,6 +83,9 @@ fun TransactionRow(
     /** 長按進入多選；[selected] 不是 null 時代表正在多選，左邊圖示換成勾選圈 */
     onLongClick: (() -> Unit)? = null,
     selected: Boolean? = null,
+    /** 同組分帳垂直連接線（上一筆／下一筆是否為同一分帳群組） */
+    linkPrev: Boolean = false,
+    linkNext: Boolean = false,
 ) {
     val editTxn = LocalEditTxn.current
     @Suppress("NAME_SHADOWING")
@@ -89,12 +121,30 @@ fun TransactionRow(
         else -> tx.accountName
     }
 
+    val accentPrimary = if (ext.isDark) ext.brandLime else ext.brandForest
+    val connectorColor = accentPrimary.copy(alpha = if (ext.isDark) 0.48f else 0.36f)
     val rowMod = if (onClick != null && onLongClick != null) {
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .drawBehind {
+                if (linkPrev || linkNext) {
+                    val cx = 2.dp.toPx() + 17.dp.toPx()
+                    val iconHalf = 17.dp.toPx()
+                    val cy = size.height / 2f
+                    val sw = 1.5.dp.toPx()
+                    if (linkPrev) {
+                        val topEnd = (cy - iconHalf).coerceAtLeast(0f)
+                        if (topEnd > 0f) drawLine(connectorColor, Offset(cx, 0f), Offset(cx, topEnd), sw, StrokeCap.Butt)
+                    }
+                    if (linkNext) {
+                        val botStart = (cy + iconHalf).coerceAtMost(size.height)
+                        if (botStart < size.height) drawLine(connectorColor, Offset(cx, botStart), Offset(cx, size.height), sw, StrokeCap.Butt)
+                    }
+                }
+            }
             .padding(vertical = 6.dp, horizontal = 2.dp)
     } else if (onClick != null) {
         modifier
@@ -105,10 +155,42 @@ fun TransactionRow(
                 haptic = HapticStyle.NONE,
                 onClick = onClick,
             )
+            .drawBehind {
+                if (linkPrev || linkNext) {
+                    val cx = 2.dp.toPx() + 17.dp.toPx()
+                    val iconHalf = 17.dp.toPx()
+                    val cy = size.height / 2f
+                    val sw = 1.5.dp.toPx()
+                    if (linkPrev) {
+                        val topEnd = (cy - iconHalf).coerceAtLeast(0f)
+                        if (topEnd > 0f) drawLine(connectorColor, Offset(cx, 0f), Offset(cx, topEnd), sw, StrokeCap.Butt)
+                    }
+                    if (linkNext) {
+                        val botStart = (cy + iconHalf).coerceAtMost(size.height)
+                        if (botStart < size.height) drawLine(connectorColor, Offset(cx, botStart), Offset(cx, size.height), sw, StrokeCap.Butt)
+                    }
+                }
+            }
             .padding(vertical = 6.dp, horizontal = 2.dp)
     } else {
         modifier
             .fillMaxWidth()
+            .drawBehind {
+                if (linkPrev || linkNext) {
+                    val cx = 17.dp.toPx()
+                    val iconHalf = 17.dp.toPx()
+                    val cy = size.height / 2f
+                    val sw = 1.5.dp.toPx()
+                    if (linkPrev) {
+                        val topEnd = (cy - iconHalf).coerceAtLeast(0f)
+                        if (topEnd > 0f) drawLine(connectorColor, Offset(cx, 0f), Offset(cx, topEnd), sw, StrokeCap.Butt)
+                    }
+                    if (linkNext) {
+                        val botStart = (cy + iconHalf).coerceAtMost(size.height)
+                        if (botStart < size.height) drawLine(connectorColor, Offset(cx, botStart), Offset(cx, size.height), sw, StrokeCap.Butt)
+                    }
+                }
+            }
             .padding(vertical = 6.dp)
     }
 

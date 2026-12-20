@@ -409,7 +409,7 @@ fun SplitLedgerScreen(
     ) {
         val density = LocalDensity.current
         val listState = rememberLazyListState()
-        val maxCollapsePx = with(density) { 128.dp.toPx() }
+        val maxCollapsePx = with(density) { 88.dp.toPx() }
         var isNestedDragging by remember { mutableStateOf(false) }
         var expandedHeroHeightPx by remember(
             state.settings.fontStyle,
@@ -510,9 +510,9 @@ fun SplitLedgerScreen(
         val expandedHeightDp = if (expandedHeroHeightPx > 0) {
             with(density) { expandedHeroHeightPx.toDp() }
         } else {
-            126.dp
+            78.dp
         }
-        val currentHeroHeight = lerp(expandedHeightDp, 46.dp, collapseProgress.coerceIn(0f, 1f))
+        val currentHeroHeight = lerp(expandedHeightDp, 44.dp, collapseProgress.coerceIn(0f, 1f))
         val heroOutT = (collapseProgress / 0.45f).coerceIn(0f, 1f)
         val miniInT = ((collapseProgress - 0.48f) / 0.52f).coerceIn(0f, 1f)
         val isCollapsing = collapseProgress > 0.005f
@@ -617,157 +617,73 @@ fun SplitLedgerScreen(
                                 transformOrigin = TransformOrigin(0.5f, 0f)
                             },
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    FitText(
-                                        text = strings.netFriendBalance,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accentPrimary,
-                                    )
-                                    SpoilerMoneyText(
-                                        amount = totalNet,
-                                        signed = true,
-                                        masked = masked,
-                                        style = MaterialTheme.typography.displaySmall.tabular.copy(
-                                            fontSize = 26.sp,
-                                            lineHeight = 30.sp,
-                                        ),
-                                        color = colors.onSurface,
-                                    )
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
+                                FitText(
+                                    text = strings.netFriendBalance,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = accentPrimary,
-                                    modifier = Modifier.pressableScale(
-                                        pressedScale = 0.94f,
-                                        shape = CircleShape,
-                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                        onClick = { showNewSplitSheet = true },
+                                )
+                                SpoilerMoneyText(
+                                    amount = totalNet,
+                                    signed = true,
+                                    masked = masked,
+                                    style = MaterialTheme.typography.displaySmall.tabular.copy(
+                                        fontSize = 25.sp,
+                                        lineHeight = 28.sp,
+                                        fontWeight = FontWeight.Bold,
                                     ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = accentOnPrimary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = strings.splitBtn,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accentOnPrimary,
-                                        )
-                                    }
-                                }
+                                    color = colors.onSurface,
+                                )
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Surface(
+                                shape = CircleShape,
+                                color = glassPillTint,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
+                                ),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .pressableScale(
+                                        pressedScale = 0.95f,
+                                        shape = CircleShape,
+                                        haptic = HapticStyle.LIGHT_IMPACT,
+                                        onClick = { showFriendQrSheet = true },
+                                    ),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = glassPillTint,
-                                    border = BorderStroke(
-                                        0.75.dp,
-                                        Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .pressableScale(
-                                            pressedScale = 0.96f,
-                                            shape = CircleShape,
-                                            haptic = HapticStyle.LIGHT_IMPACT,
-                                            onClick = { showFriendQrSheet = true },
-                                        ),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.QrCode2,
-                                            contentDescription = null,
-                                            tint = accentPrimary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = strings.tr("加好友 / QR", "Add / QR", "友だち追加 / QR"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurface,
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = glassPillTint,
-                                    border = BorderStroke(
-                                        0.75.dp,
-                                        Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.72f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .pressableScale(
-                                            pressedScale = 0.96f,
-                                            shape = CircleShape,
-                                            haptic = HapticStyle.LIGHT_IMPACT,
-                                            onClick = onRefreshFriends,
-                                        ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (state.friendSyncBusy) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 1.7.dp,
-                                                color = accentPrimary,
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Sync,
-                                                contentDescription = null,
-                                                tint = colors.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = strings.tr("同步好友", "Sync", "友だちを同期"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.onSurface,
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.QrCode2,
+                                        contentDescription = null,
+                                        tint = accentPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = strings.tr("加好友 / QR", "Add / QR", "友だち / QR"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
                         }
@@ -801,7 +717,7 @@ fun SplitLedgerScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 14.dp, end = 8.dp),
+                                .padding(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -810,7 +726,7 @@ fun SplitLedgerScreen(
                                     .weight(1f)
                                     .padding(end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = strings.netFriendBalance,
@@ -827,50 +743,15 @@ fun SplitLedgerScreen(
                                     compact = abs(totalNet) >= 100_000.0,
                                     style = MaterialTheme.typography.titleMedium.tabular,
                                     color = colors.onSurface,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = accentPrimary,
-                                    modifier = Modifier.pressableScale(
-                                        pressedScale = 0.94f,
-                                        shape = CircleShape,
-                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                        onClick = { showNewSplitSheet = true },
-                                    ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = accentOnPrimary,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                        Text(
-                                            text = strings.splitBtn,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accentOnPrimary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
                 }

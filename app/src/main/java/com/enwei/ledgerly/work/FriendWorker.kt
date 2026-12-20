@@ -20,17 +20,7 @@ import java.util.concurrent.TimeUnit
 class FriendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (Cloud.user.value == null || !Cloud.configured) return Result.success()
-        if (!Friends.sync()) return Result.success()
-        val fresh = Friends.unseen()
-        if (fresh.isNotEmpty()) {
-            val n = Friends.inbox.value.size
-            val req = Friends.friends.value.count { !it.accepted && it.incoming }
-            val lines = Friends.inbox.value.take(5).map { "${it.title}：${Friends.describe(it)}" } +
-                Friends.friends.value.filter { !it.accepted && it.incoming }.map { "${it.name} 想加你為好友" }
-            AppNotices.post(applicationContext, NoticeKind.SHARED, 7301,
-                if (n > 0) "$n 筆共用帳待確認" else "$req 個好友邀請", lines.firstOrNull().orEmpty(), "friends", lines)
-            Friends.markSeen()
-        }
+        Friends.sync() // sync() automatically invokes notifyUnseen()
         return Result.success()
     }
 

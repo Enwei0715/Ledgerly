@@ -211,7 +211,8 @@ fun StatisticsMapScreen(
     var pickingDateTarget by remember { mutableIntStateOf(0) } // 1 = start, 2 = end
     var periodPickerOpen by remember { mutableStateOf(false) }
 
-    val threeMonthCutoff = remember { LocalDate.now().minusMonths(3).toString() }
+    val threeMonthStartYm = remember { YearMonth.now().minusMonths(2) }
+    val threeMonthCutoff = remember(threeMonthStartYm) { threeMonthStartYm.atDay(1).toString() }
     val yearPrefix = remember { "${LocalDate.now().year}-" }
     // 設成「不納入收支統計」的帳戶不算進來
     val activeTransactions = remember(
@@ -235,6 +236,39 @@ fun StatisticsMapScreen(
             }
             else -> state.monthTransactions
         }.filter { it.accountId?.toString() !in state.settings.statsExcluded }
+    }
+    val periodTitlePrefix = remember(statsRange, strings.languageCode) {
+        when (statsRange) {
+            "3M" -> strings.tr("近三月", "3 Months ", "直近3か月")
+            "YEAR" -> strings.tr("本年度", "This Year ", "今年")
+            "ALL" -> strings.tr("全部", "All Time ", "全期間")
+            "CUSTOM" -> strings.tr("區間", "Period ", "期間")
+            else -> strings.tr("本月", "This Month ", "今月")
+        }
+    }
+    val rangeSpentTitle = remember(statsRange, periodTitlePrefix, strings.languageCode) {
+        when (statsRange) {
+            "MONTH" -> strings.totalSpent
+            else -> strings.tr("${periodTitlePrefix}總支出", "${periodTitlePrefix}Spent", "${periodTitlePrefix}の支出")
+        }
+    }
+    val rangeIncomeTitle = remember(statsRange, periodTitlePrefix, strings.languageCode) {
+        when (statsRange) {
+            "MONTH" -> strings.totalIncome
+            else -> strings.tr("${periodTitlePrefix}總收入", "${periodTitlePrefix}Income", "${periodTitlePrefix}の収入")
+        }
+    }
+    val rangeBalanceTitle = remember(statsRange, periodTitlePrefix, strings.languageCode) {
+        when (statsRange) {
+            "MONTH" -> strings.monthlyBalance
+            else -> strings.tr("${periodTitlePrefix}結餘", "${periodTitlePrefix}Balance", "${periodTitlePrefix}残高")
+        }
+    }
+    val rangePaceTitle = remember(statsRange, periodTitlePrefix, strings.languageCode) {
+        when (statsRange) {
+            "MONTH" -> strings.monthlyPace
+            else -> strings.tr("${periodTitlePrefix}消費節奏", "${periodTitlePrefix}Pace", "${periodTitlePrefix}ペース")
+        }
     }
     val periodBadgeLabel = remember(statsRange, state.selectedPeriodLabel, strings.languageCode, customStartDate, customEndDate) {
         when (statsRange) {
@@ -430,7 +464,7 @@ fun StatisticsMapScreen(
         SheetScaffold(
         title = strings.stats,
         backdropTitle = periodBadgeLabel,
-        backdropMetricLabel = strings.monthlyBalance,
+        backdropMetricLabel = rangeBalanceTitle,
         backdropMetricValue = strings.money(rangeIncomeTotal - rangeExpenseTotal, masked = masked),
         backdropBadge = strings.stats,
         backLabel = strings.backToLedger,
@@ -825,7 +859,7 @@ fun StatisticsMapScreen(
                                             )
                                         }
                                         FitText(
-                                            text = pickedSlice?.name ?: (if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome),
+                                            text = pickedSlice?.name ?: (if (chartMode == "EXPENSE") rangeSpentTitle else rangeIncomeTitle),
                                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                                             fontWeight = FontWeight.SemiBold,
                                             color = pickedSlice?.color ?: colors.onSurface,
@@ -1114,7 +1148,7 @@ fun StatisticsMapScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = if (chartMode == "EXPENSE") strings.totalSpent else strings.totalIncome,
+                                        text = if (chartMode == "EXPENSE") rangeSpentTitle else rangeIncomeTitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accentPrimary,
@@ -1435,7 +1469,7 @@ fun StatisticsMapScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = strings.monthlyPace,
+                                                text = rangePaceTitle,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 color = colors.onSurface,
                                             )
@@ -1746,82 +1780,109 @@ fun StatisticsMapScreen(
                             }
                         }
 
-                        // Daily Spending Trend Bar Card (full continuous timeline for selected range, never silently truncating early days)
-                        val dailyTotals = run {
-                            val byDay = expenses.groupBy { it.dateIso }
-                                .mapValues { (_, rows) -> rows.sumOf { it.amount } }
-                            fun buildDaily(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
-                                val out = ArrayList<Pair<String, Double>>()
-                                var d = start
-                                while (!d.isAfter(end)) {
-                                    val iso = d.toString()
-                                    out.add(iso to (byDay[iso] ?: 0.0))
-                                    d = d.plusDays(1)
-                                }
-                                return out
+                        // Spending Trend Bar Card (exact continuous timeline matching selected range, interactive tap/scrub)
+                        val byDay = expenses.groupBy { it.dateIso }
+                            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+                        fun buildDaily(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
+                            val out = ArrayList<Pair<String, Double>>()
+                            var d = start
+                            while (!d.isAfter(end)) {
+                                val iso = d.toString()
+                                out.add(iso to (byDay[iso] ?: 0.0))
+                                d = d.plusDays(1)
                             }
-                            fun buildBucketed(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
-                                val spanDays = ChronoUnit.DAYS.between(start, end)
-                                return when {
-                                    spanDays <= 31L -> buildDaily(start, end)
-                                    spanDays <= 140L -> {
-                                        val wkMap = java.util.TreeMap<String, Double>()
-                                        var d = start
-                                        while (!d.isAfter(end)) {
-                                            val wkStart = d.minusDays((d.dayOfWeek.value - 1).toLong())
-                                            val key = (if (wkStart.isBefore(start)) start else wkStart).toString()
-                                            wkMap[key] = (wkMap[key] ?: 0.0) + (byDay[d.toString()] ?: 0.0)
-                                            d = d.plusDays(1)
-                                        }
-                                        wkMap.entries.map { it.key to it.value }
-                                    }
-                                    else -> {
-                                        val ymMap = java.util.TreeMap<String, Double>()
-                                        var m = YearMonth.from(start)
-                                        val mEnd = YearMonth.from(end)
-                                        while (!m.isAfter(mEnd)) {
-                                            ymMap[m.toString()] = 0.0
-                                            m = m.plusMonths(1)
-                                        }
-                                        byDay.forEach { (iso, amt) ->
-                                            val key = iso.take(7)
-                                            ymMap[key] = (ymMap[key] ?: 0.0) + amt
-                                        }
-                                        ymMap.entries.map { it.key to it.value }
-                                    }
+                            return out
+                        }
+                        fun buildMonthly(startYm: YearMonth, endYm: YearMonth): List<Pair<String, Double>> {
+                            val ymMap = java.util.TreeMap<String, Double>()
+                            var m = startYm
+                            while (!m.isAfter(endYm)) {
+                                ymMap[m.toString()] = 0.0
+                                m = m.plusMonths(1)
+                            }
+                            byDay.forEach { (iso, amt) ->
+                                val key = iso.take(7)
+                                if (key in ymMap) {
+                                    ymMap[key] = (ymMap[key] ?: 0.0) + amt
                                 }
                             }
-                            when (statsRange) {
-                                "MONTH" -> {
-                                    val ym = YearMonth.of(state.selectedYear, state.selectedMonth)
-                                    val start = ym.atDay(1)
-                                    val today = LocalDate.now()
-                                    val latestExp = byDay.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
-                                        .filter { YearMonth.from(it) == ym }
-                                        .maxOrNull()
-                                    val end = if (ym == YearMonth.from(today)) {
-                                        val cand = if (latestExp != null && latestExp.isAfter(today)) latestExp else today
-                                        if (cand.isAfter(ym.atEndOfMonth())) ym.atEndOfMonth() else cand
-                                    } else {
-                                        ym.atEndOfMonth()
-                                    }
-                                    buildDaily(start, end)
+                            return ymMap.entries.map { it.key to it.value }
+                        }
+                        fun buildWeekly(start: LocalDate, end: LocalDate): List<Pair<String, Double>> {
+                            val wkMap = java.util.TreeMap<String, Double>()
+                            var d = start
+                            while (!d.isAfter(end)) {
+                                val wkStart = d.minusDays((d.dayOfWeek.value - 1).toLong())
+                                val key = (if (wkStart.isBefore(start)) start else wkStart).toString()
+                                wkMap[key] = (wkMap[key] ?: 0.0) + (byDay[d.toString()] ?: 0.0)
+                                d = d.plusDays(1)
+                            }
+                            return wkMap.entries.map { it.key to it.value }
+                        }
+                        val (trendGranularity, dailyTotals) = when (statsRange) {
+                            "MONTH" -> {
+                                val ym = YearMonth.of(state.selectedYear, state.selectedMonth)
+                                "DAILY" to buildDaily(ym.atDay(1), ym.atEndOfMonth())
+                            }
+                            "3M" -> {
+                                val endYm = YearMonth.now()
+                                "MONTHLY" to buildMonthly(endYm.minusMonths(2), endYm)
+                            }
+                            "YEAR" -> {
+                                val yr = LocalDate.now().year
+                                "MONTHLY" to buildMonthly(YearMonth.of(yr, 1), YearMonth.of(yr, 12))
+                            }
+                            "CUSTOM" -> {
+                                val lo = minOf(customStartDate, customEndDate)
+                                val hi = maxOf(customStartDate, customEndDate)
+                                val spanDays = ChronoUnit.DAYS.between(lo, hi)
+                                when {
+                                    spanDays <= 35L -> "DAILY" to buildDaily(lo, hi)
+                                    spanDays <= 120L -> "WEEKLY" to buildWeekly(lo, hi)
+                                    else -> "MONTHLY" to buildMonthly(YearMonth.from(lo), YearMonth.from(hi))
                                 }
-                                "CUSTOM" -> {
-                                    val lo = minOf(customStartDate, customEndDate)
-                                    val hi = maxOf(customStartDate, customEndDate)
-                                    buildBucketed(lo, hi)
-                                }
-                                else -> {
-                                    val dates = byDay.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
-                                    if (dates.isEmpty()) emptyList()
-                                    else buildBucketed(dates.first(), dates.last())
+                            }
+                            else -> {
+                                val dates = byDay.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
+                                if (dates.isEmpty()) "MONTHLY" to emptyList()
+                                else {
+                                    val spanDays = ChronoUnit.DAYS.between(dates.first(), dates.last())
+                                    if (spanDays <= 31L) "DAILY" to buildDaily(dates.first(), dates.last())
+                                    else "MONTHLY" to buildMonthly(YearMonth.from(dates.first()), YearMonth.from(dates.last()))
                                 }
                             }
                         }
                         if (dailyTotals.isNotEmpty()) {
-                            item {
+                            item(key = "insights_trend_card") {
                                 val maxDayAmt = dailyTotals.maxOf { it.second }.coerceAtLeast(1.0)
+                                val nonZeroBuckets = dailyTotals.count { it.second > 0.0 }.coerceAtLeast(1)
+                                val bucketAvg = dailyTotals.sumOf { it.second } / nonZeroBuckets
+                                var selectedTrendIdx by remember(
+                                    statsRange,
+                                    state.selectedYear,
+                                    state.selectedMonth,
+                                    customStartDate,
+                                    customEndDate,
+                                    dailyTotals.size,
+                                ) { mutableStateOf<Int?>(null) }
+
+                                fun fmtAxisLabel(k: String): String =
+                                    if (k.length == 7) k.replace("-", "/") else k.takeLast(5).replace("-", "/")
+
+                                val trendTitle = when (statsRange) {
+                                    "MONTH" -> strings.tr("本月每日消費趨勢", "This Month Daily Trend", "今月の日別支出推移")
+                                    "3M" -> strings.tr("近三月消費趨勢", "3-Month Spending Trend", "直近3か月の支出推移")
+                                    "YEAR" -> strings.tr("本年度每月消費趨勢", "This Year Monthly Trend", "今年の月別支出推移")
+                                    "ALL" -> strings.tr("全部消費趨勢", "All-Time Spending Trend", "全期間の支出推移")
+                                    else -> strings.tr("區間消費趨勢", "Period Spending Trend", "期間の支出推移")
+                                }
+                                val avgHintLabel = when (trendGranularity) {
+                                    "MONTHLY" -> strings.tr("虛線為月均", "Dashed avg/mo", "点線は月平均")
+                                    "WEEKLY" -> strings.tr("虛線為週均", "Dashed avg/wk", "点線は週平均")
+                                    else -> strings.tr("虛線為日均", "Dashed avg/day", "点線は日平均")
+                                }
+                                val activeEntry = selectedTrendIdx?.let { dailyTotals.getOrNull(it) }
+
                                 FrostedGlassCard(
                                     shape = RoundedCornerShape(22.dp),
                                     tint = glassCardTint,
@@ -1839,42 +1900,98 @@ fun StatisticsMapScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = strings.tr("每日消費趨勢", "Daily Spending Trend", "日別の支出推移"),
+                                                text = trendTitle,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                             )
                                             Surface(
                                                 shape = CircleShape,
                                                 color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                                modifier = Modifier.clickable(
+                                                    enabled = activeEntry != null,
+                                                    onClick = { selectedTrendIdx = null },
+                                                ),
                                             ) {
                                                 Row(
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
-                                                    Text(
-                                                        text = strings.tr("最高", "Peak", "最高"),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = accentPrimary,
-                                                    )
-                                                    SpoilerMoneyText(
-                                                        amount = maxDayAmt,
-                                                        masked = masked,
-                                                        style = MaterialTheme.typography.labelSmall.tabular,
-                                                        color = accentPrimary,
-                                                    )
+                                                    if (activeEntry != null) {
+                                                        Text(
+                                                            text = fmtAxisLabel(activeEntry.first),
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = accentPrimary,
+                                                        )
+                                                        SpoilerMoneyText(
+                                                            amount = activeEntry.second,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            color = accentPrimary,
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = strings.tr("最高", "Peak", "最高"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = accentPrimary,
+                                                        )
+                                                        SpoilerMoneyText(
+                                                            amount = maxDayAmt,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            color = accentPrimary,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                         Canvas(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(74.dp),
+                                                .height(82.dp)
+                                                .pointerInput(dailyTotals) {
+                                                    detectTapGestures { pos ->
+                                                        val n = dailyTotals.size
+                                                        if (n <= 0 || size.width <= 0) return@detectTapGestures
+                                                        val slotW = size.width.toFloat() / n
+                                                        val idx = (pos.x / slotW).toInt().coerceIn(0, n - 1)
+                                                        haptics.selection()
+                                                        selectedTrendIdx = if (selectedTrendIdx == idx) null else idx
+                                                    }
+                                                }
+                                                .pointerInput(dailyTotals) {
+                                                    var lastIdx = -1
+                                                    detectHorizontalDragGestures(
+                                                        onDragStart = { pos ->
+                                                            val n = dailyTotals.size
+                                                            if (n <= 0 || size.width <= 0) return@detectHorizontalDragGestures
+                                                            val idx = (pos.x / (size.width.toFloat() / n)).toInt().coerceIn(0, n - 1)
+                                                            lastIdx = idx
+                                                            selectedTrendIdx = idx
+                                                            haptics.selection()
+                                                        },
+                                                        onHorizontalDrag = { change, _ ->
+                                                            val n = dailyTotals.size
+                                                            if (n <= 0 || size.width <= 0) return@detectHorizontalDragGestures
+                                                            change.consume()
+                                                            val idx = (change.position.x / (size.width.toFloat() / n)).toInt().coerceIn(0, n - 1)
+                                                            if (idx != lastIdx) {
+                                                                lastIdx = idx
+                                                                selectedTrendIdx = idx
+                                                                haptics.selection()
+                                                            }
+                                                        },
+                                                    )
+                                                },
                                         ) {
                                             val count = dailyTotals.size
                                             val slotW = size.width / count.coerceAtLeast(1)
-                                            val barW = (slotW * 0.62f).coerceIn(3.dp.toPx(), 16.dp.toPx())
-                                            val avgY = (size.height * (1f - (dailyAvg / maxDayAmt).toFloat().coerceIn(0f, 1f)))
+                                            val barW = (slotW * 0.60f).coerceIn(3.dp.toPx(), 20.dp.toPx())
+                                            val avgY = (size.height * (1f - (bucketAvg / maxDayAmt).toFloat().coerceIn(0f, 1f)))
                                             drawLine(
                                                 color = colors.outline.copy(alpha = 0.45f),
                                                 start = Offset(0f, avgY),
@@ -1882,12 +1999,23 @@ fun StatisticsMapScreen(
                                                 strokeWidth = 1.dp.toPx(),
                                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
                                             )
+                                            selectedTrendIdx?.let { sIdx ->
+                                                val sx = sIdx * slotW + slotW / 2f
+                                                drawLine(
+                                                    color = accentPrimary.copy(alpha = 0.28f),
+                                                    start = Offset(sx, 0f),
+                                                    end = Offset(sx, size.height),
+                                                    strokeWidth = 1.dp.toPx(),
+                                                )
+                                            }
+                                            val hasSel = selectedTrendIdx != null
                                             dailyTotals.forEachIndexed { idx, (_, amt) ->
                                                 val bx = idx * slotW + (slotW - barW) / 2f
+                                                val isSel = selectedTrendIdx == idx
                                                 if (amt <= 0.0) {
                                                     val tickH = 2.dp.toPx()
                                                     drawRoundRect(
-                                                        color = colors.onSurface.copy(alpha = 0.16f),
+                                                        color = if (isSel) accentPrimary else colors.onSurface.copy(alpha = if (hasSel) 0.10f else 0.16f),
                                                         topLeft = Offset(bx, size.height - tickH),
                                                         size = Size(barW, tickH),
                                                         cornerRadius = CornerRadius(tickH / 2f, tickH / 2f),
@@ -1897,17 +2025,28 @@ fun StatisticsMapScreen(
                                                     val bh = size.height * hFrac
                                                     val by = size.height - bh
                                                     val isPeak = amt >= maxDayAmt * 0.999
+                                                    val barColor = when {
+                                                        isSel -> accentPrimary
+                                                        hasSel -> accentPrimary.copy(alpha = if (ext.isDark) 0.24f else 0.20f)
+                                                        isPeak -> accentPrimary
+                                                        else -> accentPrimary.copy(alpha = if (ext.isDark) 0.46f else 0.38f)
+                                                    }
                                                     drawRoundRect(
-                                                        color = if (isPeak) accentPrimary else accentPrimary.copy(alpha = if (ext.isDark) 0.46f else 0.38f),
+                                                        color = barColor,
                                                         topLeft = Offset(bx, by),
                                                         size = Size(barW, bh),
                                                         cornerRadius = CornerRadius(barW / 2f, barW / 2f),
                                                     )
+                                                    if (isSel) {
+                                                        drawCircle(
+                                                            color = accentPrimary,
+                                                            radius = 3.dp.toPx(),
+                                                            center = Offset(bx + barW / 2f, (by - 5.dp.toPx()).coerceAtLeast(3.dp.toPx())),
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                        fun fmtAxisLabel(k: String): String =
-                                            if (k.length == 7) k.replace("-", "/") else k.takeLast(5)
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1922,12 +2061,12 @@ fun StatisticsMapScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                             ) {
                                                 Text(
-                                                    text = strings.tr("虛線為日均", "Dashed avg", "点線は日平均"),
+                                                    text = avgHintLabel,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
                                                 )
                                                 SpoilerMoneyText(
-                                                    amount = dailyAvg,
+                                                    amount = bucketAvg,
                                                     masked = masked,
                                                     style = MaterialTheme.typography.labelSmall.tabular,
                                                     color = colors.onSurfaceVariant,

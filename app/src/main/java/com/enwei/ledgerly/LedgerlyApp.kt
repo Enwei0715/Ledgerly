@@ -120,7 +120,13 @@ class LedgerlyApp : Application() {
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
-                    appScope.launch { kotlinx.coroutines.delay(3000); repo.retryOfflineNotifications() }
+                    appScope.launch {
+                        kotlinx.coroutines.delay(3000)
+                        repo.retryOfflineNotifications()
+                        if (com.enwei.ledgerly.net.Cloud.configured && com.enwei.ledgerly.net.Cloud.user.value != null) {
+                            runCatching { com.enwei.ledgerly.data.Friends.sync() }
+                        }
+                    }
                 }
             })
         }
