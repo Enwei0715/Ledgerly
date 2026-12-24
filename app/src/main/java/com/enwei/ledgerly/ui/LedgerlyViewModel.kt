@@ -136,6 +136,10 @@ data class UiAccount(
     val creditLimitPercent: Int,
     val iconKey: String,
     val sixMonthTrend: List<Float>,
+    /** 帳戶原本幣別的餘額；[balance] 等其他金額已換算成基準幣別 */
+    val nativeBalance: Double = balance,
+    /** 帳戶幣別和基準幣別不同 */
+    val isForeign: Boolean = false,
 )
 
 data class UiPendingLog(
@@ -174,6 +178,8 @@ data class UiStock(
     val alertBelow: Double,
     val sparkline: List<Float>,
     val news: List<NewsItem>,
+    /** 報價幣別 → 基準幣別的匯率；價格與均價是原幣，市值、成本、損益是基準幣 */
+    val toBase: Double = 1.0,
 )
 
 data class UiFriendSummary(
@@ -306,8 +312,13 @@ data class LedgerlyUiState(
     val portfolioGainPct: Double
         get() = if (portfolioCostBasis > 0) (portfolioGain / portfolioCostBasis) * 100.0 else 0.0
 
+    /** 好友往來淨額：別人欠我為正、我欠別人為負 */
+    val friendsNet: Double
+        get() = friends.sumOf { it.netSigned }
+
+    /** 借出去的錢還是自己的、借來的錢要還，所以好友往來也算在內 */
     val netWorth: Double
-        get() = totalCashAssets + portfolioMarketValue + totalCardDebt
+        get() = totalCashAssets + portfolioMarketValue + totalCardDebt + friendsNet
 
     val monthlyBudgetCap: Int
         get() = ((settings.budgets[0L] ?: 35_000_00L) / 100L).toInt().coerceAtLeast(1)
@@ -485,6 +496,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         catMap: Map<Long, CategoryEntity>,
         loanIds: Set<Long>,
         debtMoves: Map<Long, com.enwei.ledgerly.data.DebtMove>,
+        fx: com.enwei.ledgerly.core.FxConverter,
     ): List<UiTransaction> {
         val idSet = txns.mapTo(HashSet()) { it.id }
         val splitKidsCount = HashMap<Long, Int>()
@@ -593,7 +605,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             id = t.id,
             raw = t,
             title = title.ifBlank { catSub },
-            amount = Money.toDouble(t.amount),
+            amount = Money.toDouble(fx.convert(t.amount, t.currency)),
             kind = kindStr,
             isOwedToYou = isOwed,
             iouAssetIncreases = assetIncreases,
@@ -637,7 +649,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val currentMonthPrefix = "%04d-%02d".format(period.first, period.second)
 
         val confirmedTxns = data.confirmedTxns
-        val uiTxns = mapUiTransactions(confirmedTxns, accMap, catMap, loanIds, data.debtMoves)
+        // 畫面上的金額一律先換算成基準幣別，不同幣別才能相加
+        val fx = displayFx(mkt.settings.baseCurrency, mkt.fxRates.associate { it.currency to it.rate })
+        fun inBase(minor: Long, currency: String) = Money.toDouble(fx.convert(minor, currency))
+        val uiTxns = mapUiTransactions(confirmedTxns, accMap, catMap, loanIds, data.debtMoves, fx)
         val ymByTxnId = uiTxns.associate { it.id to it.dateIso.take(7) }
         val ym = YearMonth.of(period.first, period.second)
         val sixMonthPrefixes = (5 downTo 0).map { offset ->
@@ -654,19 +669,19 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val sumsByPrefix = HashMap<String, Double>(6)
             accTxs.forEach { t ->
                 val prefix = ymByTxnId[t.id] ?: return@forEach
-                sumsByPrefix[prefix] = (sumsByPrefix[prefix] ?: 0.0) + Money.toDouble(t.amount)
+                sumsByPrefix[prefix] = (sumsByPrefix[prefix] ?: 0.0) + inBase(t.amount, t.currency)
                 if (prefix == currentMonthPrefix) {
                     when (t.type) {
-                        TxnType.INCOME -> if (t.accountId == acc.id) inflow += Money.toDouble(t.amount)
-                        TxnType.EXPENSE -> if (t.accountId == acc.id) outflow += Money.toDouble(t.amount)
+                        TxnType.INCOME -> if (t.accountId == acc.id) inflow += inBase(t.amount, t.currency)
+                        TxnType.EXPENSE -> if (t.accountId == acc.id) outflow += inBase(t.amount, t.currency)
                         TxnType.TRANSFER -> {
-                            if (t.toAccountId == acc.id) inflow += Money.toDouble(t.toAmount ?: t.amount)
-                            if (t.accountId == acc.id) outflow += Money.toDouble(t.amount)
+                            if (t.toAccountId == acc.id) inflow += t.toAmount?.let { inBase(it, acc.currency) } ?: inBase(t.amount, t.currency)
+                            if (t.accountId == acc.id) outflow += inBase(t.amount, t.currency)
                         }
                     }
                 }
             }
-            val balDouble = Money.toDouble(ab.balance)
+            val balDouble = inBase(ab.balance, acc.currency)
             val limitPct = if (acc.type == AccountType.CREDIT_CARD && acc.creditLimit > 0) {
                 ((abs(ab.balance).toDouble() / acc.creditLimit.toDouble()) * 100.0).toInt().coerceIn(2, 100)
             } else 0
@@ -710,6 +725,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 creditLimitPercent = limitPct,
                 iconKey = iconKey,
                 sixMonthTrend = trend,
+                nativeBalance = Money.toDouble(ab.balance),
+                isForeign = !acc.currency.equals(mkt.settings.baseCurrency, ignoreCase = true),
             )
         }.sortedWith(
             compareBy<UiAccount> { if (it.id == mkt.settings.defaultAccountId) 0 else 1 }
@@ -731,7 +748,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 id = t.id,
                 raw = t,
                 merchant = t.merchant?.takeIf { it.isNotBlank() } ?: (cat?.name ?: "通知記帳項目"),
-                amount = Money.toDouble(t.amount),
+                amount = inBase(t.amount, t.currency),
                 categoryMain = parentCat?.name ?: cat?.name ?: "一般",
                 categorySub = cat?.name ?: "待分類",
                 accountName = acc?.name ?: "未指定帳戶",
@@ -766,6 +783,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             } else {
                 listOf(21.5f, 20.6f, 21.0f, 19.8f, 18.9f, 18f)
             }
+            // 換算後照基準幣別取整（台幣不出現小數零頭）
+            fun held(v: Double?) = if (h == null || v == null) 0.0 else if (h.currency.equals(mkt.settings.baseCurrency, true)) v else inBase(Money.toMinor(v), h.currency)
+            val toBase = h?.currency?.let { cur -> fx.convert(1_000_000_00L, cur) / 1_000_000_00.0 } ?: 1.0
             UiStock(
                 ticker = sym,
                 name = name,
@@ -777,17 +797,18 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 changePct = chgPct,
                 shares = h?.shares ?: 0.0,
                 avgCost = h?.avgCost ?: 0.0,
-                marketValue = h?.marketValue ?: 0.0,
-                costBasis = h?.netCost ?: 0.0,
-                unrealized = h?.unrealized ?: 0.0,
+                marketValue = held(h?.marketValue),
+                costBasis = held(h?.netCost),
+                unrealized = held(h?.unrealized),
                 unrealizedPct = h?.unrealizedPct ?: 0.0,
-                dividends = h?.openDividends ?: 0.0,
+                dividends = held(h?.openDividends),
                 isWatchlist = sym in mkt.settings.watchlist,
                 alertEnabled = alert != null && (alert.target != null || alert.stop != null),
                 alertAbove = alert?.target ?: (price * 1.05).coerceAtLeast(10.0),
                 alertBelow = alert?.stop ?: (price * 0.95).coerceAtLeast(5.0),
                 sparkline = sparkBase,
                 news = relatedNews,
+                toBase = toBase,
             )
         }
 
@@ -800,7 +821,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 accountId = ab.account.id,
                 name = name,
                 initials = initials,
-                netSigned = Money.toDouble(ab.balance),
+                netSigned = inBase(ab.balance, ab.account.currency),
             )
         }
         val splits = confirmedTxns.filter { it.accountId in loanIds || it.toAccountId in loanIds }
@@ -809,21 +830,22 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val pid = dm?.personId ?: (if (t.toAccountId in loanIds) t.toAccountId else t.accountId) ?: return@mapNotNull null
                 val fName = accMap[pid]?.name ?: return@mapNotNull null
                 val ldt = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
+                val amt = inBase(t.amount, t.currency)
                 val signed = if (dm != null) {
                     if (dm.kind == com.enwei.ledgerly.data.DebtKind.LEND || dm.kind == com.enwei.ledgerly.data.DebtKind.ADVANCE) {
-                        Money.toDouble(t.amount)
+                        amt
                     } else {
-                        -Money.toDouble(t.amount)
+                        -amt
                     }
                 } else {
-                    if (t.toAccountId == pid) Money.toDouble(t.amount) else -Money.toDouble(t.amount)
+                    if (t.toAccountId == pid) amt else -amt
                 }
                 UiFriendSplit(
                     id = t.id,
                     friendId = pid,
                     friendName = fName,
                     title = t.merchant?.takeIf { it.isNotBlank() } ?: (dm?.sentence(fName) ?: fName),
-                    tag = dm?.kind?.label ?: "往來",
+                    tag = dm?.kind?.label ?: if (t.type == TxnType.EXPENSE) "對方先付" else "往來",
                     note = t.note.orEmpty(),
                     amountSigned = signed,
                     dateShort = "${ldt.monthValue}/${ldt.dayOfMonth}",
@@ -913,7 +935,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         manualLon: Double? = null,
     ) {
         viewModelScope.launch {
-            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(0.01))
             val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
             val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
             val millis = date.toMillis(time)
@@ -1083,7 +1105,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         repo.clearSplitRows(base)
         val id = repo.saveTxn(
             base.copy(
-                type = TxnType.EXPENSE, amount = mine, accountId = payerId, toAccountId = null, toAmount = null,
+                type = TxnType.EXPENSE, amount = mine, currency = repo.settings.value.baseCurrency, accountId = payerId, toAccountId = null, toAmount = null,
                 externalKey = base.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
             ),
         )
@@ -1187,10 +1209,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         note: String,
         manualLat: Double? = null,
         manualLon: Double? = null,
+        keepAmount: Boolean = false,
     ) {
         viewModelScope.launch {
             val existing = repo.getTxn(id) ?: return@launch
-            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(0.01))
             val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
             val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
             val accs = repo.db.accounts().all().filter { !it.archived }
@@ -1206,7 +1229,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             SplitMeta.remove(existing.id)
             val base = existing.copy(
                 status = TxnStatus.CONFIRMED,
-                amount = minor,
+                amount = if (keepAmount) existing.amount else minor,
+                currency = if (keepAmount) existing.currency else repo.settings.value.baseCurrency,
                 note = note.trim().takeIf { it.isNotEmpty() },
                 date = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date,
                 externalKey = existing.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
@@ -1221,7 +1245,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     base.copy(
                         type = TxnType.TRANSFER, accountId = ownId,
                         toAccountId = accs.firstOrNull { it.name == toAccountName }?.id ?: existing.toAccountId,
-                        toAmount = existing.toAmount.takeIf { existing.type == TxnType.TRANSFER && existing.amount == minor },
+                        toAmount = existing.toAmount.takeIf { existing.type == TxnType.TRANSFER && (keepAmount || existing.amount == minor) },
                         categoryId = null, merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
                     ),
                 )
@@ -1270,7 +1294,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             val existing = repo.getTxn(id) ?: return@launch
-            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(0.01))
             val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
             val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
             if (kind == "SPLIT" && contacts.startsWith(PAYER_PREFIX)) {
@@ -1309,6 +1333,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 existing.copy(
                     type = type,
                     amount = minor,
+                    currency = repo.settings.value.baseCurrency,
                     accountId = accId,
                     categoryId = catId,
                     merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
@@ -1434,7 +1459,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun adjustBalance(accountId: Long, actual: Double) {
         viewModelScope.launch {
             val acc = repo.db.accounts().all().firstOrNull { it.id == accountId } ?: return@launch
-            val current = uiState.value.accounts.firstOrNull { it.id == accountId }?.balance ?: return@launch
+            val current = uiState.value.accounts.firstOrNull { it.id == accountId }?.nativeBalance ?: return@launch
             val diff = Money.toMinor(actual) - Money.toMinor(current)
             if (diff != 0L) repo.saveAccount(acc.copy(initialBalance = acc.initialBalance + diff))
         }
@@ -1460,6 +1485,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val contact: String = "",
         val lent: Boolean = true,
         val toAccountName: String = "",
+        /** 不是主要幣別時才有值 */
+        val currency: String = "",
         val splitOn: Boolean = false,
         val splitFriends: List<String> = emptyList(),
         val splitPayer: String? = null,
@@ -1520,6 +1547,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 dateIso = dateIso,
                 timeText = timeText,
                 note = t.note.orEmpty(),
+                currency = t.currency.takeIf { !it.equals(repo.settings.value.baseCurrency, ignoreCase = true) }.orEmpty(),
                 splitOn = friendShares.isNotEmpty(),
                 splitFriends = friendShares.map { it.first }.distinct(),
                 splitPayer = null,
@@ -1545,6 +1573,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 dateIso = dateIso,
                 timeText = timeText,
                 note = t.note.orEmpty(),
+                currency = t.currency.takeIf { !it.equals(repo.settings.value.baseCurrency, ignoreCase = true) }.orEmpty(),
                 splitOn = split,
                 splitFriends = if (split) listOf(payerName) + others.map { it.first } else emptyList(),
                 splitPayer = payerName.takeIf { split },
@@ -1582,6 +1611,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 dateIso = dateIso,
                 timeText = timeText,
                 note = lead.note.orEmpty(),
+                currency = t.currency.takeIf { !it.equals(repo.settings.value.baseCurrency, ignoreCase = true) }.orEmpty(),
                 splitOn = friendShares.isNotEmpty(),
                 splitFriends = friendShares.map { it.first }.distinct(),
                 splitPayer = null,
@@ -1610,6 +1640,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             dateIso = dateIso,
             timeText = timeText,
             note = t.note.orEmpty(),
+            currency = t.currency.takeIf { !it.equals(repo.settings.value.baseCurrency, ignoreCase = true) }.orEmpty(),
             contact = accMap[contactId]?.name.orEmpty(),
             lent = !assetIncreases,
             toAccountName = if (mode == "Transfer") accMap[t.toAccountId]?.name.orEmpty() else "",
@@ -1770,7 +1801,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     if (key in existing) return@forEach
                     val id = repo.db.stocks().insertTrade(StockTradeEntity(
                         market = r.market, symbol = r.symbol, name = r.name, side = r.side, shares = r.shares, price = r.price,
-                        fee = r.fee, tax = r.tax, currency = if (r.market == Market.TW) "TWD" else "USD",
+                        fee = r.fee, tax = r.tax, currency = com.enwei.ledgerly.core.stockCurrency(r.market, r.symbol),
                         date = r.date.toEpochDay(), brokerAccountId = broker, source = TxnSource.IMPORT, externalKey = key,
                     ))
                     if (id > 0) added++
@@ -1808,7 +1839,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     price = d.price,
                     fee = d.fee ?: autoFee,
                     tax = d.tax ?: autoTax,
-                    currency = if (market == Market.TW) "TWD" else "USD",
+                    currency = com.enwei.ledgerly.core.stockCurrency(market, symbol),
                     date = d.date.toEpochDay(),
                     brokerAccountId = d.brokerAccountId
                         ?: repo.db.accounts().all().firstOrNull { it.type == AccountType.BROKERAGE && !it.archived }?.id,
@@ -1847,6 +1878,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     shares = shares.toDouble(),
                     price = avgPrice,
                     fee = fee,
+                    currency = com.enwei.ledgerly.core.stockCurrency(market, symbol),
                     date = LocalDate.now().toEpochDay(),
                     brokerAccountId = brokerId,
                     source = TxnSource.MANUAL,
@@ -2146,7 +2178,16 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        repo.settings.update(transform)
+        repo.settings.update { old ->
+            val new = transform(old)
+            if (new.baseCurrency.equals(old.baseCurrency, ignoreCase = true)) return@update new
+            // 換基準幣別：預算與月收入是以舊幣別填的，一起換算
+            val fx = displayFx(new.baseCurrency, uiState.value.fxRates)
+            new.copy(
+                budgets = new.budgets.mapValues { (_, v) -> fx.convert(v, old.baseCurrency) },
+                monthlyIncome = fx.convert(new.monthlyIncome, old.baseCurrency),
+            )
+        }
         privacyMaskFlow.value = repo.settings.value.privacyMask
     }
 
@@ -2190,7 +2231,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val accs = repo.db.accounts().all().associateBy { it.id }
         val cats = repo.db.categories().all().associateBy { it.id }
         val loanIds = accs.values.filter { it.type == AccountType.LOAN }.map { it.id }.toSet()
-        mapUiTransactions(repo.searchConfirmed(q), accs, cats, loanIds, emptyMap())
+        val fx = displayFx(repo.settings.value.baseCurrency, repo.db.fx().all().associate { it.currency to it.rate })
+        // 帶入往來類型，較早的代墊、還款在搜尋結果裡才會和首頁顯示一樣
+        mapUiTransactions(repo.searchConfirmed(q), accs, cats, loanIds, repo.debtMoves.first(), fx)
     }
 
     fun checkAppUpdate(onResult: (Result<ReleaseInfo?>) -> Unit) {
@@ -2586,6 +2629,22 @@ internal fun stockVenue(sym: String): String {
         else -> "US"
     }
 }
+
+/** 換算用的匯率：以抓到的匯率為主，還沒抓到的幣別用內建的概略值，不會直接當成 1:1 相加 */
+internal fun displayFx(base: String, rates: Map<String, Double>): com.enwei.ledgerly.core.FxConverter {
+    val perTwd = rates["TWD"]?.takeIf { it > 0.0 } ?: if (rates.isEmpty() || base.equals("TWD", ignoreCase = true)) 1.0
+        else 1.0 / (com.enwei.ledgerly.ui.theme.SupportedCurrencies.firstOrNull { it.code.equals(base, ignoreCase = true) }?.defaultRateFromTwd ?: 1.0)
+    val defaults = com.enwei.ledgerly.ui.theme.SupportedCurrencies.associate { it.code to it.defaultRateFromTwd * perTwd }
+    return com.enwei.ledgerly.core.FxConverter(base, defaults + rates.filterValues { it > 0.0 })
+}
+
+/** 股價、均價、警示價：一律用該市場的原幣顯示 */
+internal fun nativePriceText(market: Market, ticker: String, value: Double): String =
+    (if (market == Market.TW) "NT$" else stockCurrencySymbol(ticker)) + " " + when {
+        value >= 1000 && value % 1.0 == 0.0 -> String.format(Locale.US, "%,.0f", value)
+        market == Market.TW -> String.format(Locale.US, "%,.2f", value).trimEnd('0').trimEnd('.')
+        else -> String.format(Locale.US, "%,.2f", value)
+    }
 
 /** 報價的原幣符號：非台股的報價是當地貨幣，不能套台幣格式 */
 internal fun stockCurrencySymbol(sym: String): String {

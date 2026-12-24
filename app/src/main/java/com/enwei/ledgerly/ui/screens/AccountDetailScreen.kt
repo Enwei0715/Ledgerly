@@ -867,12 +867,15 @@ fun AccountDetailScreen(
                                         ),
                                         color = colors.onSurface,
                                     )
+                                    NativeBalanceText(selectedAcc, masked)
                                 }
 
                                 // Credit card limit progress
                                 val limitMinor = selectedAcc.raw.creditLimit
                                 if (selectedAcc.raw.type == AccountType.CREDIT_CARD && limitMinor > 0) {
-                                    val limit = Money.fromMinor(limitMinor).toDouble()
+                                    // 額度是帳戶幣別，換成和上方餘額相同的幣別再比較
+                                    val toBase = if (selectedAcc.isForeign && abs(selectedAcc.nativeBalance) > 0.0) selectedAcc.balance / selectedAcc.nativeBalance else 1.0
+                                    val limit = Money.fromMinor(limitMinor).toDouble() * toBase
                                     val used = abs(minOf(selectedAcc.balance, 0.0))
                                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1355,17 +1358,22 @@ fun AccountDetailScreen(
                         label = strings.tr("實際餘額", "Actual balance", "実際の残高"),
                         value = actual,
                         onValueChange = { v -> actual = v.filter { it.isDigit() || it == '.' || it == '-' } },
-                        placeholder = "%.0f".format(selectedAcc.balance),
+                        placeholder = java.math.BigDecimal.valueOf(Money.toMinor(selectedAcc.nativeBalance), 2).stripTrailingZeros().toPlainString(),
                         isDark = ext.isDark,
                         keyboardType = KeyboardType.Number,
                     )
                     actual.toDoubleOrNull()?.let { target ->
-                        val diff = target - selectedAcc.balance
+                        val diff = target - selectedAcc.nativeBalance
+                        val diffText = (if (diff > 0) "+" else "") + if (selectedAcc.isForeign) {
+                            Money.withSymbol(Money.toMinor(diff), selectedAcc.raw.currency)
+                        } else {
+                            strings.money(diff)
+                        }
                         Text(
                             text = strings.tr(
-                                "與帳面相差 ${strings.money(diff, signed = true)}",
-                                "Diff vs book ${strings.money(diff, signed = true)}",
-                                "帳簿との差 ${strings.money(diff, signed = true)}",
+                                "與帳面相差 $diffText",
+                                "Diff vs book $diffText",
+                                "帳簿との差 $diffText",
                             ),
                             style = MaterialTheme.typography.labelSmall.tabular,
                             fontWeight = FontWeight.Medium,

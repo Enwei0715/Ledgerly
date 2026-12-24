@@ -87,6 +87,22 @@ class CoreLogicTest {
         assertEquals(402, VersionUtil.codeFromTag("v2.2.3-402"))
     }
 
+    @Test fun fxAfterBaseChange() {
+        // 匯率表仍是以台幣抓的，基準幣已改成美元
+        val fx = FxConverter("USD", mapOf("TWD" to 1.0, "USD" to 0.03125, "JPY" to 5.0))
+        assertEquals(100_00L, fx.convert(3200_00L, "TWD"))
+        assertEquals(100_00L, fx.convert(16000_00L, "JPY"))
+        assertEquals(3200_00L, fx.convert(100_00L, "USD", "TWD"))
+    }
+
+    @Test fun stockCurrencyBySuffix() {
+        assertEquals("TWD", stockCurrency(Market.TW, "2330"))
+        assertEquals("USD", stockCurrency(Market.US, "BRK.B"))
+        assertEquals("JPY", stockCurrency(Market.US, "7203.T"))
+        assertEquals("KRW", stockCurrency(Market.US, "005930.KS"))
+        assertEquals("HKD", stockCurrency(Market.US, "0700.hk"))
+    }
+
     @Test fun categoryGuess() {
         assertEquals("便利商店", CategoryGuesser.guess("7-ELEVEN 台北門市"))
         assertEquals("自訂", CategoryGuesser.guess("全聯福利中心", mapOf("全聯" to "自訂")))

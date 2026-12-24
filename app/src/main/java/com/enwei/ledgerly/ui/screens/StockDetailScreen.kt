@@ -244,14 +244,16 @@ fun StockDetailScreen(
         } ?: state.stocks.firstOrNull()
         val liveQ = fetchedQuote
         if (base != null && liveQ != null && liveQ.price > 0.0) {
+            fun whole(v: Double) = if (base.toBase != 1.0 && abs(v) >= 1000.0) Math.round(v).toDouble() else v
             val prev = liveQ.previousClose ?: base.previousClose
             val pct = if (prev > 0.0) ((liveQ.price / prev - 1.0) * 100.0) else base.changePct
             base.copy(
                 price = liveQ.price,
                 previousClose = prev,
                 changePct = pct,
-                marketValue = if (base.shares > 0.0) liveQ.price * base.shares else base.marketValue,
-                unrealized = if (base.shares > 0.0) liveQ.price * base.shares - base.costBasis else base.unrealized,
+                marketValue = if (base.shares > 0.0) whole(liveQ.price * base.shares * base.toBase) else base.marketValue,
+                // 沿用已扣掉預估賣出費用的損益，只補上報價的變動，和列表的數字一致
+                unrealized = whole(base.unrealized + (liveQ.price - base.price) * base.shares * base.toBase),
             )
         } else base
     }
@@ -547,7 +549,7 @@ fun StockDetailScreen(
                                         )
                                         if (s.price > 0.0) {
                                             Text(
-                                                text = strings.price(s.price),
+                                                text = com.enwei.ledgerly.ui.nativePriceText(s.market, s.ticker, s.price),
                                                 style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = if (active && !ext.isDark) Color.White.copy(alpha = 0.82f) else colors.onSurfaceVariant,
                                             )
@@ -723,7 +725,7 @@ fun StockDetailScreen(
                                             }
                                         }
                                         Text(
-                                            text = if (stock.price > 0.0) strings.price(stock.price) else "—",
+                                            text = if (stock.price > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price) else "—",
                                             style = MaterialTheme.typography.displaySmall.tabular.copy(
                                                 fontSize = 26.sp,
                                                 lineHeight = 30.sp,
@@ -1686,11 +1688,11 @@ fun StockDetailScreen(
                                 ) {
                                     DetailStatRow(
                                         strings.tr("昨收價", "Previous Close", "前日終値"),
-                                        if (stock.previousClose > 0.0) strings.price(stock.previousClose) else "—",
+                                        if (stock.previousClose > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.previousClose) else "—",
                                     )
                                     DetailStatRow(
                                         strings.tr("平均成本", "Avg Cost", "平均取得単価"),
-                                        if (stock.avgCost > 0.0) strings.price(stock.avgCost) else "—",
+                                        if (stock.avgCost > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.avgCost) else "—",
                                         masked = masked && stock.avgCost > 0.0,
                                     )
                                     DetailStatRow(
@@ -1753,11 +1755,11 @@ fun StockDetailScreen(
                                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                         DetailStatRow(
                                             strings.tr("突破目標價 (高於)", "Target Above", "目標価格（以上）"),
-                                            if (stock.alertAbove > 0.0) strings.price(stock.alertAbove) else "—",
+                                            if (stock.alertAbove > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.alertAbove) else "—",
                                         )
                                         DetailStatRow(
                                             strings.tr("跌破警示價 (低於)", "Stop Below", "警戒価格（以下）"),
-                                            if (stock.alertBelow > 0.0) strings.price(stock.alertBelow) else "—",
+                                            if (stock.alertBelow > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.alertBelow) else "—",
                                         )
                                     }
                                 }

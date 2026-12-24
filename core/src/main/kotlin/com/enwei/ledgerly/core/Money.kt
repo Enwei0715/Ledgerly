@@ -106,5 +106,6 @@ class FxConverter(private val base: String, private val rates: Map<String, Doubl
     fun hasRate(currency: String) = rateOf(currency) != null
 
     private fun rateOf(currency: String): Double? =
-        if (currency.equals(base, ignoreCase = true)) 1.0 else rates[currency.uppercase()]?.takeIf { it > 0 }
+        // 匯率表是以「抓取當時的基準幣」為 1；剛換基準幣、還沒重新抓之前，用表裡新基準幣的匯率當比例
+        rates[currency.uppercase()]?.takeIf { it > 0 } ?: if (currency.equals(base, ignoreCase = true)) 1.0 else null
 }

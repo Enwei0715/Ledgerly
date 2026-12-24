@@ -887,7 +887,7 @@ fun SplitLedgerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = strings.friends,
+                                text = strings.tr("好友", "Friends", "友達"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
@@ -1078,13 +1078,31 @@ fun SplitLedgerScreen(
                                                 color = colors.onSurface,
                                             )
                                         }
-                                        SpoilerMoneyText(
-                                            amount = friend.netSigned,
-                                            signed = true,
-                                            masked = masked,
-                                            style = MaterialTheme.typography.labelLarge.tabular,
-                                            color = if (friend.netSigned >= 0) ext.success else colors.error,
-                                        )
+                                        // 用文字說明誰欠誰，不必猜正負號
+                                        val settled = kotlin.math.abs(friend.netSigned) < 0.01
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    settled -> strings.tr("已結清", "Settled", "精算済み")
+                                                    friend.netSigned > 0 -> strings.tr("欠你", "Owes you", "あなたに")
+                                                    else -> strings.tr("你欠", "You owe", "あなたが")
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                            if (!settled) {
+                                                SpoilerMoneyText(
+                                                    amount = kotlin.math.abs(friend.netSigned),
+                                                    masked = masked,
+                                                    style = MaterialTheme.typography.labelLarge.tabular,
+                                                    color = if (friend.netSigned > 0) ext.success else colors.error,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                         }
@@ -1181,7 +1199,7 @@ fun SplitLedgerScreen(
                         shadowElevation = if (ext.isDark) 2.dp else 6.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                             val editTxn = com.enwei.ledgerly.ui.components.LocalEditTxn.current
                             visibleSplits.forEachIndexed { idx, split ->
                                 val splitTx = state.transactions.firstOrNull { it.id == split.id }
@@ -1226,11 +1244,25 @@ fun SplitLedgerScreen(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.onSurface,
                                             )
-                                            Text(
-                                                text = "${split.friendName}  ${split.dateShort}  ${split.tag}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                            )
+                                            // 名字太長時只縮短名字，日期與類型一定看得到
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = split.friendName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                                                )
+                                                Text(
+                                                    text = "${split.dateShort}  ${split.tag}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.alignByBaseline(),
+                                                )
+                                            }
                                         }
                                     }
                                     SpoilerMoneyText(
@@ -1238,7 +1270,12 @@ fun SplitLedgerScreen(
                                         signed = true,
                                         masked = masked,
                                         style = MaterialTheme.typography.titleSmall.tabular,
-                                        color = if (split.amountSigned >= 0) ext.success else colors.error,
+                                        color = when {
+                                            // 還款是把欠款結掉，不是新的欠款
+                                            split.isSettled -> colors.onSurfaceVariant
+                                            split.amountSigned >= 0 -> ext.success
+                                            else -> colors.error
+                                        },
                                     )
                                 }
                                 if (idx < visibleSplits.lastIndex) {

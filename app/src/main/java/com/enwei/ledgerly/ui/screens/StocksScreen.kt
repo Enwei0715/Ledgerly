@@ -2118,7 +2118,7 @@ private fun StockHoldingCard(
                             color = colors.onSurface,
                         )
                         Text(
-                            text = if (stock.market == Market.TW) "TWSE" else "US",
+                            text = stock.exchange,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -2197,8 +2197,8 @@ private fun StockHoldingCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                         )
-                        SpoilerMoneyText(
-                            amount = stock.avgCost,
+                        com.enwei.ledgerly.ui.components.SpoilerText(
+                            text = com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.avgCost),
                             masked = masked,
                             style = MaterialTheme.typography.labelSmall.tabular,
                             color = colors.onSurface,
@@ -2312,11 +2312,10 @@ private fun StockWatchCard(
     }
 }
 
-/** 台股用台幣格式；其他市場的報價是當地貨幣，用原幣符號 */
+/** 報價一律用該市場的原幣顯示 */
+@Suppress("UNUSED_PARAMETER")
 internal fun stockPriceText(stock: UiStock, strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings): String =
-    if (stock.market == Market.TW) strings.price(stock.price)
-    else com.enwei.ledgerly.ui.stockCurrencySymbol(stock.ticker) + " " +
-        if (stock.price >= 1000) String.format("%,.0f", stock.price) else String.format("%,.2f", stock.price)
+    com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price)
 
 @Composable
 internal fun MiniSparkline(

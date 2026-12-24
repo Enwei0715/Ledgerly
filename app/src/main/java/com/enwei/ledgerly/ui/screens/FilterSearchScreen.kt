@@ -803,7 +803,7 @@ private fun FilterCategoryDonut(
                     Box(Modifier.size(7.dp).background(palette[i % palette.size], CircleShape))
                     Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurface, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(if (total > 0) "${(v / total * 100).toInt()}%" else "", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                    Text(if (total > 0) "${Math.round(v / total * 100)}%" else "", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
                 }
             }
         }

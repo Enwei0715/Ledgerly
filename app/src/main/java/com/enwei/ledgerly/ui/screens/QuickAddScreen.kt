@@ -247,6 +247,8 @@ fun QuickAddScreen(
     initialContact: String = "",
     initialLent: Boolean = true,
     initialToAccount: String = "",
+    /** 編輯外幣交易時原本的幣別 */
+    initialCurrency: String = "",
     initialSplitOn: Boolean = false,
     initialSplitFriends: List<String> = emptyList(),
     initialSplitPayer: String? = null,
@@ -282,6 +284,8 @@ fun QuickAddScreen(
         note: String,
         manualLat: Double?,
         manualLon: Double?,
+        /** 外幣交易的金額與幣別都沒改：保留原本的外幣金額，不換算 */
+        keepAmount: Boolean,
     ) -> Unit,
     onClose: () -> Unit,
     onRepeatAsNew: (() -> Unit)? = null,
@@ -356,12 +360,12 @@ fun QuickAddScreen(
     )
 
     val baseCurrency = state.settings.baseCurrency.ifBlank { "TWD" }.uppercase()
-    val quickCurrencies = remember(baseCurrency) {
-        (listOf(baseCurrency) + listOf("TWD", "JPY", "USD", "KRW", "EUR", "HKD", "CNY")).distinct().take(4)
+    val quickCurrencies = remember(baseCurrency, initialCurrency) {
+        (listOf(baseCurrency) + listOfNotNull(initialCurrency.uppercase().takeIf { it.isNotBlank() }) + listOf("TWD", "JPY", "USD", "KRW", "EUR", "HKD", "CNY")).distinct().take(4)
     }
     var mode by remember(editingTxId, initialMode) { mutableStateOf(initialMode.ifBlank { "Expense" }) }
     var amountStr by remember(editingTxId, initialAmount) { mutableStateOf(initialAmount.ifBlank { "0" }) }
-    var currencyIdx by remember(editingTxId, baseCurrency) { mutableIntStateOf(0) }
+    var currencyIdx by remember(editingTxId, baseCurrency) { mutableIntStateOf(quickCurrencies.indexOf(initialCurrency.uppercase()).coerceAtLeast(0)) }
     val selectedCurrency = quickCurrencies.getOrElse(currencyIdx) { baseCurrency }
     var merchant by remember(editingTxId, initialMerchant) { mutableStateOf(initialMerchant) }
     val smartDefaultCat = remember(editingTxId, initialCatMain, initialMode, state.transactions) {
@@ -395,22 +399,24 @@ fun QuickAddScreen(
     var catSub by remember(editingTxId, initialCatSub) {
         mutableStateOf(initialCatSub.ifBlank { smartDefaultCat?.second ?: "餐飲" })
     }
+    // 選過的帳戶在名單變動（例如記到一半新增帳戶）時保留，只有真的不見了才換回預設
+    val heldAccounts = remember(editingTxId) { mutableMapOf<String, String>() }
     var selectedAccount by remember(state.defaultAccountName, accountNames, initialAccount) {
         mutableStateOf(
-            initialAccount.takeIf { it.isNotBlank() && it in accountNames }
+            heldAccounts["acc"]?.takeIf { it in accountNames } ?: initialAccount.takeIf { it.isNotBlank() && it in accountNames }
                 ?: state.defaultAccountName.takeIf { it in accountNames }
                 ?: accountNames.first(),
         )
     }
     var transferFrom by remember(accountNames, initialAccount) {
         mutableStateOf(
-            initialAccount.takeIf { it.isNotBlank() && it in accountNames }
+            heldAccounts["from"]?.takeIf { it in accountNames } ?: initialAccount.takeIf { it.isNotBlank() && it in accountNames }
                 ?: state.defaultAccountName.takeIf { it in accountNames }
                 ?: accountNames.first(),
         )
     }
     var transferTo by remember(accountNames, initialToAccount) {
-        mutableStateOf(initialToAccount.takeIf { it in accountNames } ?: accountNames.firstOrNull { it != transferFrom } ?: accountNames.first())
+        mutableStateOf(heldAccounts["to"]?.takeIf { it in accountNames } ?: initialToAccount.takeIf { it in accountNames } ?: accountNames.firstOrNull { it != transferFrom } ?: accountNames.first())
     }
     /** 下方快選列要填入的一側："from" 或 "to" */
     var transferTarget by remember { mutableStateOf("to") }
@@ -506,11 +512,17 @@ fun QuickAddScreen(
         }
         return prefix + shares.joinToString("\u001F") { (n, m) -> n + "\u001E" + kotlin.math.round(m * rate).toLong() }
     }
-    var iouContact by remember(state.friends, initialContact) {
-        mutableStateOf(initialContact.ifBlank { state.friends.firstOrNull()?.name.orEmpty() })
-    }
+    // 使用者選過就固定：好友名單或餘額在背景更新時，不能把選好的對象換掉
+    var pickedContact by remember(editingTxId, initialContact) { mutableStateOf(initialContact) }
+    val iouContact = pickedContact.ifBlank { state.friends.firstOrNull()?.name.orEmpty() }
     var iouAccount by remember(accountNames, initialAccount) {
-        mutableStateOf(initialAccount.takeIf { it.isNotBlank() && it in accountNames } ?: accountNames.first())
+        mutableStateOf(
+            heldAccounts["iou"]?.takeIf { it in accountNames } ?: initialAccount.takeIf { it.isNotBlank() && it in accountNames }
+                ?: state.defaultAccountName.takeIf { it in accountNames } ?: accountNames.first(),
+        )
+    }
+    androidx.compose.runtime.SideEffect {
+        heldAccounts["acc"] = selectedAccount; heldAccounts["from"] = transferFrom; heldAccounts["to"] = transferTo; heldAccounts["iou"] = iouAccount
     }
     var dateIso by remember(initialDateIso) {
         mutableStateOf(initialDateIso.ifBlank { today.format(DateTimeFormatter.ISO_LOCAL_DATE) })
@@ -1096,6 +1108,8 @@ fun QuickAddScreen(
                                         ) {
                                             FitText(
                                                 text = typeTitle,
+                                                // 右邊的按鈕先留位置，標題太長時自己縮小
+                                                modifier = Modifier.weight(1f, fill = false),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = accentPrimary,
@@ -1776,7 +1790,7 @@ fun QuickAddScreen(
                                                     allTag = "iou_contact_button",
                                                     onPick = { name ->
                                                         haptics.tap()
-                                                        iouContact = name
+                                                        pickedContact = name
                                                     },
                                                     onAll = {
                                                         haptics.tap()
@@ -2289,7 +2303,7 @@ fun QuickAddScreen(
                                             Surface(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .weight(1f)
+                                                    .height(48.75.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.92f,
                                                         shape = RoundedCornerShape(16.dp),
@@ -2314,7 +2328,7 @@ fun QuickAddScreen(
                                             Surface(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .weight(1f)
+                                                    .height(48.75.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.92f,
                                                         shape = RoundedCornerShape(16.dp),
@@ -2338,7 +2352,7 @@ fun QuickAddScreen(
                                             Surface(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .weight(2f)
+                                                    .height(104.5.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.95f,
                                                         shape = RoundedCornerShape(16.dp),
@@ -2371,6 +2385,18 @@ fun QuickAddScreen(
                                                                         zeroShake.animateTo(offset, tween(45))
                                                                     }
                                                                 }
+                                                                return@pressableScale
+                                                            }
+                                                            val missing = when {
+                                                                mode == "Transfer" && transferFrom == transferTo ->
+                                                                    strings.tr("轉出和轉入是同一個帳戶，換一個就能儲存", "Pick two different accounts to save", "別々の口座を選ぶと保存できます")
+                                                                mode == "IOU" && iouContact.isBlank() ->
+                                                                    strings.tr("還沒選往來的對象，選好再儲存就可以了", "Pick a person, then save", "相手を選んでから保存してください")
+                                                                else -> null
+                                                            }
+                                                            if (missing != null) {
+                                                                haptics.warning()
+                                                                android.widget.Toast.makeText(ctx, missing, android.widget.Toast.LENGTH_SHORT).show()
                                                                 return@pressableScale
                                                             }
                                                             val isSplit = (mode == "Expense" || mode == "Income") && splitOn && splitFriends.isNotEmpty()
@@ -2431,6 +2457,8 @@ fun QuickAddScreen(
                                                                 finalNote,
                                                                 manualPinCoords?.first,
                                                                 manualPinCoords?.second,
+                                                                initialCurrency.isNotBlank() && !initialCurrency.equals(baseCurrency, ignoreCase = true) &&
+                                                                    selectedCurrency.equals(initialCurrency, ignoreCase = true) && freshNum == evalAmount(initialAmount),
                                                             )
                                                             onClose()
                                                         },
@@ -3225,7 +3253,7 @@ fun QuickAddScreen(
                                             if (multi) {
                                                 splitFriends = if (picked) splitFriends - person else splitFriends + person
                                             } else {
-                                                iouContact = person
+                                                pickedContact = person
                                                 showAccountSheet = false
                                             }
                                         },
@@ -3643,7 +3671,7 @@ fun QuickAddScreen(
                                 if (n !in sessionCustomContacts) {
                                     sessionCustomContacts = sessionCustomContacts + n
                                 }
-                                iouContact = n
+                                pickedContact = n
                                 showAccountSheet = false
                                 newName = ""
                             }

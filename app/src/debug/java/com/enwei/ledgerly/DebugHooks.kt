@@ -14,7 +14,10 @@ import com.enwei.ledgerly.data.StockTradeEntity
 import com.enwei.ledgerly.data.TxnEntity
 import com.enwei.ledgerly.data.TxnSource
 import com.enwei.ledgerly.data.TxnType
+import com.enwei.ledgerly.data.debtPerson
 import com.enwei.ledgerly.data.ingestNotificationBatch
+import com.enwei.ledgerly.data.saveDebtMove
+import com.enwei.ledgerly.data.saveWithSplits
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -31,12 +34,45 @@ class DebugHooks : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     "com.enwei.ledgerly.DEMO" -> demo(context)
+                    "com.enwei.ledgerly.SPLITS" -> splits()
+                    "com.enwei.ledgerly.FOREIGN" -> foreign()
                     "com.enwei.ledgerly.NOTIFY" -> LedgerlyApp.repo.ingestNotificationBatch(listOf(Repository.NotificationInput(
                         intent.getStringExtra("pkg") ?: "com.test.bank", intent.getStringExtra("title"), intent.getStringExtra("text"), System.currentTimeMillis(),
                     )))
                 }
             } finally { pending.finish() }
         }
+    }
+
+    /** 外幣假資料：美元帳戶與消費、日圓刷卡、美股與日股 */
+    private suspend fun foreign() {
+        val repo = LedgerlyApp.repo
+        val card = repo.db.accounts().all().first { it.name == "測試信用卡" }.id
+        val cat = repo.db.categories().all().first { it.name == "晚餐" }.id
+        val usd = repo.saveAccount(AccountEntity(name = "美元外幣存款", type = AccountType.BANK, currency = "USD", initialBalance = 100_000))
+        repo.saveTxn(TxnEntity(type = TxnType.EXPENSE, amount = 1250, currency = "USD", accountId = usd, categoryId = cat, merchant = "Notion", date = System.currentTimeMillis()))
+        repo.saveTxn(TxnEntity(type = TxnType.EXPENSE, amount = 320_000, currency = "JPY", accountId = card, categoryId = cat, merchant = "一蘭拉麵", date = System.currentTimeMillis()))
+        val day = LocalDate.now().minusDays(15).toEpochDay()
+        repo.saveTrade(StockTradeEntity(market = Market.US, symbol = "AAPL", name = "Apple", side = StockSide.BUY, shares = 2.0, price = 200.0, currency = "USD", date = day))
+        repo.saveTrade(StockTradeEntity(market = Market.US, symbol = "7203.T", name = "Toyota", side = StockSide.BUY, shares = 100.0, price = 2800.0, currency = "USD", date = day))
+    }
+
+    /** 往來假資料：我先付、好友先付、全額代墊、部分還款、借入，含名字與店名很長的情況 */
+    private suspend fun splits() {
+        val repo = LedgerlyApp.repo
+        val accs = repo.db.accounts().all()
+        val bank = accs.first { it.name == "測試銀行" }.id
+        val cat = repo.db.categories().all().first { it.name == "晚餐" }.id
+        val ming = repo.debtPerson("小明"); val hua = repo.debtPerson("小華"); val long = repo.debtPerson("Alexandria Montgomery"); val mei = repo.debtPerson("阿美")
+        fun at(d: Long, h: Int) = LocalDate.now().minusDays(d).atTime(h, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun t(type: TxnType, amt: Long, d: Long, acc: Long, m: String?, note: String? = null) =
+            TxnEntity(type = type, amount = amt * 100, date = at(d, 19), accountId = acc, categoryId = cat, merchant = m, note = note)
+        repo.saveWithSplits(t(TxnType.EXPENSE, 1200, 1, bank, "海底撈火鍋 台北信義威秀影城店", "慶生"), listOf(ming to 40_000L, hua to 40_000L))
+        repo.saveWithSplits(t(TxnType.EXPENSE, 360, 2, bank, "電影票"), listOf(long to 36_000L))
+        val id = repo.saveTxn(t(TxnType.EXPENSE, 250, 3, hua, "KTV"))
+        com.enwei.ledgerly.data.SplitMeta.put(id, 75_000L, listOf(ming to 25_000L))
+        repo.saveDebtMove(t(TxnType.TRANSFER, 100, 0, bank, null, "先還一百"), personId = ming, ownId = bank, lent = false)
+        repo.saveDebtMove(t(TxnType.TRANSFER, 1234567, 4, bank, null), personId = mei, ownId = bank, lent = false)
     }
 
     private suspend fun demo(context: Context) {

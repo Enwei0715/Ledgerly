@@ -232,7 +232,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             val acc = tr.cashAccountId ?: return@forEach
             // 美股交割到台幣帳戶等跨幣別情況：依匯率換算成交割帳戶幣別
             val flow = Money.toMinor(StockCalc.cashFlow(tr.toRecord()))
-            delta.merge(acc, fx.convert(flow, tr.currency, currencyOf[acc] ?: tr.currency), ::sumLong)
+            delta.merge(acc, fx.convert(flow, tr.tradeCurrency, currencyOf[acc] ?: tr.tradeCurrency), ::sumLong)
         }
         return accs.map { AccountBalance(it, it.initialBalance + (delta[it.id] ?: 0)) }
     }
@@ -269,7 +269,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 name = (if (key.first == Market.TW) com.enwei.ledgerly.net.TwData.nameOf(key.second)
                     ?: (list.map { it.name } + q?.name).firstOrNull { n -> n?.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } == true }
                     else null) ?: list.firstNotNullOfOrNull { it.name } ?: q?.name,
-                currency = list.first().currency,
+                currency = list.first().tradeCurrency,
                 shares = book.shares,
                 avgCost = if (book.shares > 0) book.cost / book.shares else 0.0,
                 cost = book.cost,
@@ -1296,7 +1296,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     suspend fun saveFx(list: List<FxRateEntity>) = db.fx().upsertAll(list)
 
     suspend fun usedCurrencies(): Set<String> =
-        (db.accounts().all().map { it.currency } + db.stocks().allTrades().map { it.currency }).toSet()
+        (db.accounts().all().map { it.currency } + db.stocks().allTrades().map { it.tradeCurrency }).toSet()
 
     // ---------- 備份 ----------
 
@@ -1361,6 +1361,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         return income to expense
     }
 }
+
+/** 舊紀錄把日股、韓股、港股都存成美元，一律以代號判斷 */
+val StockTradeEntity.tradeCurrency: String get() = com.enwei.ledgerly.core.stockCurrency(market, symbol)
 
 fun StockTradeEntity.toRecord() = TradeRecord(symbol.uppercase(), side, shares, price, fee, tax, date, cashAmount, id, lotTradeId)
 

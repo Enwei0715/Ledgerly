@@ -184,6 +184,7 @@ private sealed interface SheetPopup {
         val contact: String = "",
         val lent: Boolean = true,
         val toAccountName: String = "",
+        val currency: String = "",
         val splitOn: Boolean = false,
         val splitFriends: List<String> = emptyList(),
         val splitPayer: String? = null,
@@ -264,11 +265,10 @@ class MainActivity : FragmentActivity() {
             }
 
             val haptics = rememberLedgerlyHaptics(state.settings.hapticsEnabled)
-            val strings = remember(state.settings.language, state.settings.baseCurrency, state.fxRates) {
+            val strings = remember(state.settings.language, state.settings.baseCurrency) {
                 stringsForLanguageCode(
                     language = state.settings.language,
                     baseCurrency = state.settings.baseCurrency,
-                    fxRates = state.fxRates,
                 )
             }
 
@@ -575,6 +575,7 @@ private fun MainRoot(
         contact: String = "",
         lent: Boolean = true,
         toAccountName: String = "",
+        currency: String = "",
         splitOn: Boolean = false,
         splitFriends: List<String> = emptyList(),
         splitPayer: String? = null,
@@ -596,6 +597,7 @@ private fun MainRoot(
                 contact = contact,
                 lent = lent,
                 toAccountName = toAccountName,
+                currency = currency,
                 splitOn = splitOn,
                 splitFriends = splitFriends,
                 splitPayer = splitPayer,
@@ -647,6 +649,7 @@ private fun MainRoot(
                                 contact = seed.contact,
                                 lent = seed.lent,
                     toAccountName = seed.toAccountName,
+                    currency = seed.currency,
                                 splitOn = seed.splitOn,
                                 splitFriends = seed.splitFriends,
                                 splitPayer = seed.splitPayer,
@@ -763,17 +766,14 @@ private fun MainRoot(
                     contact = seed.contact,
                     lent = seed.lent,
                     toAccountName = seed.toAccountName,
+                    currency = seed.currency,
                     splitOn = seed.splitOn,
                     splitFriends = seed.splitFriends,
                     splitPayer = seed.splitPayer,
                     splitCustom = seed.splitCustom,
                 )
             } else {
-                val amtStr = if (tx.amount % 1.0 == 0.0) {
-                    tx.amount.toInt().toString()
-                } else {
-                    "%.2f".format(tx.amount).trimEnd('0').trimEnd('.')
-                }
+                val amtStr = java.math.BigDecimal.valueOf(tx.raw.amount, 2).stripTrailingZeros().toPlainString()
                 val modeName = when (tx.kind) {
                     "INCOME" -> "Income"
                     "TRANSFER" -> "Transfer"
@@ -787,6 +787,7 @@ private fun MainRoot(
                     mode = modeName,
                     merchant = tx.merchantLocation,
                     amount = amtStr,
+                    currency = tx.raw.currency.takeIf { !it.equals(state.settings.baseCurrency, ignoreCase = true) }.orEmpty(),
                     catMain = mainCat,
                     catSub = tx.categorySub.ifBlank { mainCat },
                     editTxId = tx.id,
@@ -1369,21 +1370,19 @@ private fun MainRoot(
                                         contact = seed.contact,
                                         lent = seed.lent,
                     toAccountName = seed.toAccountName,
+                    currency = seed.currency,
                                         splitOn = seed.splitOn,
                                         splitFriends = seed.splitFriends,
                                         splitPayer = seed.splitPayer,
                                         splitCustom = seed.splitCustom,
                                     )
                                 } else {
-                                    val amtStr = if (item.amount % 1.0 == 0.0) {
-                                        item.amount.toLong().toString()
-                                    } else {
-                                        "%.2f".format(item.amount).trimEnd('0').trimEnd('.')
-                                    }
+                                    val amtStr = java.math.BigDecimal.valueOf(item.raw.amount, 2).stripTrailingZeros().toPlainString()
                                     openQuickAdd(
                                         mode = "Expense",
                                         merchant = item.raw.merchant.orEmpty(),
                                         amount = amtStr,
+                                        currency = item.raw.currency.takeIf { !it.equals(state.settings.baseCurrency, ignoreCase = true) }.orEmpty(),
                                         catMain = item.categoryMain,
                                         catSub = item.categorySub,
                                         editTxId = item.id,
@@ -1608,6 +1607,7 @@ private fun MainRoot(
                         initialContact = q.contact,
                         initialLent = q.lent,
                         initialToAccount = q.toAccountName,
+                        initialCurrency = q.currency,
                         initialSplitOn = q.splitOn,
                         initialSplitFriends = q.splitFriends,
                         initialSplitPayer = q.splitPayer,
@@ -1634,7 +1634,7 @@ private fun MainRoot(
                         onUpdateTripTag = { tag, endIso ->
                             viewModel.updateSettings { it.copy(activeTripTag = tag, activeTripEndIso = endIso) }
                         },
-                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note, manualLat, manualLon ->
+                        onSave = { kind, amt, merch, cMain, cSub, acc, toAcc, lent, contact, dateIso, time, note, manualLat, manualLon, keepAmount ->
                             val editId = q.editTxId
                             if (editId != null && kind.startsWith("SPLIT")) {
                                 // 編輯時開了分帳：照分帳存（原本會被忽略）
@@ -1650,7 +1650,7 @@ private fun MainRoot(
                                     id = editId, kind = kind, amountTwd = amt, merchant = merch,
                                     catMain = cMain, catSub = cSub, accountName = acc, toAccountName = toAcc,
                                     iouLent = lent, iouContact = contact, dateIso = dateIso, timeText = time, note = note,
-                                    manualLat = manualLat, manualLon = manualLon,
+                                    manualLat = manualLat, manualLon = manualLon, keepAmount = keepAmount,
                                 )
                             } else {
                                 viewModel.saveQuickTransaction(

@@ -186,7 +186,7 @@ fun AssetsScreen(
     val debtPct = if (hasAnyBalance) (100 - cashPct - stocksPct).coerceAtLeast(0) else 0
 
     val animCashW by animateFloatAsState(if (cashPct > 0) cashPct.toFloat().coerceAtLeast(18f) else 0f, tween(420), label = "cash_w")
-    val animStocksW by animateFloatAsState(if (stocksPct > 0) stocksPct.toFloat().coerceAtLeast(18f) else 0f, tween(420), label = "stocks_w")
+    val animStocksW by animateFloatAsState(if (stocksPct > 0) stocksPct.toFloat().coerceAtLeast(22f) else 0f, tween(420), label = "stocks_w")
     val animDebtW by animateFloatAsState(if (debtPct > 0) debtPct.toFloat().coerceAtLeast(22f) else 0f, tween(420), label = "debt_w")
 
     val glassCardTint = if (ext.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.48f)
@@ -503,6 +503,22 @@ fun AssetsScreen(
                                                     ),
                                                     color = colors.onSurface,
                                                 )
+                                                if (kotlin.math.abs(state.friendsNet) >= 0.01) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = strings.tr("含好友往來", "Incl. friends", "友達との貸し借り込み"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.onSurfaceVariant,
+                                                        )
+                                                        SpoilerMoneyText(
+                                                            amount = state.friendsNet,
+                                                            signed = true,
+                                                            masked = masked,
+                                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                                            color = colors.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
                                             }
 
                                             Surface(
@@ -1024,13 +1040,28 @@ private fun AccountRow(
             }
         }
 
-        SpoilerMoneyText(
-            amount = account.balance,
-            masked = masked,
-            style = MaterialTheme.typography.titleSmall.tabular,
-            color = if (account.balance < 0.0) colors.error else colors.onSurface,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            SpoilerMoneyText(
+                amount = account.balance,
+                masked = masked,
+                style = MaterialTheme.typography.titleSmall.tabular,
+                color = if (account.balance < 0.0) colors.error else colors.onSurface,
+            )
+            NativeBalanceText(account, masked)
+        }
     }
+}
+
+/** 外幣帳戶：換算後的金額下面附上原幣餘額 */
+@Composable
+internal fun NativeBalanceText(account: UiAccount, masked: Boolean) {
+    if (!account.isForeign) return
+    SpoilerText(
+        text = com.enwei.ledgerly.core.Money.withSymbol(com.enwei.ledgerly.core.Money.toMinor(account.nativeBalance), account.raw.currency),
+        masked = masked,
+        style = MaterialTheme.typography.labelSmall.tabular,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -1148,12 +1179,15 @@ private fun CreditCardRow(
                     }
                 }
             }
-            SpoilerMoneyText(
-                amount = account.balance,
-                masked = masked,
-                style = MaterialTheme.typography.titleSmall.tabular,
-                color = colors.error,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                SpoilerMoneyText(
+                    amount = account.balance,
+                    masked = masked,
+                    style = MaterialTheme.typography.titleSmall.tabular,
+                    color = colors.error,
+                )
+                NativeBalanceText(account, masked)
+            }
         }
 
         Box(

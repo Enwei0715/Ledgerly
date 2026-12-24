@@ -441,7 +441,7 @@ private val TraditionalChineseStrings = LedgerlyStrings(
     totalSpent = "本月總支出",
     totalIncome = "本月總收入",
     peakExpense = "單筆最高支出",
-    topCategory = "最常消費分類",
+    topCategory = "花費最多的分類",
     topMerchant = "最常消費商家",
     monthlyPace = "本月消費節奏",
     savingsRate = "儲蓄率",
@@ -644,7 +644,7 @@ private val EnglishStrings = LedgerlyStrings(
     tabMap = "Map",
     totalSpent = "Total Spent",
     totalIncome = "Total Income",
-    peakExpense = "Peak Expense",
+    peakExpense = "Largest Expense",
     topCategory = "Top Category",
     topMerchant = "Top Merchant",
     monthlyPace = "Monthly Pace",
@@ -847,7 +847,7 @@ private val JapaneseStrings = EnglishStrings.copy(
     tabMap = "マップ",
     totalSpent = "今月の支出",
     totalIncome = "今月の収入",
-    peakExpense = "最高支出日",
+    peakExpense = "最大の支出",
     topCategory = "最多カテゴリ",
     topMerchant = "最多店舗",
     monthlyPace = "支出ペース",
@@ -1049,7 +1049,7 @@ private val SimplifiedChineseStrings = TraditionalChineseStrings.copy(
     totalSpent = "本月总支出",
     totalIncome = "本月总收入",
     peakExpense = "单笔最高支出",
-    topCategory = "最常消费分类",
+    topCategory = "花费最多的分类",
     topMerchant = "最常消费商家",
     monthlyPace = "本月消费节奏",
     savingsRate = "储蓄率",
@@ -1805,7 +1805,6 @@ val SupportedCurrencies = listOf(
 fun stringsForLanguageCode(
     language: Int,
     baseCurrency: String? = null,
-    fxRates: Map<String, Double> = emptyMap(),
 ): LedgerlyStrings {
     val base = FlavorText.adapt(when (language) {
         1 -> TraditionalChineseStrings
@@ -1823,17 +1822,12 @@ fun stringsForLanguageCode(
     if (baseCurrency.isNullOrBlank()) return base
     val curCode = baseCurrency.uppercase().ifBlank { "TWD" }
     val curSpec = SupportedCurrencies.firstOrNull { it.code == curCode } ?: SupportedCurrencies.first()
-    val liveRate = if (curSpec.code == "TWD") {
-        1.0
-    } else {
-        val twdPerForeign = fxRates[curSpec.code]?.takeIf { it > 0.0 }
-        if (twdPerForeign != null) (1.0 / twdPerForeign) else curSpec.defaultRateFromTwd
-    }
     return base.copy(
         currencyCode = curSpec.code,
         currencySymbol = curSpec.symbol,
         compactCurrencySymbol = curSpec.compactSymbol,
-        currencyRate = liveRate,
+        // 畫面資料已換算成基準幣別（見 LedgerlyViewModel.displayFx），這裡只決定符號
+        currencyRate = 1.0,
     )
 }
 

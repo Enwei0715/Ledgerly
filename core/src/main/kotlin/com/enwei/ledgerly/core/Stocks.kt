@@ -15,6 +15,18 @@ fun marketOf(symbol: String): Market {
     return if (upper.firstOrNull()?.isLetter() == true) Market.US else Market.TW
 }
 
+/** 股票的交易幣別：看交易所後綴（7203.T 日圓、005930.KS 韓元、0700.HK 港幣），沒有後綴的國外股票是美元 */
+fun stockCurrency(market: Market, symbol: String): String {
+    val u = symbol.trim().uppercase()
+    return when {
+        market == Market.TW -> "TWD"
+        u.endsWith(".T") -> "JPY"
+        u.endsWith(".KS") || u.endsWith(".KQ") -> "KRW"
+        u.endsWith(".HK") -> "HKD"
+        else -> "USD"
+    }
+}
+
 data class TradeRecord(
     val symbol: String,
     val side: StockSide,

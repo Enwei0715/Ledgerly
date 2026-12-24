@@ -1090,7 +1090,7 @@ fun StatisticsMapScreen(
                                                 color = colors.onSurface,
                                             )
                                             Text(
-                                                text = pickedSlice?.let { "${(it.pct * 100f).toInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
+                                                text = pickedSlice?.let { "${(it.pct * 100f).roundToInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
                                                     ?: "${filteredTx.size} ${strings.tr("筆", "items", "件")}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
@@ -1111,7 +1111,7 @@ fun StatisticsMapScreen(
 
                     if (miniInT > 0.01f && slices.isNotEmpty()) {
                         val topName = pickedSlice?.name ?: slices.first().name
-                        val topPct = ((pickedSlice?.pct ?: slices.first().pct) * 100f).toInt()
+                        val topPct = ((pickedSlice?.pct ?: slices.first().pct) * 100f).roundToInt()
                         LiquidGlassSurface(
                             shape = CircleShape,
                             tint = glassCardTint,
@@ -1297,7 +1297,7 @@ fun StatisticsMapScreen(
                                         ) {
                                             pair.forEach { slice ->
                                                 val isSel = selectedSliceName == slice.name
-                                                val pctNum = (slice.pct * 100f).toInt()
+                                                val pctNum = (slice.pct * 100f).roundToInt()
                                                 val pctStr = if (slice.pct > 0f && pctNum == 0) "<1%" else "$pctNum%"
                                                 val catBudgetMinor = if (chartMode == "EXPENSE") {
                                                     parentCatIdByName[slice.name]?.let { state.settings.budgets[it] } ?: 0L
@@ -1414,9 +1414,8 @@ fun StatisticsMapScreen(
 
                     1 -> {
                         val expenses = activeTransactions.filter { it.kind == "EXPENSE" }
-                        val peakDay = expenses.groupBy { it.dateIso }
-                            .maxByOrNull { (_, rows) -> rows.sumOf { it.amount } }
-                        val peakSum = peakDay?.value?.sumOf { it.amount } ?: 0.0
+                        val peakTx = expenses.maxByOrNull { it.amount }
+                        val peakSum = peakTx?.amount ?: 0.0
                         val topCatEntry = expenses.groupBy { it.categoryMain.ifBlank { "未分類" } }
                             .maxByOrNull { (_, rows) -> rows.sumOf { it.amount } }
                         val topCatName = topCatEntry?.key ?: "—"
@@ -1601,7 +1600,7 @@ fun StatisticsMapScreen(
                                     InsightKpiTile(
                                         dotColor = accentPrimary,
                                         label = strings.savingsRate,
-                                        value = String.format("%.1f%%", savingsRate),
+                                        value = if (rangeIncomeTotal > 0.0) String.format("%.1f%%", savingsRate) else "—",
                                         detail = strings.tr("日均 ${strings.compact(dailyAvg, masked = false)}", "Daily ${strings.compact(dailyAvg, masked = false)}", "日平均 ${strings.compact(dailyAvg, masked = false)}"),
                                         masked = masked,
                                         maskValue = true,
@@ -1642,7 +1641,7 @@ fun StatisticsMapScreen(
                                         dotColor = colors.error,
                                         label = strings.peakExpense,
                                         value = if (peakSum > 0.0) strings.money(peakSum, masked = false) else "—",
-                                        detail = peakDay?.key ?: "—",
+                                        detail = peakTx?.let { "${it.dateIso.takeLast(5).replace('-', '/')} ${it.title}" } ?: "—",
                                         masked = masked,
                                         maskValue = peakSum > 0.0,
                                         maskDetail = false,
@@ -1657,7 +1656,7 @@ fun StatisticsMapScreen(
                         item {
                             val wkTotal = weekdayAvg + weekendAvg
                             val hasWkData = wkTotal > 0.0
-                            val wkdayPct = if (hasWkData) ((weekdayAvg / wkTotal) * 100.0).toInt().coerceIn(0, 100) else 0
+                            val wkdayPct = if (hasWkData) ((weekdayAvg / wkTotal) * 100.0).roundToInt().coerceIn(0, 100) else 0
                             val wkendPct = if (hasWkData) (100 - wkdayPct).coerceIn(0, 100) else 0
                             val wkdayW = when {
                                 wkdayPct in 1..29 && wkendPct > 0 -> 30f
@@ -1768,7 +1767,7 @@ fun StatisticsMapScreen(
                                                     Text(lbl, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                                                 }
                                                 SpoilerMoneyText(
-                                                    amount = amt,
+                                                    amount = Math.round(amt).toDouble(),
                                                     masked = masked,
                                                     style = MaterialTheme.typography.bodyMedium.tabular.copy(fontWeight = FontWeight.SemiBold),
                                                     color = colors.onSurface,
@@ -2130,7 +2129,7 @@ fun StatisticsMapScreen(
                                                             color = colors.onSurface,
                                                         )
                                                         Text(
-                                                            text = "${(share * 100f).toInt()}%",
+                                                            text = "${(share * 100f).roundToInt()}%",
                                                             style = MaterialTheme.typography.labelSmall.tabular,
                                                             color = accentPrimary,
                                                         )
@@ -2477,7 +2476,7 @@ fun StatisticsMapScreen(
                         items(subTotals.size, key = { subTotals[it].first }) { si ->
                             val (subName, subAmt, _) = subTotals[si]
                             val isSubSel = subPick == subName
-                            val subPctNum = ((subAmt / catTotalSafe) * 100.0).toInt()
+                            val subPctNum = ((subAmt / catTotalSafe) * 100.0).roundToInt()
                             val subPctStr = if (subAmt > 0.0 && subPctNum == 0) "<1%" else "$subPctNum%"
                             Surface(
                                 shape = CircleShape,
