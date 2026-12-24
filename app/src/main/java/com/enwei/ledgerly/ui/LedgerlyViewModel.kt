@@ -30,7 +30,6 @@ import com.enwei.ledgerly.net.DriveBackup
 import com.enwei.ledgerly.data.KeyNews
 import com.enwei.ledgerly.data.NewsItem
 import com.enwei.ledgerly.data.PlaceHints
-import com.enwei.ledgerly.data.PriceAlert
 import com.enwei.ledgerly.data.StockTradeEntity
 import com.enwei.ledgerly.data.ThemeDigest
 import com.enwei.ledgerly.data.TxnEntity
@@ -799,8 +798,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 dividends = held(h?.openDividends),
                 isWatchlist = sym in mkt.settings.watchlist,
                 alertEnabled = alert != null && (alert.target != null || alert.stop != null),
-                alertAbove = alert?.target ?: (price * 1.05).coerceAtLeast(10.0),
-                alertBelow = alert?.stop ?: (price * 0.95).coerceAtLeast(5.0),
+                alertAbove = alert?.target ?: 0.0,
+                alertBelow = alert?.stop ?: 0.0,
                 sparkline = sparkBase,
                 news = relatedNews,
                 toBase = toBase,
@@ -1902,11 +1901,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun savePriceAlert(ticker: String, above: Double, below: Double, enabled: Boolean) {
         val sym = ticker.trim().uppercase()
         repo.settings.update { st ->
-            val nextAlerts = if (enabled) {
-                st.priceAlerts + (sym to PriceAlert(target = above.takeIf { it > 0 }, stop = below.takeIf { it > 0 }))
-            } else {
-                st.priceAlerts - sym
-            }
+            val alert = if (enabled) com.enwei.ledgerly.data.priceAlertOf(above, below) else null
+            val nextAlerts = if (alert != null) st.priceAlerts + (sym to alert) else st.priceAlerts - sym
             st.copy(priceAlerts = nextAlerts)
         }
     }

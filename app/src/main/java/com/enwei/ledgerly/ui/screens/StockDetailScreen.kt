@@ -1923,13 +1923,14 @@ fun StockDetailScreen(
             }
 
             if (showAlertModal) {
+                val alertCurrency = if (stock.market == com.enwei.ledgerly.core.Market.TW) "NT$" else com.enwei.ledgerly.ui.stockCurrencySymbol(stock.ticker)
                 var aboveInput by remember(stock.alertAbove) {
-                    mutableStateOf(if (stock.alertAbove > 0.0) stock.alertAbove.toString() else "")
+                    mutableStateOf(if (stock.alertAbove > 0.0) java.math.BigDecimal.valueOf(stock.alertAbove).stripTrailingZeros().toPlainString() else "")
                 }
                 var belowInput by remember(stock.alertBelow) {
-                    mutableStateOf(if (stock.alertBelow > 0.0) stock.alertBelow.toString() else "")
+                    mutableStateOf(if (stock.alertBelow > 0.0) java.math.BigDecimal.valueOf(stock.alertBelow).stripTrailingZeros().toPlainString() else "")
                 }
-                var enabled by remember(stock.alertEnabled) { mutableStateOf(stock.alertEnabled || true) }
+                var enabled by remember(stock.alertEnabled) { mutableStateOf(true) }
 
                 GlassModalSheet(
                     onDismissRequest = { showAlertModal = false },
@@ -1955,7 +1956,7 @@ fun StockDetailScreen(
                         OutlinedTextField(
                             value = aboveInput,
                             onValueChange = { aboveInput = it },
-                            label = { Text(strings.tr("突破目標價 (NT$)", "Target Above", "目標価格 (NT$)")) },
+                            label = { Text(strings.tr("突破目標價 ($alertCurrency)", "Target Above ($alertCurrency)", "目標価格 ($alertCurrency)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -1963,7 +1964,7 @@ fun StockDetailScreen(
                         OutlinedTextField(
                             value = belowInput,
                             onValueChange = { belowInput = it },
-                            label = { Text(strings.tr("跌破停損價 (NT$)", "Stop Below", "損切り価格 (NT$)")) },
+                            label = { Text(strings.tr("跌破警示價 ($alertCurrency)", "Stop Below ($alertCurrency)", "警戒価格 ($alertCurrency)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),

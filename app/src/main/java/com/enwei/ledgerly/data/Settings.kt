@@ -102,6 +102,10 @@ data class LoanInfo(
 @Serializable
 data class PriceAlert(val target: Double? = null, val stop: Double? = null)
 
+/** 沒填的價格不建立提醒；兩個都沒填就等於沒有設定 */
+fun priceAlertOf(above: Double, below: Double): PriceAlert? =
+    if (above > 0 || below > 0) PriceAlert(target = above.takeIf { it > 0 }, stop = below.takeIf { it > 0 }) else null
+
 /** 資金配置與可選的持股提示（金額為最小單位、比例為 %）。 */
 @Serializable
 data class InvestPlanSettings(
