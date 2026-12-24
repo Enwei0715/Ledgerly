@@ -1190,9 +1190,9 @@ fun SettingsScreen(
                         .verticalScrollbar(listState)
                         .verticalEdgeFeather(
                             topFade = if (listState.canScrollBackward) 16.dp else 0.dp,
-                            bottomFade = 0.dp,
+                            bottomFade = 24.dp,
                             fadeTop = listState.canScrollBackward,
-                            fadeBottom = false,
+                            fadeBottom = listState.canScrollForward,
                         ),
                 ) {
                     LazyColumn(

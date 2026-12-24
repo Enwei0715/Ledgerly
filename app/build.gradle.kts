@@ -192,3 +192,8 @@ fun firebaseConfig(): Map<String, String> {
         mapOf("apiKey" to key, "project" to project, "webClient" to web)
     }.getOrDefault(emptyMap())
 }
+
+// 電腦上的單元測試載不了 Android 版 Conscrypt 的原生程式庫（只有 GitHub 版的無線解鎖會用到）；改由 Robolectric 自帶的版本處理
+configurations.matching { it.name.startsWith("github") && it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}

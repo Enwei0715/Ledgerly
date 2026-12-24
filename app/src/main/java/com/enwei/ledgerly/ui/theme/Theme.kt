@@ -226,3 +226,13 @@ fun LedgerlyTheme(
         )
     }
 }
+
+/**
+ * 占比條第二段的底色與文字色。淺色主題的 secondary 和主色幾乎一樣，兩段相鄰時分不出來，所以改用同色系的淺色。
+ */
+@Composable
+fun secondSegmentColors(): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    return if (LocalLedgerlyColors.current.isDark) scheme.secondary to scheme.onSecondary
+    else androidx.compose.ui.graphics.lerp(scheme.secondary, Color.White, 0.55f) to Color(0xFF14201A)
+}

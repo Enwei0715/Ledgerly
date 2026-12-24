@@ -766,9 +766,9 @@ fun SplitLedgerScreen(
                     .verticalScrollbar(listState)
                     .verticalEdgeFeather(
                         topFade = if (collapseProgress > 0.05f || listState.canScrollBackward) 14.dp else 0.dp,
-                        bottomFade = 0.dp,
+                        bottomFade = 24.dp,
                         fadeTop = collapseProgress > 0.05f || listState.canScrollBackward,
-                        fadeBottom = false,
+                        fadeBottom = listState.canScrollForward,
                     ),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

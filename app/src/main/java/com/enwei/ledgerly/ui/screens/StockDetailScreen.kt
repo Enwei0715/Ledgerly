@@ -607,9 +607,9 @@ fun StockDetailScreen(
                     .verticalScrollbar(listState)
                     .verticalEdgeFeather(
                         topFade = if (listState.canScrollBackward) 14.dp else 0.dp,
-                        bottomFade = 0.dp,
+                        bottomFade = 24.dp,
                         fadeTop = listState.canScrollBackward,
-                        fadeBottom = false,
+                        fadeBottom = listState.canScrollForward,
                     ),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -496,8 +496,8 @@ fun SplitManagerModal(
                             val settled = abs(bal) < 1.0
                             val statusText = when {
                                 settled -> strings.tr("已結清", "Settled", "精算済み")
-                                bal > 0 -> "${strings.tr("應收", "Owed", "受取")} ${strings.money(bal, signed = false)}"
-                                else -> "${strings.tr("應付", "Owe", "支払")} ${strings.money(abs(bal), signed = false)}"
+                                bal > 0 -> "${strings.tr("欠你", "Owes you", "受取")} ${strings.money(bal, signed = false)}"
+                                else -> "${strings.tr("你欠", "You owe", "支払")} ${strings.money(abs(bal), signed = false)}"
                             }
                             val statusColor = when {
                                 settled -> colors.onSurfaceVariant

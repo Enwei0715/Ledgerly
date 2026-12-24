@@ -1269,9 +1269,9 @@ fun StatisticsMapScreen(
                     .verticalScrollbar(listState)
                     .verticalEdgeFeather(
                         topFade = if (collapseProgress > 0.05f || listState.canScrollBackward) 14.dp else 0.dp,
-                        bottomFade = 0.dp,
+                        bottomFade = 24.dp,
                         fadeTop = collapseProgress > 0.05f || listState.canScrollBackward,
-                        fadeBottom = false,
+                        fadeBottom = listState.canScrollForward,
                     ),
                 // 圓餅圖卡片和下方分類卡之間留出和卡片間距一致的空間
                 contentPadding = PaddingValues(top = if (selectedTab == 0) 12.dp else 6.dp, bottom = 20.dp),
@@ -1522,7 +1522,7 @@ fun StatisticsMapScreen(
                                             },
                                         ) {
                                             com.enwei.ledgerly.ui.components.SpoilerText(
-                                                text = "${pacePct.toInt()}%",
+                                                text = "${Math.round(pacePct)}%",
                                                 masked = masked,
                                                 style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.SemiBold),
                                                 color = if (pacePct >= state.settings.budgetAlertPct) {
@@ -1728,14 +1728,14 @@ fun StatisticsMapScreen(
                                                         .weight(wkendW)
                                                         .fillMaxHeight()
                                                         .clip(CircleShape)
-                                                        .background(colors.secondary),
+                                                        .background(com.enwei.ledgerly.ui.theme.secondSegmentColors().first),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     com.enwei.ledgerly.ui.components.SpoilerText(
                                                         text = strings.tr("週末 $wkendPct%", "Wkend $wkendPct%", "週末 $wkendPct%"),
                                                         masked = masked,
                                                         style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                                                        color = fg,
+                                                        color = com.enwei.ledgerly.ui.theme.secondSegmentColors().second,
                                                         contentAlignment = Alignment.Center,
                                                         minFontSize = 9.5.sp,
                                                         moteColor = fg.copy(alpha = 0.88f),
@@ -1751,7 +1751,7 @@ fun StatisticsMapScreen(
                                     ) {
                                         listOf(
                                             Triple(strings.tr("平日日均", "Weekday avg", "平日平均"), weekdayAvg, accentPrimary),
-                                            Triple(strings.tr("週末日均", "Weekend avg", "週末平均"), weekendAvg, colors.secondary),
+                                            Triple(strings.tr("週末日均", "Weekend avg", "週末平均"), weekendAvg, com.enwei.ledgerly.ui.theme.secondSegmentColors().first),
                                         ).forEach { (lbl, amt, dot) ->
                                             Column(
                                                 modifier = Modifier
@@ -2069,7 +2069,7 @@ fun StatisticsMapScreen(
                                                     color = colors.onSurfaceVariant,
                                                 )
                                                 SpoilerMoneyText(
-                                                    amount = bucketAvg,
+                                                    amount = Math.round(bucketAvg).toDouble(),
                                                     masked = masked,
                                                     style = MaterialTheme.typography.labelSmall.tabular,
                                                     color = colors.onSurfaceVariant,
@@ -2682,8 +2682,8 @@ private fun InsightKpiTile(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            // 三列固定高度：中英文字行高不同，左右兩格的標題與數字仍對齊
-            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+            // 標題貼上緣、說明貼下緣：中英文字行高不同，左右兩格仍對齊
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.heightIn(min = 18.dp),

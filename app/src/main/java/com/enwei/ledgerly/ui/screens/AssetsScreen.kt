@@ -551,7 +551,7 @@ fun AssetsScreen(
                                                 modifier = Modifier.weight(1f),
                                             )
                                             AssetBreakdownCol(
-                                                dotColor = colors.secondary,
+                                                dotColor = com.enwei.ledgerly.ui.theme.secondSegmentColors().first,
                                                 label = strings.stocks,
                                                 amount = state.portfolioMarketValue,
                                                 masked = masked,
@@ -630,13 +630,13 @@ fun AssetsScreen(
                                                     }
                                                 }
                                                 if (stocksPct > 0) {
-                                                    val stocksFg = if (ext.isDark) colors.onSecondary else Color.White
+                                                    val (stocksBg, stocksFg) = com.enwei.ledgerly.ui.theme.secondSegmentColors()
                                                     Box(
                                                         modifier = Modifier
                                                             .weight(animStocksW.coerceAtLeast(1f))
                                                             .fillMaxHeight()
                                                             .clip(CircleShape)
-                                                            .background(colors.secondary),
+                                                            .background(stocksBg),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         SpoilerText(
@@ -1202,7 +1202,7 @@ private fun CreditCardRow(
                     .fillMaxWidth(pct / 100f)
                     .height(5.dp)
                     .clip(CircleShape)
-                    .background(if (isFirst) (if (ext.isDark) ext.brandLime else ext.brandForest.copy(alpha = 0.80f)) else colors.secondary),
+                    .background(if (isFirst) (if (ext.isDark) ext.brandLime else ext.brandForest.copy(alpha = 0.80f)) else com.enwei.ledgerly.ui.theme.secondSegmentColors().first),
             )
         }
     }

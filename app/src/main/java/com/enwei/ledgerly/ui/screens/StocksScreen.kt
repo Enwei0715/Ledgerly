@@ -793,7 +793,7 @@ fun StocksScreen(
                             val otherPct = percents.last()
                             val pillPalette = listOf(
                                 accentPrimary to (if (ext.isDark) ext.brandForest else Color.White),
-                                colors.secondary to (if (ext.isDark) colors.onSecondary else Color.White),
+                                com.enwei.ledgerly.ui.theme.secondSegmentColors(),
                                 colors.surfaceContainerHigh to colors.onSurface,
                             )
                             val segments = buildList {
