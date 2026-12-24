@@ -107,10 +107,15 @@ object InvestData {
                 Http.getJson("https://query1.finance.yahoo.com/v8/finance/chart/${URLEncoder.encode(ys, "UTF-8")}?range=$range&interval=$interval")
             }.getOrNull() ?: continue
             val result = ((root as? JsonObject)?.get("chart") as? JsonObject)?.get("result") as? JsonArray ?: continue
-            val r = result.firstOrNull() as? JsonObject ?: continue
-            val ts = r["timestamp"] as? JsonArray ?: continue
-            val q = ((r["indicators"] as? JsonObject)?.get("quote") as? JsonArray)?.firstOrNull() as? JsonObject ?: continue
-            val closes = q["close"] as? JsonArray ?: continue
+            return parseBars(result.firstOrNull() as? JsonObject ?: continue, interval) ?: continue
+        }
+        return null
+    }
+
+    internal fun parseBars(r: JsonObject, interval: String): DailyBars? {
+            val ts = r["timestamp"] as? JsonArray ?: return null
+            val q = ((r["indicators"] as? JsonObject)?.get("quote") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+            val closes = q["close"] as? JsonArray ?: return null
             val highs = q["high"] as? JsonArray ?: closes
             val opens = q["open"] as? JsonArray ?: closes
             val lows = q["low"] as? JsonArray ?: closes
@@ -118,17 +123,30 @@ object InvestData {
             val zone = java.time.ZoneId.of("Asia/Taipei")
             val d = ArrayList<Long>(); val c = ArrayList<Double>(); val h = ArrayList<Double>()
             val o = ArrayList<Double>(); val l = ArrayList<Double>(); val v = ArrayList<Double>()
+            val meta = r["meta"] as? JsonObject
+            fun dayOf(sec: Long) = java.time.Instant.ofEpochSecond(sec).atZone(zone).toLocalDate().toEpochDay()
             ts.forEachIndexed { i, t ->
                 val sec = (t as? JsonPrimitive)?.content?.toLongOrNull() ?: return@forEachIndexed
-                val cv = num(closes.getOrNull(i)) ?: return@forEachIndexed
-                d += java.time.Instant.ofEpochSecond(sec).atZone(zone).toLocalDate().toEpochDay()
+                val cv = num(closes.getOrNull(i)) ?: run {
+                    // Yahoo 收盤後常還沒填最後一天的日 K（整根是 null），改用同一份回應裡當天的最新價補上，不然會少一天
+                    val at = num(meta?.get("regularMarketTime"))?.toLong()
+                    if (interval != "1d" || i != ts.size - 1 || at == null || dayOf(at) != dayOf(sec)) return@forEachIndexed
+                    val p = num(meta?.get("regularMarketPrice")) ?: return@forEachIndexed
+                    d += dayOf(sec); c += p
+                    h += maxOf(num(meta?.get("regularMarketDayHigh")) ?: p, p)
+                    l += minOf(num(meta?.get("regularMarketDayLow")) ?: p, p)
+                    o += num(opens.getOrNull(i)) ?: c.getOrNull(c.size - 2) ?: p
+                    v += num(meta?.get("regularMarketVolume")) ?: 0.0
+                    return@forEachIndexed
+                }
+                d += dayOf(sec)
                 c += cv
                 h += num(highs.getOrNull(i)) ?: cv
                 o += num(opens.getOrNull(i)) ?: cv
                 l += num(lows.getOrNull(i)) ?: cv
                 v += num(vols?.getOrNull(i)) ?: 0.0
             }
-            if (c.isEmpty()) continue
+            if (c.isEmpty()) return null
             // 60 分 K：Yahoo 的最後半小時（13:00–13:30）常沒有成交量，併進同一天前一根，量才不會每幾根就缺一根
             if (interval != "1d") {
                 var i = 1
@@ -139,11 +157,8 @@ object InvestData {
                     } else i++
                 }
             }
-            val meta = r["meta"] as? JsonObject
             val name = (meta?.get("shortName") as? JsonPrimitive)?.content ?: (meta?.get("longName") as? JsonPrimitive)?.content
             return DailyBars(d, c, h, name, o, l, v)
-        }
-        return null
     }
 
     private fun num(e: JsonElement?): Double? = (e as? JsonPrimitive)?.content?.toDoubleOrNull()

@@ -789,7 +789,8 @@ fun StocksScreen(
                             val primaryStocks = state.holdings.take(2)
                             val primarySum = primaryStocks.sumOf { it.marketValue.coerceAtLeast(0.0) }
                             val otherVal = (totalHoldVal - primarySum).coerceAtLeast(0.0)
-                            val otherPct = ((otherVal / totalHoldVal) * 100.0).roundToInt().coerceAtLeast(0)
+                            val percents = com.enwei.ledgerly.core.wholePercents(primaryStocks.map { it.marketValue } + otherVal)
+                            val otherPct = percents.last()
                             val pillPalette = listOf(
                                 accentPrimary to (if (ext.isDark) ext.brandForest else Color.White),
                                 colors.secondary to (if (ext.isDark) colors.onSecondary else Color.White),
@@ -797,7 +798,7 @@ fun StocksScreen(
                             )
                             val segments = buildList {
                                 primaryStocks.forEachIndexed { idx, stock ->
-                                    val pct = ((stock.marketValue.coerceAtLeast(0.0) / totalHoldVal) * 100.0).roundToInt()
+                                    val pct = percents[idx]
                                     if (pct > 0) {
                                         val pair = pillPalette[idx]
                                         add(Triple("${stock.ticker} $pct%", pct.toFloat().coerceAtLeast(26f), pair))
@@ -2074,7 +2075,6 @@ private fun StockHoldingCard(
     val strings = LedgerlyStringsCurrent
     val isZh = strings.locale == AppLocale.ZH_TW_TWD
     val gainColor = if (stock.unrealized >= 0.0) ext.stockGain else ext.stockLoss
-    val pctChangeColor = if (stock.changePct >= 0.0) ext.stockGain else ext.stockLoss
 
     LiquidGlassSurface(
         shape = RoundedCornerShape(20.dp),
@@ -2137,7 +2137,7 @@ private fun StockHoldingCard(
                 ) {
                     MiniSparkline(
                         points = stock.sparkline,
-                        lineColor = pctChangeColor,
+                        lineColor = sparkColor(stock.sparkline, ext.stockGain, ext.stockLoss),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(34.dp),
@@ -2182,7 +2182,7 @@ private fun StockHoldingCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SpoilerText(
-                        text = "${stock.shares.toInt()} ${strings.tr("股", "sh", "株")}",
+                        text = "${com.enwei.ledgerly.ui.shareText(stock.shares)} ${strings.tr("股", "sh", "株")}",
                         masked = masked,
                         style = MaterialTheme.typography.labelSmall.tabular,
                         color = colors.onSurfaceVariant,
@@ -2279,7 +2279,7 @@ private fun StockWatchCard(
 
             MiniSparkline(
                 points = stock.sparkline,
-                lineColor = pctColor,
+                lineColor = sparkColor(stock.sparkline, ext.stockGain, ext.stockLoss),
                 modifier = Modifier
                     .padding(horizontal = 10.dp)
                     .width(48.dp)
@@ -2316,6 +2316,10 @@ private fun StockWatchCard(
 @Suppress("UNUSED_PARAMETER")
 internal fun stockPriceText(stock: UiStock, strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings): String =
     com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price)
+
+/** 走勢線的顏色跟著線本身的漲跌（近一個月），不用當天漲跌，才不會往上走卻是跌的顏色 */
+internal fun sparkColor(points: List<Float>, gain: Color, loss: Color): Color =
+    if (points.size < 2 || points.last() >= points.first()) gain else loss
 
 @Composable
 internal fun MiniSparkline(
@@ -2419,7 +2423,7 @@ private fun StockAddSheet(
     }
     val match = picked ?: state.stocks.firstOrNull { it.ticker.equals(q, ignoreCase = true) }
     val held = state.holdings.firstOrNull { it.ticker.equals(match?.ticker ?: q, true) }
-    val shares = sharesInput.toIntOrNull() ?: 0
+    val shares = sharesInput.toDoubleOrNull() ?: 0.0
     val price = costInput.toDoubleOrNull() ?: match?.price?.takeIf { it > 0 } ?: 0.0
     val isTw = match?.market == Market.TW || (match == null && q.firstOrNull()?.isDigit() == true)
     val gross = shares * price
@@ -2479,7 +2483,7 @@ private fun StockAddSheet(
                                     haptics.tap(); picked = st; tickerInput = st.ticker
                                     // 帶入目前股價；賣出時帶入持有股數
                                     if (st.price > 0) costInput = String.format(java.util.Locale.US, "%.2f", st.price)
-                                    if (isSell) state.holdings.firstOrNull { it.ticker.equals(st.ticker, true) }?.let { sharesInput = it.shares.toInt().toString() }
+                                    if (isSell) state.holdings.firstOrNull { it.ticker.equals(st.ticker, true) }?.let { sharesInput = com.enwei.ledgerly.ui.shareText(it.shares) }
                                 }.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -2492,25 +2496,30 @@ private fun StockAddSheet(
                     }
                 }
                 if (isSell && held != null) {
-                    Text(strings.tr("目前持有 ${held.shares.toInt()} 股", "You hold ${held.shares.toInt()} shares", "保有 ${held.shares.toInt()} 株"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text(com.enwei.ledgerly.ui.shareText(held.shares).let { strings.tr("目前持有 $it 股", "You hold $it shares", "保有 $it 株") }, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
                 // 股數：台股常用整張與零股
                 com.enwei.ledgerly.ui.components.ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val presets = buildList {
-                        if (isSell && held != null) add(held.shares.toInt() to strings.tr("全部賣出", "All", "全株"))
-                        add(1000 to strings.tr("1 張", "1 lot", "1 単元")); add(2000 to strings.tr("2 張", "2 lots", "2 単元"))
-                        add(5000 to strings.tr("5 張", "5 lots", "5 単元")); add(100 to strings.tr("零股 100", "100 sh", "100 株")); add(10 to strings.tr("零股 10", "10 sh", "10 株"))
+                        if (isSell && held != null) add(held.shares to strings.tr("全部賣出", "All", "全株"))
+                        if (isTw || q.isBlank()) {
+                            add(1000.0 to strings.tr("1 張", "1 lot", "1 単元")); add(2000.0 to strings.tr("2 張", "2 lots", "2 単元"))
+                            add(5000.0 to strings.tr("5 張", "5 lots", "5 単元")); add(100.0 to strings.tr("零股 100", "100 sh", "100 株")); add(10.0 to strings.tr("零股 10", "10 sh", "10 株"))
+                        } else {
+                            listOf(1.0, 5.0, 10.0, 100.0).forEach { n -> com.enwei.ledgerly.ui.shareText(n).let { add(n to strings.tr("$it 股", it, "$it 株")) } }
+                        }
                     }
                     items(presets.size) { i ->
                         val (n, label) = presets[i]
-                        GlassFilterPill(label = label, selected = shares == n, onClick = { sharesInput = n.toString() })
+                        GlassFilterPill(label = label, selected = shares == n, onClick = { sharesInput = com.enwei.ledgerly.ui.shareText(n) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     com.enwei.ledgerly.ui.components.AccountFormField(
                         label = strings.tr("股數", "Shares", "株数"),
                         value = sharesInput,
-                        onValueChange = { v -> sharesInput = v.filter { it.isDigit() } },
+                        // 台股以股為單位；美股可以買零碎股，允許小數
+                        onValueChange = { v -> sharesInput = if (isTw) v.filter { it.isDigit() } else v.filterIndexed { i, ch -> ch.isDigit() || (ch == '.' && v.indexOf('.') == i) } },
                         placeholder = "",
                         isDark = ext.isDark,
                         keyboardType = KeyboardType.Number,
@@ -2653,6 +2662,10 @@ private fun StockAddSheet(
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
             ) { Text(if (isSell) strings.tr("記錄賣出", "Save sale", "売却を記録") else strings.tr("記錄買進", "Save purchase", "購入を記録"), fontWeight = FontWeight.SemiBold) }
+            // 只提醒不擋：可能是還沒補上更早的買進
+            if (isSell && held != null && shares > held.shares + 0.0001) {
+                Text(strings.tr("賣出股數比目前持有的多，可能還有買進尚未記錄", "More shares than you hold. An earlier purchase may be missing.", "保有数より多い売却です。未記録の買付があるかもしれません"), style = MaterialTheme.typography.labelSmall, color = colors.error, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
             if (q.isNotBlank() && shares > 0 && price <= 0) {
                 Text(strings.tr("請填成交價，才能算出成本", "Please enter the price", "約定単価を入力してください"), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
             }

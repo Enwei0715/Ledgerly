@@ -295,7 +295,7 @@ data class LedgerlyUiState(
         get() = creditCardAccounts.sumOf { it.balance } // negative if owed
 
     val holdings: List<UiStock>
-        get() = stocks.filter { it.shares > 0.0001 }
+        get() = stocks.filter { it.shares > 0.0001 }.sortedByDescending { it.marketValue }
 
     val watchlistStocks: List<UiStock>
         get() = stocks.filter { it.isWatchlist }
@@ -776,13 +776,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val relatedNews = news.items.filter { n -> sym in n.symbols }.take(4)
 
             val fetchedSpark = meta.sparklines[sym]
-            val sparkBase = if (fetchedSpark != null && fetchedSpark.size >= 2) {
-                fetchedSpark
-            } else if (chgPct >= 0) {
-                listOf(18f, 18.8f, 18.4f, 19.6f, 20.4f, 21.5f)
-            } else {
-                listOf(21.5f, 20.6f, 21.0f, 19.8f, 18.9f, 18f)
-            }
+            // 沒有抓到歷史價就留白，不畫推估的假走勢
+            val sparkBase = fetchedSpark.orEmpty()
             // 換算後照基準幣別取整（台幣不出現小數零頭）
             fun held(v: Double?) = if (h == null || v == null) 0.0 else if (h.currency.equals(mkt.settings.baseCurrency, true)) v else inBase(Money.toMinor(v), h.currency)
             val toBase = h?.currency?.let { cur -> fx.convert(1_000_000_00L, cur) / 1_000_000_00.0 } ?: 1.0
@@ -2686,3 +2681,7 @@ fun categoryIconKey(sub: String, kind: String): String {
 
 /** 分帳內容開頭：好友先付 */
 private const val PAYER_PREFIX = "\u001DPAYER:"
+
+/** 股數：整股不帶小數，美股零碎股最多到小數 4 位（不會把 0.5 股顯示成 0） */
+fun shareText(shares: Double): String =
+    java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

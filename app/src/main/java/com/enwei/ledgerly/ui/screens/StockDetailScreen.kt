@@ -773,14 +773,14 @@ fun StockDetailScreen(
 
                             if (stock.shares > 0.0) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     listOf(
                                         Triple(
                                             strings.tr("持股數", "Shares", "保有株数"),
-                                            strings.tr("${stock.shares.toInt()} 股", "${stock.shares.toInt()}", "${stock.shares.toInt()} 株"),
+                                            com.enwei.ledgerly.ui.shareText(stock.shares).let { strings.tr("$it 股", it, "$it 株") },
                                             colors.onSurface,
                                         ),
                                         Triple(
@@ -795,7 +795,7 @@ fun StockDetailScreen(
                                         ),
                                     ).forEach { (tileTitle, tileVal, tileColor) ->
                                         Surface(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
                                             shape = RoundedCornerShape(14.dp),
                                             color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
                                             border = BorderStroke(0.55.dp, Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.62f)),
@@ -832,17 +832,6 @@ fun StockDetailScreen(
 
                 // Pro Interactive K-Line Card (Zoom, 2-Finger Long-Press Price Diff, Volume Histogram, Custom RSI & MACD)
                 item {
-                    val basePts = remember(stock.sparkline, stock.price, stock.previousClose) {
-                        when {
-                            stock.sparkline.size >= 4 -> stock.sparkline
-                            stock.price > 0.0 && stock.previousClose > 0.0 -> {
-                                val mid = ((stock.price + stock.previousClose) / 2.0).toFloat()
-                                listOf(stock.previousClose.toFloat(), mid, stock.price.toFloat(), stock.price.toFloat())
-                            }
-                            else -> emptyList()
-                        }
-                    }
-
                     var scrubIndex by remember(stock.ticker, timeframeIdx) { mutableIntStateOf(-1) }
                     var measurePair by remember(stock.ticker, timeframeIdx) { mutableStateOf<Pair<Int, Int>?>(null) }
 
@@ -855,7 +844,10 @@ fun StockDetailScreen(
                             when (timeframeIdx) {
                                 0 -> runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "5d", tw = isTw, interval = "15m") }.getOrNull()
                                     ?: runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "1mo", tw = isTw, interval = "60m") }.getOrNull()
-                                1 -> runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "6mo", tw = isTw, interval = "1d") }.getOrNull()
+                                1 -> runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "6mo", tw = isTw, interval = "1d") }.getOrNull()?.let { b ->
+                                    // 今天的即時價併進正確的日期（同一天更新、新的一天加一根）
+                                    runCatching { com.enwei.ledgerly.net.QuoteService.live(stock.market, stock.ticker) }.getOrNull()?.let { b.withLive(it) } ?: b
+                                }
                                 2 -> runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "2y", tw = isTw, interval = "1wk") }.getOrNull()
                                 else -> runCatching { com.enwei.ledgerly.net.InvestData.bars(stock.ticker, range = "5y", tw = isTw, interval = "1mo") }.getOrNull()
                             }
@@ -870,7 +862,7 @@ fun StockDetailScreen(
                     strings.tr("月K", "Month", "月足"),
                 )
 
-                    val candles = remember(fetchedBars, basePts, timeframeIdx, stock.price, stock.ticker) {
+                    val candles = remember(fetchedBars) {
                         val real = fetchedBars
                         if (real != null && real.close.size >= 2) {
                             val count = real.close.size
@@ -880,51 +872,11 @@ fun StockDetailScreen(
                                 val l = real.low.getOrElse(i) { real.close[i] }.toFloat()
                                 val c = real.close[i].toFloat()
                                 val v = real.volume.getOrElse(i) { 0.0 }.toFloat()
-                                if (i == count - 1 && timeframeIdx == 1 && stock.price > 0.0) {
-                                    val live = stock.price.toFloat()
-                                    floatArrayOf(o, max(h, live), min(l, live), live, v)
-                                } else {
-                                    floatArrayOf(o, h, l, c, v)
-                                }
+                                floatArrayOf(o, h, l, c, v)
                             }
-                        } else if (basePts.size < 2) {
-                            emptyList()
                         } else {
-                            val stepMult = when (timeframeIdx) {
-                                0 -> 1
-                                1 -> 1
-                                2 -> 2
-                                else -> 3
-                            }
-                            val series = if (timeframeIdx == 0) {
-                                buildList {
-                                    for (i in 0 until basePts.lastIndex) {
-                                        val a = basePts[i]
-                                        val b = basePts[i + 1]
-                                        add(a)
-                                        add((a + b) * 0.5f + (if (i % 2 == 0) 0.004f else -0.004f) * a)
-                                    }
-                                    add(basePts.last())
-                                }
-                            } else if (stepMult == 1) {
-                                basePts
-                            } else {
-                                basePts.chunked(stepMult).map { it.last() }.let {
-                                    if (it.size >= 2) it else basePts
-                                }
-                            }
-                            val seed = abs(stock.ticker.hashCode()) % 97 + 12
-                            List(series.size - 1) { idx ->
-                                val o = series[idx]
-                                val c = series[idx + 1]
-                                val rng = max(abs(c - o) * 0.45f, o * 0.004f)
-                                val h = max(o, c) + rng
-                                val l = min(o, c) - rng
-                                val spreadRatio = (abs(c - o) / max(1f, o)) * 180f + 0.45f
-                                val wave = ((idx * 17 + seed) % 11) * 0.14f + 0.6f
-                                val vol = (1400f * spreadRatio * wave).coerceIn(350f, 38000f)
-                                floatArrayOf(o, h, l, c, vol)
-                            }
+                            // 沒有真實資料時只顯示載入中或說明，不畫推估的假 K 線
+                            emptyList()
                         }
                     }
 
@@ -1471,7 +1423,7 @@ fun StockDetailScreen(
                                 // Non-overlapping right price axis labels aligned to High / Mid / Low
                                 Column(
                                     modifier = Modifier
-                                        .width(50.dp)
+                                        .width(PriceAxisWidth)
                                         .fillMaxHeight()
                                         .padding(start = 6.dp, top = 8.dp, bottom = 8.dp),
                                     verticalArrangement = Arrangement.SpaceBetween,
@@ -1505,7 +1457,7 @@ fun StockDetailScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
-                                                .padding(top = 14.dp),
+                                                .padding(top = 14.dp, end = PriceAxisWidth),
                                         ) {
                                             val maxVol = visibleCandles.maxOf { it[4] }.coerceAtLeast(1f)
                                             val candleCount = visibleCandles.size
@@ -1542,7 +1494,7 @@ fun StockDetailScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(52.dp)
-                                                .padding(top = 14.dp),
+                                                .padding(top = 14.dp, end = PriceAxisWidth),
                                         ) {
                                             val rsiColor = Color(0xFFFFB74D)
                                             val refColor = colors.onSurfaceVariant.copy(alpha = 0.25f)
@@ -1579,7 +1531,7 @@ fun StockDetailScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(54.dp)
-                                                .padding(top = 14.dp),
+                                                .padding(top = 14.dp, end = PriceAxisWidth),
                                         ) {
                                             val (difSeries, deaSeries, histSeries) = macdData
                                             val count = visibleCandles.size
@@ -1696,7 +1648,7 @@ fun StockDetailScreen(
                                         masked = masked && stock.avgCost > 0.0,
                                     )
                                     DetailStatRow(
-                                        strings.costBasis,
+                                        if (stock.dividends > 0.0) strings.tr("持有成本（已扣股利）", "Cost (net of dividends)", "取得額（配当控除後）") else strings.costBasis,
                                         strings.money(stock.costBasis, masked = false),
                                         masked = masked,
                                     )
@@ -2065,6 +2017,9 @@ private fun DetailStatRow(label: String, value: String, masked: Boolean = false)
         )
     }
 }
+
+/** K 線右側價格軸的寬度；成交量、RSI、MACD 右邊留一樣寬，每根才會上下對齊 */
+private val PriceAxisWidth = 50.dp
 
 private fun computeSmaSeries(candles: List<FloatArray>, period: Int): List<Float> {
     if (candles.isEmpty()) return emptyList()

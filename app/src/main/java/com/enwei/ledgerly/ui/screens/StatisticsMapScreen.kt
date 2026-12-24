@@ -184,6 +184,8 @@ private data class CategorySlice(
     val pct: Float,
     val count: Int,
     val color: Color,
+    /** 顯示用的整數百分比；全部加起來剛好 100 */
+    val pctNum: Int,
 )
 
 @Composable
@@ -434,15 +436,17 @@ fun StatisticsMapScreen(
             .entries
             .map { (cat, list) -> Triple(cat, list.sumOf { it.amount }, list.size) }
             .sortedByDescending { it.second }
-            .mapIndexed { idx, (cat, sum, count) ->
+            .let { l -> l to com.enwei.ledgerly.core.wholePercents(l.map { it.second }) }
+            .let { (l, percents) -> l.mapIndexed { idx, (cat, sum, count) ->
                 CategorySlice(
                     name = cat,
                     total = sum,
                     pct = if (totalAmt > 0.0) (sum / totalAmt).toFloat() else 0f,
                     count = count,
                     color = com.enwei.ledgerly.ui.components.ledgerlyChartColorAt(chartPalette, idx),
+                    pctNum = percents[idx],
                 )
-            }
+            } }
     }
 
     val tabs = listOf(
@@ -1090,7 +1094,7 @@ fun StatisticsMapScreen(
                                                 color = colors.onSurface,
                                             )
                                             Text(
-                                                text = pickedSlice?.let { "${(it.pct * 100f).roundToInt()}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
+                                                text = pickedSlice?.let { "${it.pctNum}% · ${it.count} ${strings.tr("筆", "items", "件")}" }
                                                     ?: "${filteredTx.size} ${strings.tr("筆", "items", "件")}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
@@ -1111,7 +1115,7 @@ fun StatisticsMapScreen(
 
                     if (miniInT > 0.01f && slices.isNotEmpty()) {
                         val topName = pickedSlice?.name ?: slices.first().name
-                        val topPct = ((pickedSlice?.pct ?: slices.first().pct) * 100f).roundToInt()
+                        val topPct = pickedSlice?.pctNum ?: slices.first().pctNum
                         LiquidGlassSurface(
                             shape = CircleShape,
                             tint = glassCardTint,
@@ -1297,7 +1301,7 @@ fun StatisticsMapScreen(
                                         ) {
                                             pair.forEach { slice ->
                                                 val isSel = selectedSliceName == slice.name
-                                                val pctNum = (slice.pct * 100f).roundToInt()
+                                                val pctNum = slice.pctNum
                                                 val pctStr = if (slice.pct > 0f && pctNum == 0) "<1%" else "$pctNum%"
                                                 val catBudgetMinor = if (chartMode == "EXPENSE") {
                                                     parentCatIdByName[slice.name]?.let { state.settings.budgets[it] } ?: 0L
@@ -2345,6 +2349,7 @@ fun StatisticsMapScreen(
                     .map { (k, l) -> Triple(k, l.sumOf { it.amount }, l.size) }
                     .sortedByDescending { it.second }
             }
+            val subPercents = remember(subTotals) { com.enwei.ledgerly.core.wholePercents(subTotals.map { it.second }) }
             val catEntries = if (subPick == null) allCatEntries else allCatEntries.filter { it.categorySub.ifBlank { activeCatName } == subPick }
             val activeSlice = slices.firstOrNull { it.name == activeCatName }
             val availPx = (rootHeightPx - pieBottomPx - with(statsDensity) { 8.dp.roundToPx() })
@@ -2440,7 +2445,6 @@ fun StatisticsMapScreen(
                     }
                 }
                 if (subTotals.size > 1 && activeSlice != null) {
-                    val catTotalSafe = activeSlice.total.coerceAtLeast(0.0001)
                     androidx.compose.foundation.lazy.LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2476,7 +2480,7 @@ fun StatisticsMapScreen(
                         items(subTotals.size, key = { subTotals[it].first }) { si ->
                             val (subName, subAmt, _) = subTotals[si]
                             val isSubSel = subPick == subName
-                            val subPctNum = ((subAmt / catTotalSafe) * 100.0).roundToInt()
+                            val subPctNum = subPercents[si]
                             val subPctStr = if (subAmt > 0.0 && subPctNum == 0) "<1%" else "$subPctNum%"
                             Surface(
                                 shape = CircleShape,

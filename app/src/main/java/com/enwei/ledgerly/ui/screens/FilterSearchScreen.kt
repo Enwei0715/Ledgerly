@@ -639,9 +639,9 @@ fun FilterSearchScreen(
                     .verticalScrollbar(listState)
                     .verticalEdgeFeather(
                         topFade = if (listState.canScrollBackward) 14.dp else 0.dp,
-                        bottomFade = 0.dp,
+                        bottomFade = if (listState.canScrollForward) 24.dp else 0.dp,
                         fadeTop = listState.canScrollBackward,
-                        fadeBottom = false,
+                        fadeBottom = listState.canScrollForward,
                     ),
                 contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -663,6 +663,7 @@ fun FilterSearchScreen(
                             selectedCategories = emptySet()
                             selectedSubs = emptySet()
                             selectedAccounts = emptySet()
+                            selectedTags = emptySet()
                         },
                     )
                 }
@@ -673,8 +674,7 @@ fun FilterSearchScreen(
                         when {
                             tx.kind == "INCOME" -> tx.amount
                             tx.kind == "EXPENSE" -> -tx.amount
-                            tx.kind == "IOU" && tx.iouAssetIncreases -> tx.amount
-                            tx.kind == "IOU" -> -tx.amount
+                            // 往來不算收支，和首頁、月曆的單日合計一致
                             else -> 0.0
                         }
                     }
@@ -798,12 +798,13 @@ private fun FilterCategoryDonut(
             if (slices.isEmpty()) {
                 Text("—", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+            val percents = remember(slices) { com.enwei.ledgerly.core.wholePercents(slices.map { it.second }) }
             slices.take(3).forEachIndexed { i, (name, v) ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(7.dp).background(palette[i % palette.size], CircleShape))
                     Text(name, style = MaterialTheme.typography.labelSmall, color = colors.onSurface, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(if (total > 0) "${Math.round(v / total * 100)}%" else "", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
+                    Text(if (total > 0) percents[i].let { if (it == 0 && v > 0) "<1%" else "$it%" } else "", style = MaterialTheme.typography.labelSmall.tabular, color = colors.onSurfaceVariant)
                 }
             }
         }
