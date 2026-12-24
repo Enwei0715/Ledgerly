@@ -2029,7 +2029,7 @@ fun SplitLedgerScreen(
                                     ) {
                                         Image(
                                             bitmap = qrBitmap,
-                                            contentDescription = "Friend QR Code",
+                                            contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("我的好友 QR Code", "Friend QR Code", "友達QRコード"),
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }

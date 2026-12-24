@@ -514,7 +514,7 @@ fun FilterSearchScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
+                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋", "Search", "検索"),
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -560,7 +560,7 @@ fun FilterSearchScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
+                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("清除", "Clear", "消去"),
                                 tint = colors.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),
                             )

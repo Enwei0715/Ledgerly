@@ -353,7 +353,7 @@ fun BiometricLockOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                contentDescription = "Backspace",
+                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("刪除一個數字", "Backspace", "1文字削除"),
                                 tint = ext.heroCardSubtle,
                             )
                         }

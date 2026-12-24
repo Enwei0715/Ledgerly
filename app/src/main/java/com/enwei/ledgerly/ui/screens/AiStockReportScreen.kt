@@ -505,7 +505,7 @@ fun AiStockReportScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = "Ask",
+                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("發問", "Ask", "質問"),
                                         tint = if (askInput.isNotBlank()) (if (ext.isDark) ext.brandForest else Color.White) else colors.onSurfaceVariant,
                                         modifier = Modifier.size(17.dp),
                                     )

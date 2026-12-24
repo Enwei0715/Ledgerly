@@ -208,7 +208,7 @@ fun PendingReviewScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Verified,
-                            contentDescription = "Auto-Log",
+                            contentDescription = null,
                             tint = accentPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -242,7 +242,8 @@ fun PendingReviewScreen(
                         )
                     }
                 }
-            } else if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) {
+            } else if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT && hasAnyQueueItem) {
+                // 清單是空的時候，下面的空白畫面已經有同一顆按鈕
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     tint = glassCardTint,
@@ -265,7 +266,7 @@ fun PendingReviewScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
-                                contentDescription = "Auto-Log",
+                                contentDescription = null,
                                 tint = accentPrimary,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -432,16 +433,22 @@ fun PendingReviewScreen(
                                 icon = Icons.Rounded.NotificationsActive,
                                 title = if (notifListenerGranted) {
                                     strings.tr("自動記帳待命中", "Auto-Log Standing By", "自動記録 待機中")
+                                } else if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) {
+                                    strings.tr("目前沒有待確認的項目", "Nothing waiting for review", "確認待ちの項目はありません")
                                 } else {
                                     strings.emptyReviewTitle
                                 },
                                 description = if (notifListenerGranted) {
                                     strings.tr("銀行與支付通知會自動辨識並顯示於此", "Bank & e-pay alerts appear here automatically.", "銀行や電子決済の通知が自動で表示されます。")
+                                } else if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) {
+                                    strings.tr("好友傳來的分帳與還款會顯示於此", "Splits and repayments from friends appear here.", "友達からの割り勘や返済がここに表示されます。")
                                 } else {
                                     strings.emptyReviewDesc
                                 },
                                 shimmerHint = if (notifListenerGranted) {
                                     strings.tr("等待新交易通知…", "Waiting for new alerts…", "新しい通知を待機中…")
+                                } else if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) {
+                                    strings.tr("全部處理完了", "All caught up", "すべて完了")
                                 } else {
                                     strings.emptyReviewShimmer
                                 },

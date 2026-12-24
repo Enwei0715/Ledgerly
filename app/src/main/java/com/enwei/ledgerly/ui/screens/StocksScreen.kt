@@ -669,7 +669,7 @@ fun StocksScreen(
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = "Sync",
+                                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("同步", "Sync", "同期"),
                                                 tint = accentPrimary,
                                                 modifier = Modifier.size(14.dp),
                                             )
@@ -989,7 +989,7 @@ fun StocksScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search",
+                            contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋", "Search", "検索"),
                             tint = if (isAnySearchFocused) accentPrimary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1033,7 +1033,7 @@ fun StocksScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear",
+                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("清除", "Clear", "消去"),
                                     tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -1182,7 +1182,7 @@ fun StocksScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = if (existing?.isWatchlist == true) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                                        contentDescription = "Watchlist",
+                                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("加入或移除自選", "Watchlist", "ウォッチリスト"),
                                                         tint = if (existing?.isWatchlist == true) accentPrimary else colors.onSurfaceVariant,
                                                         modifier = Modifier.size(18.dp),
                                                     )
@@ -2303,7 +2303,7 @@ private fun StockWatchCard(
             IconButton(onClick = onToggleWatch, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = if (stock.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = "Watchlist",
+                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("加入或移除自選", "Watchlist", "ウォッチリスト"),
                     tint = if (stock.isWatchlist) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp),
                 )

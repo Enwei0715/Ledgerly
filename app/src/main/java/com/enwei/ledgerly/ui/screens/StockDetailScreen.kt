@@ -763,7 +763,7 @@ fun StockDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (stock.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                            contentDescription = "Watchlist",
+                                            contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("加入或移除自選", "Watchlist", "ウォッチリスト"),
                                             tint = if (stock.isWatchlist) accentPrimary else colors.onSurfaceVariant,
                                             modifier = Modifier.size(19.dp),
                                         )

@@ -1649,7 +1649,7 @@ fun SettingsScreen(
                                 SettingsNavRow(
                                     icon = Icons.Rounded.Category,
                                     title = strings.tr("類別管理", "Manage Categories", "分類の管理"),
-                                    subtitle = strings.tr("${state.categories.size} 個自訂分類", "${state.categories.size} categories", "カスタム分類 ${state.categories.size} 件"),
+                                    subtitle = strings.tr("${state.categories.size} 個分類", "${state.categories.size} categories", "分類 ${state.categories.size} 件"),
                                     onClick = { showCategoriesManager = true },
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))

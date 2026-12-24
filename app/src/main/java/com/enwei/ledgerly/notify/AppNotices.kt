@@ -24,7 +24,7 @@ enum class NoticeKind(
 ) {
     RECORDED("records", "自動記帳", "從通知記下的交易，可直接改分類", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_LOW, NotificationCompat.CATEGORY_STATUS),
-    BUDGET("budget", "預算提醒", "支出到預算 80%、100% 時各提醒一次", GROUP_LEDGER,
+    BUDGET("budget", "預算提醒", "接近預算上限與超支時各提醒一次", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_REMINDER),
     SHARED("shared", "好友分帳", "好友傳來的分帳、還款與邀請", GROUP_LEDGER,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_SOCIAL),

@@ -122,7 +122,7 @@ fun PeriodPickerDrawer(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronLeft,
-                                contentDescription = "Previous Year",
+                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("前一年", "Previous Year", "前年"),
                                 tint = colors.onSurface,
                                 modifier = Modifier.size(17.dp),
                             )
@@ -152,7 +152,7 @@ fun PeriodPickerDrawer(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Next Year",
+                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("後一年", "Next Year", "翌年"),
                                 tint = colors.onSurface,
                                 modifier = Modifier.size(17.dp),
                             )

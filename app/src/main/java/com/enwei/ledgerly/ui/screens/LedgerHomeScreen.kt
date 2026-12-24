@@ -1270,7 +1270,7 @@ fun LedgerHomeScreen(
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = "Select Month",
+                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("選擇月份", "Select Month", "月を選択"),
                                         tint = accentPrimary,
                                         modifier = Modifier
                                             .size(15.dp)

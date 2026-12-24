@@ -1434,7 +1434,7 @@ fun StatisticsMapScreen(
                             0.0
                         }
                         val activeDays = expenses.map { it.dateIso }.distinct().size.coerceAtLeast(1)
-                        val dailyAvg = rangeExpenseTotal / activeDays
+                        val dailyAvg = Math.round(rangeExpenseTotal / activeDays).toDouble()
                         val weekendDays = expenses.filter {
                             val dow = runCatching { LocalDate.parse(it.dateIso).dayOfWeek.value }.getOrDefault(1)
                             dow >= 6
@@ -2678,9 +2678,11 @@ private fun InsightKpiTile(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
+            // 三列固定高度：中英文字行高不同，左右兩格的標題與數字仍對齊
             verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
         ) {
             Row(
+                modifier = Modifier.heightIn(min = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -2699,7 +2701,7 @@ private fun InsightKpiTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 24.dp),
+                    .heightIn(min = 28.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (maskValue) {

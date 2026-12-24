@@ -1562,9 +1562,9 @@ private fun WizardStepTwo(
                         text = {
                             Text(
                                 strings.tr(
-                                    "帳理需要讀取銀行與支付 App 的通知，才能自動幫你記帳。通知內容只在手機上辨識，不會上傳。要現在前往系統設定開啟嗎？",
-                                    "Ledgerly reads bank and payment notifications on your phone to log them automatically. Nothing is uploaded. Open system settings now?",
-                                    "決済通知を端末内のみで解析し自動記帳します。データは送信されません。設定を開きますか？",
+                                    "帳理需要讀取銀行與支付 App 的通知，才能自動幫你記帳。通知會先在手機上辨識；只有你開啟 AI 功能時，手機認不出來的通知才會傳給你選的 AI 服務判讀。要現在前往系統設定開啟嗎？",
+                                    "Ledgerly reads bank and payment notifications to log them automatically. They are read on your phone first; only if you turn on AI are the ones it cannot read sent to the AI service you chose. Open system settings now?",
+                                    "決済通知を読み取り自動で記帳します。まず端末内で解析し、AI 機能をオンにした場合のみ、読み取れない通知を選択した AI サービスに送信します。設定を開きますか？",
                                 ),
                             )
                         },
@@ -1968,7 +1968,7 @@ fun BudgetWheelPicker(
                             if (isCentered) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit budget",
+                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("編輯預算", "Edit budget", "予算を編集"),
                                     tint = activeFg.copy(alpha = 0.80f),
                                     modifier = Modifier.size(11.dp),
                                 )

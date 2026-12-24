@@ -731,7 +731,7 @@ fun AssetsScreen(
                                     }
                                     Icon(
                                         imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = "Expand",
+                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("展開", "Expand", "展開"),
                                         tint = colors.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp),
                                     )

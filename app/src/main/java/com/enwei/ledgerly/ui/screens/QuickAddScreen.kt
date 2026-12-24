@@ -918,7 +918,7 @@ fun QuickAddScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.LocationOn,
-                                                contentDescription = "Merchant",
+                                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("商家", "Merchant", "店舗"),
                                                 tint = accentPrimary,
                                                 modifier = Modifier.size(16.dp),
                                             )
@@ -993,7 +993,7 @@ fun QuickAddScreen(
                                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MyLocation,
-                                                contentDescription = "My Location",
+                                                contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("我的位置", "My Location", "現在地"),
                                                 tint = if (hasLocationPerm) accentPrimary else colors.onSurfaceVariant,
                                                 modifier = Modifier.size(17.dp),
                                             )
@@ -1252,7 +1252,7 @@ fun QuickAddScreen(
                                                     )
                                                     Icon(
                                                         imageVector = Icons.Rounded.ExpandMore,
-                                                        contentDescription = "Switch Currency",
+                                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("切換幣別", "Switch Currency", "通貨を切り替え"),
                                                         tint = colors.onSurfaceVariant,
                                                         modifier = Modifier.size(15.dp),
                                                     )
@@ -1845,7 +1845,7 @@ fun QuickAddScreen(
                                                                 ) {
                                                                     Icon(
                                                                         imageVector = Icons.Rounded.LocalCafe,
-                                                                        contentDescription = "Category",
+                                                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("分類", "Category", "カテゴリ"),
                                                                         tint = accentPrimary,
                                                                         modifier = Modifier.size(15.dp),
                                                                     )
@@ -1858,7 +1858,7 @@ fun QuickAddScreen(
                                                                 }
                                                                 Icon(
                                                                     imageVector = Icons.Rounded.ExpandMore,
-                                                                    contentDescription = "Change category",
+                                                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("更換分類", "Change category", "カテゴリを変更"),
                                                                     tint = colors.onSurfaceVariant,
                                                                     modifier = Modifier.size(15.dp),
                                                                 )
@@ -2049,7 +2049,7 @@ fun QuickAddScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Schedule,
-                                                    contentDescription = "Date and Time",
+                                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("日期與時間", "Date and Time", "日時"),
                                                     tint = accentPrimary,
                                                     modifier = Modifier.size(16.dp),
                                                 )
@@ -2077,7 +2077,7 @@ fun QuickAddScreen(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.LocationOn,
-                                                    contentDescription = "Place",
+                                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("地點", "Place", "場所"),
                                                     tint = accentPrimary,
                                                     modifier = Modifier.size(18.dp),
                                                 )
@@ -2135,7 +2135,7 @@ fun QuickAddScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.EditNote,
-                                                    contentDescription = "Note",
+                                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("備註", "Note", "メモ"),
                                                     tint = colors.onSurfaceVariant,
                                                     modifier = Modifier.size(17.dp),
                                                 )
@@ -2320,7 +2320,7 @@ fun QuickAddScreen(
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                                        contentDescription = "Backspace",
+                                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("刪除一個數字", "Backspace", "1文字削除"),
                                                         tint = colors.onSurfaceVariant,
                                                     )
                                                 }
@@ -2486,7 +2486,7 @@ fun QuickAddScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Check,
-                                                        contentDescription = "Save Transaction",
+                                                        contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("儲存", "Save Transaction", "保存"),
                                                         modifier = Modifier.size(26.dp),
                                                     )
                                                     Text(
@@ -2717,7 +2717,7 @@ fun QuickAddScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete selected categories",
+                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("刪除選取的分類", "Delete selected categories", "選択したカテゴリを削除"),
                                     tint = colors.error,
                                     modifier = Modifier.size(14.dp),
                                 )
@@ -2754,7 +2754,7 @@ fun QuickAddScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Add main category",
+                                    contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("新增主分類", "Add main category", "メインカテゴリを追加"),
                                     tint = accentPrimary,
                                     modifier = Modifier.size(14.dp),
                                 )
@@ -2826,7 +2826,7 @@ fun QuickAddScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search categories", tint = sheetSubtle)
+                        Icon(Icons.Rounded.Search, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋分類", "Search categories", "カテゴリを検索"), tint = sheetSubtle)
                         Box(modifier = Modifier.weight(1f)) {
                             if (search.isEmpty()) {
                                 Text(
@@ -4177,7 +4177,7 @@ fun QuickAddScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(dateIso.replace("-", "/"), style = MaterialTheme.typography.titleMedium.tabular, color = sheetFg)
-                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Pick Date", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("選擇日期", "Pick Date", "日付を選択"), tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                 }
                 Surface(
@@ -4198,7 +4198,7 @@ fun QuickAddScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(timeText, style = MaterialTheme.typography.titleMedium.tabular, color = accentPrimary)
-                        Icon(Icons.Rounded.Schedule, contentDescription = "Pick Time", tint = accentPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Schedule, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("選擇時間", "Pick Time", "時刻を選択"), tint = accentPrimary, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -4528,7 +4528,7 @@ fun QuickAddScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search Merchant", tint = accentPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋商家", "Search Merchant", "店舗を検索"), tint = accentPrimary, modifier = Modifier.size(18.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (merchantDraft.isEmpty()) {
                             FitText(
@@ -4556,7 +4556,7 @@ fun QuickAddScreen(
                                 }
                                 .padding(4.dp),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = sheetSubtle, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("清除", "Clear", "消去"), tint = sheetSubtle, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
