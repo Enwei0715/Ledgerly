@@ -246,6 +246,7 @@ fun QuickAddScreen(
     initialNote: String = "",
     initialContact: String = "",
     initialLent: Boolean = true,
+    initialToAccount: String = "",
     initialSplitOn: Boolean = false,
     initialSplitFriends: List<String> = emptyList(),
     initialSplitPayer: String? = null,
@@ -408,8 +409,8 @@ fun QuickAddScreen(
                 ?: accountNames.first(),
         )
     }
-    var transferTo by remember(accountNames) {
-        mutableStateOf(accountNames.firstOrNull { it != transferFrom } ?: accountNames.first())
+    var transferTo by remember(accountNames, initialToAccount) {
+        mutableStateOf(initialToAccount.takeIf { it in accountNames } ?: accountNames.firstOrNull { it != transferFrom } ?: accountNames.first())
     }
     /** 下方快選列要填入的一側："from" 或 "to" */
     var transferTarget by remember { mutableStateOf("to") }
@@ -2382,6 +2383,15 @@ fun QuickAddScreen(
                                                                         zeroShake.animateTo(offset, tween(45))
                                                                     }
                                                                 }
+                                                                return@pressableScale
+                                                            }
+                                                            if (isSplit && splitPayer != null && splitPlan(com.enwei.ledgerly.core.Money.toMinor(freshNum)).second <= 0L) {
+                                                                haptics.warning()
+                                                                android.widget.Toast.makeText(
+                                                                    ctx,
+                                                                    strings.tr("這筆目前沒有你要分攤的金額，填上你的部分就能儲存", "Add your share to save this split", "自分の負担額を入力すると保存できます"),
+                                                                    android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
                                                                 return@pressableScale
                                                             }
                                                             hasSaved = true

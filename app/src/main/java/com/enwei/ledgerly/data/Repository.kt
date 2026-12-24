@@ -163,7 +163,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // 欠款餘額要算進所有影響對象帳戶的紀錄：對方幫你付的支出（帳戶是對方）、記在對方的收入也算，
         // 不然「你欠他」的部分看不到，還他錢會被當成借給他。
         // 同一天內先算支出、代墊，再算雙方之間的給錢，記帳順序不同也能正確判斷是還款還是借出
-        fun settleLike(t: TxnEntity) = t.type == TxnType.TRANSFER && !(t.merchant?.startsWith("代墊") == true || t.externalKey?.startsWith("SPLIT:") == true)
+        fun settleLike(t: TxnEntity) = t.type == TxnType.TRANSFER && !(t.merchant?.startsWith("代墊") == true || t.merchant?.startsWith("代收") == true || t.externalKey?.startsWith("SPLIT:") == true)
         txns.filter { it.status == TxnStatus.CONFIRMED && ((it.toAccountId in loans) xor (it.accountId in loans)) }
             .sortedWith(compareBy({ java.time.Instant.ofEpochMilli(it.date).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }, { if (settleLike(it)) 1 else 0 }, { it.date }, { it.id }))
             .forEach { t ->
@@ -211,7 +211,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         computeBalances(accs, txns, trades, fx)
     }.shared()
 
-    private fun computeBalances(
+    internal fun computeBalances(
         accs: List<AccountEntity>, txns: List<TxnEntity>, trades: List<StockTradeEntity>, fx: FxConverter,
     ): List<AccountBalance> {
         val currencyOf = accs.associate { it.id to it.currency }
@@ -385,9 +385,9 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
     private val cascadedSplits = java.util.concurrent.ConcurrentHashMap<Long, List<TxnEntity>>()
 
     suspend fun deleteTxn(id: Long) {
-        // 我建立的共用帳：告訴好友這筆刪掉了
-        Friends.afterDelete(id)
         val t = db.txns().get(id)
+        val sibling = t?.takeIf { it.externalKey?.startsWith("ADV:") == true }?.let { s -> splitGroupOf(s).firstOrNull { it.id != id } }
+        val parentId = t?.let { splitParent(it) }?.id
         // 只刪掉分帳裡的一筆代墊（他不欠你了）：那份錢還是你付的，加回主支出，帳戶餘額才不會少算
         t?.let { s -> splitParent(s) }?.let { parent -> db.txns().upsert(parent.copy(amount = parent.amount + t.amount)) }
         // 主交易刪掉，另記的手續費也一起刪（不留下孤兒）
@@ -395,6 +395,12 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         // 代墊的部分也一起刪（復原時一起還原）
         t?.let { main -> splitsOf(main).takeIf { it.isNotEmpty() }?.let { l -> l.forEach { db.txns().delete(it.id) }; cascadedSplits[id] = l } }
         db.txns().delete(id)
+        // 刪完再告訴好友：整筆刪掉就撤回，只刪其中一位就更新剩下的
+        when {
+            parentId != null -> Friends.afterSave(parentId)
+            sibling != null -> { Friends.moveBinding(id, sibling.id); Friends.afterSave(sibling.id) }
+            else -> Friends.afterDelete(listOf(id))
+        }
         if (t != null && t.source == TxnSource.NOTIFICATION) {
             AutoAccuracy.onDelete(t)
             // 通知紀錄保留這則通知，標成「已刪除」，之後還看得到、可以重新記帳
@@ -409,6 +415,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         db.txns().upsert(t)
         cascadedFees.remove(t.id)?.let { db.txns().upsert(it) }
         cascadedSplits.remove(t.id)?.forEach { db.txns().upsert(it) }
+        Friends.afterRestore(splitGroupOf(t).map { it.id })
         if (t.source == TxnSource.NOTIFICATION) {
             AutoAccuracy.onRestore(t)
             runCatching { db.notificationLog().setResultForTxn(t.id, "RECORDED") }
@@ -423,7 +430,6 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
             deleteTxn(id)
             return listOf(t)
         }
-        group.forEach { Friends.afterDelete(it.id) }
         db.withTransaction {
             group.forEach { row ->
                 feeOf(row)?.let { fee -> db.txns().delete(fee.id); cascadedFees[row.id] = fee }
@@ -434,6 +440,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 }
             }
         }
+        Friends.afterDelete(group.map { it.id })
         return group
     }
 
@@ -451,6 +458,7 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
                 }
             }
         }
+        Friends.afterRestore(list.map { it.id })
     }
 
     /** 最近 90 天最常用的分類（通知上的一鍵分類按鈕用）。 */

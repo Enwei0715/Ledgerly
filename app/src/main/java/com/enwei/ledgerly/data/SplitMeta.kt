@@ -8,7 +8,18 @@ import com.enwei.ledgerly.LedgerlyApp
  * 這裡另外記下當時的總額、分攤的人與分法，編輯時才能還原成原本的樣子。
  */
 object SplitMeta {
-    data class Meta(val total: Long, val rows: String, val mode: Int, val myW: Int)
+    data class Meta(val total: Long, val rows: String, val mode: Int, val myW: Int) {
+        /** 付款人與我以外的人：往來帳戶 id 與應付金額 */
+        fun others(): List<Pair<Long, Long>> = rows.split(',').mapNotNull { r ->
+            val p = r.split(':')
+            if (p.size != 2) null else (p[0].toLongOrNull() ?: return@mapNotNull null) to (p[1].toLongOrNull() ?: return@mapNotNull null)
+        }
+    }
+
+    fun put(txnId: Long, total: Long, others: List<Pair<Long, Long>>) =
+        put(txnId, total, others.joinToString(",") { "${it.first}:${it.second}" }, 2, 1)
+
+    fun remove(txnId: Long) = prefs().edit().remove(txnId.toString()).apply()
 
     private fun prefs() = LedgerlyApp.instance.getSharedPreferences("split_meta", Context.MODE_PRIVATE)
 

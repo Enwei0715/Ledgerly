@@ -42,7 +42,9 @@ import com.enwei.ledgerly.data.TxnLabels
 import com.enwei.ledgerly.data.advGroupPrefix
 import com.enwei.ledgerly.data.debtPerson
 import com.enwei.ledgerly.data.deleteSplitRows
-import com.enwei.ledgerly.data.recordDebtMove
+import com.enwei.ledgerly.data.SplitMeta
+import com.enwei.ledgerly.data.clearSplitRows
+import com.enwei.ledgerly.data.saveDebtMove
 import com.enwei.ledgerly.data.refreshNews
 import com.enwei.ledgerly.data.saveWithSplits
 import com.enwei.ledgerly.data.splitGroupOf
@@ -922,40 +924,23 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
             if (kind == "SPLIT" || kind == "SPLIT_IN") {
                 // 好友先付的分帳：建立我應負擔的支出，扣在該好友往來帳戶下（代表我欠對方這筆分攤金額）
-                if (kind == "SPLIT" && iouContact.startsWith("\u001DPAYER:")) {
-                    val body = iouContact.removePrefix("\u001DPAYER:")
-                    val header = body.substringBefore('\u001F')
-                    val payerName = header.substringBefore('\u001E').trim()
-                    val myShare = header.substringAfter('\u001E', "").toLongOrNull() ?: 0L
-                    if (payerName.isNotBlank() && myShare > 0L) {
-                        val payerLoanId = repo.debtPerson(payerName)
-                        val catId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub)
-                        val txnId = repo.saveTxn(
-                            TxnEntity(
-                                type = TxnType.EXPENSE,
-                                amount = myShare,
-                                currency = repo.settings.value.baseCurrency,
-                                accountId = payerLoanId,
-                                categoryId = catId,
-                                merchant = merchant.takeIf { it.isNotBlank() && it != "No Store" },
-                                note = note.trim().takeIf { it.isNotEmpty() },
-                                date = millis,
-                                source = TxnSource.MANUAL,
-                                status = TxnStatus.CONFIRMED,
-                            ),
-                        )
-                        if (manualLat != null && manualLon != null) {
-                            PlaceHints.record(
-                                getApplication<Application>(),
-                                txnId,
-                                android.location.Location("manual").apply {
-                                    latitude = manualLat
-                                    longitude = manualLon
-                                },
-                            )
-                        }
-                        return@launch
-                    }
+                if (kind == "SPLIT" && iouContact.startsWith(PAYER_PREFIX)) {
+                    val txnId = saveFriendPaid(
+                        TxnEntity(
+                            type = TxnType.EXPENSE,
+                            amount = 0L,
+                            currency = repo.settings.value.baseCurrency,
+                            categoryId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub),
+                            merchant = merchant.takeIf { it.isNotBlank() && it != "No Store" },
+                            note = note.trim().takeIf { it.isNotEmpty() },
+                            date = millis,
+                            source = TxnSource.MANUAL,
+                            status = TxnStatus.CONFIRMED,
+                        ),
+                        minor, iouContact,
+                    )
+                    if (txnId != null) recordManualPlace(txnId, manualLat, manualLon)
+                    return@launch
                 }
                 // 分帳：支出時我先付全額，好友那幾份記成他們欠我；收入（代收）時錢先進我帳戶，好友那幾份記成我欠他們。
                 // 每人金額由畫面算好（預設平分、零頭由我負擔，也可自訂）；舊格式只有名字時改用平分。
@@ -993,19 +978,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                             shares = shares,
                         )
                         // 好友同步目前只支援「我先付」的分帳；代收先只記在自己的帳上
-                        if (!income && Cloud.user.value != null) {
-                            Friends.afterSave(txnId, total = minor, shares = shares)
-                        }
-                        if (manualLat != null && manualLon != null) {
-                            PlaceHints.record(
-                                getApplication<Application>(),
-                                txnId,
-                                android.location.Location("manual").apply {
-                                    latitude = manualLat
-                                    longitude = manualLon
-                                },
-                            )
-                        }
+                        Friends.afterSave(txnId)
+                        recordManualPlace(txnId, manualLat, manualLon)
                         return@launch
                     }
                 }
@@ -1017,14 +991,15 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 val otherId = srcAcc?.id ?: repo.saveAccount(
                     AccountEntity(name = "現金", type = AccountType.CASH, currency = repo.settings.value.baseCurrency),
                 )
-                repo.recordDebtMove(
-                    loanId = loanId,
-                    otherId = otherId,
-                    amount = minor,
-                    interest = 0L,
-                    date = date,
-                    incoming = !iouLent,
+                val txnId = repo.saveDebtMove(
+                    TxnEntity(
+                        type = TxnType.TRANSFER, amount = minor, currency = repo.settings.value.baseCurrency,
+                        note = note.trim().takeIf { it.isNotEmpty() }, date = millis,
+                        source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
+                    ),
+                    personId = loanId, ownId = otherId, lent = iouLent,
                 )
+                Friends.afterSave(txnId)
                 return@launch
             }
 
@@ -1058,9 +1033,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     status = TxnStatus.CONFIRMED,
                 ),
             )
-            if (Cloud.user.value != null) {
-                Friends.afterSave(txnId)
-            }
+            Friends.afterSave(txnId)
             val appCtx = getApplication<Application>()
             if (manualLat != null && manualLon != null) {
                 PlaceHints.record(
@@ -1079,6 +1052,44 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+    }
+
+    private suspend fun recordManualPlace(txnId: Long, lat: Double?, lon: Double?) {
+        if (lat == null || lon == null) return
+        PlaceHints.record(
+            getApplication<Application>(),
+            txnId,
+            android.location.Location("manual").apply {
+                latitude = lat
+                longitude = lon
+            },
+        )
+    }
+
+    /**
+     * 好友先付：本機只記我的部分（從付款人的往來帳戶付，代表我欠他），總額與其他人的部分另外記下，編輯與同步時才完整。
+     * [contacts] 為「付款人＋我的金額，之後每位好友的金額」；沒有我的部分就不用記，回傳 null。
+     */
+    private suspend fun saveFriendPaid(base: TxnEntity, totalMinor: Long, contacts: String): Long? {
+        val rows = contacts.removePrefix(PAYER_PREFIX).split('\u001F').map { it.substringBefore('\u001E').trim() to (it.substringAfter('\u001E', "").toLongOrNull() ?: 0L) }
+        val (payer, mine) = rows.firstOrNull() ?: return null
+        if (payer.isBlank() || mine <= 0L) {
+            statusMsg.value = "這筆沒有需要你分攤的金額，所以沒有記帳"
+            return null
+        }
+        val payerId = repo.debtPerson(payer)
+        val others = rows.drop(1).filter { it.first.isNotBlank() && it.first != payer && it.second > 0L }.distinctBy { it.first }
+            .map { (n, v) -> repo.debtPerson(n) to v }
+        repo.clearSplitRows(base)
+        val id = repo.saveTxn(
+            base.copy(
+                type = TxnType.EXPENSE, amount = mine, accountId = payerId, toAccountId = null, toAmount = null,
+                externalKey = base.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
+            ),
+        )
+        SplitMeta.put(id, maxOf(totalMinor, mine + others.sumOf { it.second }), others)
+        Friends.afterSave(id)
+        return id
     }
 
     private suspend fun resolveOrCreateCategory(type: TxnType, main: String, sub: String): Long? {
@@ -1179,89 +1190,63 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             val existing = repo.getTxn(id) ?: return@launch
-            val simple = setOf("EXPENSE", "INCOME")
-            val oldKind = existing.type.name
-            if (kind in simple && oldKind in simple) {
-                val type = if (kind == "INCOME") TxnType.INCOME else TxnType.EXPENSE
-                val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
-                val accId = repo.db.accounts().all().filter { !it.archived }.firstOrNull { it.name == accountName }?.id ?: existing.accountId
-                val catId = if (catSub.isNotBlank() || catMain.isNotBlank()) {
-                    resolveOrCreateCategory(type, catMain.ifBlank { catSub }, catSub.ifBlank { catMain }) ?: existing.categoryId
-                } else existing.categoryId
-                val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
-                val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
-                val newDate = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date
-                val oldSplits = repo.splitsOf(existing)
-                if (oldSplits.isNotEmpty()) repo.deleteSplitRows(oldSplits)
-                val advSiblings = repo.splitGroupOf(existing).filter { it.id != existing.id }
-                if (advSiblings.isNotEmpty()) repo.deleteSplitRows(advSiblings)
-                val savedId = repo.saveTxn(
-                    existing.copy(
-                        type = type,
-                        status = TxnStatus.CONFIRMED,
-                        amount = minor,
-                        accountId = accId,
-                        categoryId = catId,
-                        merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
-                        note = note.trim().takeIf { it.isNotEmpty() },
-                        date = newDate,
-                        externalKey = existing.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
+            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
+            val date = runCatching { LocalDate.parse(dateIso) }.getOrNull()
+            val time = runCatching { LocalTime.parse(timeText) }.getOrNull()
+            val accs = repo.db.accounts().all().filter { !it.archived }
+            val loanIds = accs.filter { it.type == AccountType.LOAN }.mapTo(hashSetOf()) { it.id }
+            // 原本由好友付、或從往來改成一般收支：畫面沒有對應的帳戶時改用預設帳戶，不能繼續記在好友名下
+            val ownId = accs.firstOrNull { it.name == accountName && it.id !in loanIds }?.id
+                ?: existing.accountId?.takeIf { it !in loanIds }
+                ?: existing.toAccountId?.takeIf { it !in loanIds }
+                ?: repo.settings.value.defaultAccountId
+                ?: accs.firstOrNull { it.id !in loanIds }?.id
+            // 改成不分帳：原本附屬的代墊一起移除
+            repo.clearSplitRows(existing)
+            SplitMeta.remove(existing.id)
+            val base = existing.copy(
+                status = TxnStatus.CONFIRMED,
+                amount = minor,
+                note = note.trim().takeIf { it.isNotEmpty() },
+                date = if (date != null) date.toMillis(time ?: LocalTime.NOON) else existing.date,
+                externalKey = existing.externalKey?.takeUnless { it.startsWith("ADV:") || it.startsWith("SPLIT:") },
+            )
+            // 一律更新同一筆（同一個 id）：對方那邊會是「更新」，不會變成刪掉又多一筆
+            val savedId = when (kind) {
+                "IOU" -> {
+                    val own = ownId ?: return@launch
+                    repo.saveDebtMove(base, personId = repo.debtPerson(iouContact.trim().ifBlank { "好友" }), ownId = own, lent = iouLent)
+                }
+                "TRANSFER" -> repo.saveTxn(
+                    base.copy(
+                        type = TxnType.TRANSFER, accountId = ownId,
+                        toAccountId = accs.firstOrNull { it.name == toAccountName }?.id ?: existing.toAccountId,
+                        toAmount = existing.toAmount.takeIf { existing.type == TxnType.TRANSFER && existing.amount == minor },
+                        categoryId = null, merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
                     ),
                 )
-                if (manualLat != null && manualLon != null) {
-                    PlaceHints.record(
-                        getApplication<Application>(),
-                        savedId,
-                        android.location.Location("manual").apply {
-                            latitude = manualLat
-                            longitude = manualLon
-                        },
+                else -> {
+                    val type = if (kind == "INCOME") TxnType.INCOME else TxnType.EXPENSE
+                    val catId = if (catSub.isNotBlank() || catMain.isNotBlank()) {
+                        resolveOrCreateCategory(type, catMain.ifBlank { catSub }, catSub.ifBlank { catMain }) ?: existing.categoryId
+                    } else existing.categoryId
+                    repo.saveTxn(
+                        base.copy(
+                            type = type, accountId = ownId, toAccountId = null, toAmount = null, categoryId = catId,
+                            merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                        ),
                     )
                 }
-                if (Cloud.user.value != null) Friends.afterSave(savedId)
-            } else {
-                repo.deleteTxn(id)
-                saveQuickTransaction(
-                    kind = kind, amountTwd = amountTwd, merchant = merchant, catMain = catMain, catSub = catSub,
-                    accountName = accountName, toAccountName = toAccountName, iouLent = iouLent, iouContact = iouContact,
-                    dateIso = dateIso, timeText = timeText, note = note, manualLat = manualLat, manualLon = manualLon,
-                )
             }
+            recordManualPlace(savedId, manualLat, manualLon)
+            Friends.afterSave(savedId)
+            noteLocalOnly(savedId)
         }
     }
 
-    fun updateTransaction(
-        id: Long,
-        merchant: String,
-        amountTwd: Double,
-        categorySub: String,
-        accountName: String,
-        note: String,
-    ) {
-        viewModelScope.launch {
-            val existing = repo.getTxn(id) ?: return@launch
-            val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
-            val allAccs = repo.db.accounts().all().filter { !it.archived }
-            val matchedAcc = allAccs.firstOrNull { it.name == accountName }?.id ?: existing.accountId
-            val nextCatId = if (existing.type != TxnType.TRANSFER && categorySub.isNotBlank()) {
-                resolveOrCreateCategory(existing.type, categorySub, categorySub) ?: existing.categoryId
-            } else {
-                existing.categoryId
-            }
-            val savedId = repo.saveTxn(
-                existing.copy(
-                    status = TxnStatus.CONFIRMED,
-                    amount = minor,
-                    accountId = matchedAcc,
-                    categoryId = nextCatId,
-                    merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
-                    note = note.trim().takeIf { it.isNotEmpty() },
-                ),
-            )
-            if (Cloud.user.value != null) {
-                Friends.afterSave(savedId)
-            }
-        }
+    /** 改的是好友建立的共用帳：說明只會改到自己的帳本，不讓使用者以為對方也會看到 */
+    private fun noteLocalOnly(txnId: Long) {
+        if (Friends.isFromFriend(txnId)) statusMsg.value = "已更新。這筆是好友建立的，修改只會存在你的帳本"
     }
 
     /**
@@ -1288,41 +1273,20 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val minor = Money.toMinor(amountTwd.coerceAtLeast(1.0))
             val date = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
             val time = runCatching { LocalTime.parse(timeText) }.getOrDefault(LocalTime.now())
-            if (kind == "SPLIT" && contacts.startsWith("\u001DPAYER:")) {
-                val body = contacts.removePrefix("\u001DPAYER:")
-                val header = body.substringBefore('\u001F')
-                val payerName = header.substringBefore('\u001E').trim()
-                val myShare = header.substringAfter('\u001E', "").toLongOrNull() ?: 0L
-                if (payerName.isNotBlank() && myShare > 0L) {
-                    val payerLoanId = repo.debtPerson(payerName)
-                    val catId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub) ?: existing.categoryId
-                    val savedId = repo.saveTxn(
-                        existing.copy(
-                            type = TxnType.EXPENSE,
-                            amount = myShare,
-                            accountId = payerLoanId,
-                            categoryId = catId,
-                            merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
-                            note = note.trim().takeIf { it.isNotEmpty() },
-                            date = date.toMillis(time),
-                            status = TxnStatus.CONFIRMED,
-                        ),
-                    )
-                    if (manualLat != null && manualLon != null) {
-                        PlaceHints.record(
-                            getApplication<Application>(),
-                            savedId,
-                            android.location.Location("manual").apply {
-                                latitude = manualLat
-                                longitude = manualLon
-                            },
-                        )
-                    }
-                    if (Cloud.user.value != null) {
-                        Friends.afterSave(savedId, total = minor)
-                    }
-                    return@launch
-                }
+            if (kind == "SPLIT" && contacts.startsWith(PAYER_PREFIX)) {
+                val savedId = saveFriendPaid(
+                    existing.copy(
+                        categoryId = resolveOrCreateCategory(TxnType.EXPENSE, catMain, catSub) ?: existing.categoryId,
+                        merchant = merchant.trim().takeIf { it.isNotEmpty() && it != "No Store" },
+                        note = note.trim().takeIf { it.isNotEmpty() },
+                        date = date.toMillis(time),
+                        status = TxnStatus.CONFIRMED,
+                    ),
+                    minor, contacts,
+                ) ?: return@launch
+                recordManualPlace(savedId, manualLat, manualLon)
+                noteLocalOnly(savedId)
+                return@launch
             }
             val named = contacts.split('\u001F').map { it.trim() }.filter { it.isNotBlank() }.map { e ->
                 val parts = e.split('\u001E')
@@ -1335,7 +1299,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val shares = wanted.map { (n, m) -> repo.debtPerson(n) to m }
             val type = if (kind == "SPLIT_IN") TxnType.INCOME else TxnType.EXPENSE
             val allAccs = repo.db.accounts().all().filter { !it.archived }
-            val accId = allAccs.firstOrNull { it.name == accountName }?.id ?: existing.accountId
+            val loans = allAccs.filter { it.type == AccountType.LOAN }.mapTo(hashSetOf()) { it.id }
+            val accId = allAccs.firstOrNull { it.name == accountName && it.id !in loans }?.id
+                ?: existing.accountId?.takeIf { it !in loans }
+                ?: repo.settings.value.defaultAccountId
+                ?: allAccs.firstOrNull { it.id !in loans }?.id
             val catId = resolveOrCreateCategory(type, catMain, catSub) ?: existing.categoryId
             val txnId = repo.saveWithSplits(
                 existing.copy(
@@ -1350,19 +1318,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 ),
                 shares = shares,
             )
-            if (manualLat != null && manualLon != null) {
-                PlaceHints.record(
-                    getApplication<Application>(),
-                    txnId,
-                    android.location.Location("manual").apply {
-                        latitude = manualLat
-                        longitude = manualLon
-                    },
-                )
-            }
-            if (type == TxnType.EXPENSE && Cloud.user.value != null) {
-                Friends.afterSave(txnId, total = minor, shares = shares)
-            }
+            recordManualPlace(txnId, manualLat, manualLon)
+            Friends.afterSave(txnId)
+            noteLocalOnly(txnId)
         }
     }
 
@@ -1425,13 +1383,23 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun setCategoryFor(ids: Collection<Long>, categoryId: Long) {
         viewModelScope.launch {
             ids.mapNotNull { repo.getTxn(it) }.filter { it.type != TxnType.TRANSFER }
-                .forEach { repo.saveTxn(it.copy(categoryId = categoryId)) }
+                .forEach { repo.saveTxn(it.copy(categoryId = categoryId)); Friends.afterSave(it.id) }
         }
     }
 
     fun setAccountFor(ids: Collection<Long>, accountId: Long) {
         viewModelScope.launch {
-            ids.mapNotNull { repo.getTxn(it) }.forEach { repo.saveTxn(it.copy(accountId = accountId)) }
+            val loans = repo.db.accounts().all().filter { it.type == AccountType.LOAN }.mapTo(hashSetOf()) { it.id }
+            // 往來對象那一側不能換掉：借還款只換自己的帳戶；好友付的支出不從自己的帳戶扣，略過
+            fun moved(t: TxnEntity): TxnEntity? = when {
+                t.accountId !in loans -> t.copy(accountId = accountId)
+                t.type == TxnType.TRANSFER -> t.copy(toAccountId = accountId)
+                else -> null
+            }
+            ids.mapNotNull { repo.getTxn(it) }.forEach { t ->
+                // 分帳要整組一起換，代墊的錢才會從同一個帳戶出
+                repo.splitGroupOf(t).forEach { row -> moved(row)?.let { repo.saveTxn(it) } }
+            }
         }
     }
 
@@ -1491,6 +1459,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val note: String,
         val contact: String = "",
         val lent: Boolean = true,
+        val toAccountName: String = "",
         val splitOn: Boolean = false,
         val splitFriends: List<String> = emptyList(),
         val splitPayer: String? = null,
@@ -1560,10 +1529,15 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
         if ((t.type == TxnType.EXPENSE || t.type == TxnType.INCOME) && t.accountId in loanIds) {
             val payerName = accMap[t.accountId]?.name.orEmpty()
+            val split = payerName.isNotBlank() && t.type == TxnType.EXPENSE
+            // 好友先付時本機只存我的部分：總額與其他人的金額從另外記下的資料還原
+            val meta = if (split) SplitMeta.get(t.id) else null
+            val others = meta?.others().orEmpty().filter { it.first != t.accountId }.mapNotNull { (id, v) -> accMap[id]?.name?.let { it to v } }
+            val total = maxOf(meta?.total ?: 0L, t.amount + others.sumOf { it.second })
             return@withContext QuickAddSeed(
                 mode = if (t.type == TxnType.INCOME) "Income" else "Expense",
                 merchant = t.merchant.orEmpty(),
-                amount = fmtAmount(t.amount),
+                amount = fmtAmount(total),
                 catMain = catMainStr,
                 catSub = catSubStr,
                 editTxId = t.id,
@@ -1571,11 +1545,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 dateIso = dateIso,
                 timeText = timeText,
                 note = t.note.orEmpty(),
-                splitOn = payerName.isNotBlank() && t.type == TxnType.EXPENSE,
-                splitFriends = listOfNotNull(payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE }),
-                splitPayer = payerName.takeIf { it.isNotBlank() && t.type == TxnType.EXPENSE },
-                splitCustom = if (payerName.isNotBlank() && t.type == TxnType.EXPENSE) {
-                    mapOf("\u0000me" to fmtAmount(t.amount), payerName to "0")
+                splitOn = split,
+                splitFriends = if (split) listOf(payerName) + others.map { it.first } else emptyList(),
+                splitPayer = payerName.takeIf { split },
+                splitCustom = if (split) {
+                    mapOf("\u0000me" to fmtAmount(t.amount), payerName to fmtAmount(total - t.amount - others.sumOf { it.second })) +
+                        others.associate { (n, v) -> n to fmtAmount(v) }
                 } else emptyMap(),
             )
         }
@@ -1637,6 +1612,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             note = t.note.orEmpty(),
             contact = accMap[contactId]?.name.orEmpty(),
             lent = !assetIncreases,
+            toAccountName = if (mode == "Transfer") accMap[t.toAccountId]?.name.orEmpty() else "",
         )
     }
 
@@ -1951,19 +1927,18 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             if (totalMinor <= 0L || myShareMinor <= 0L || myShareMinor > totalMinor) return
             viewModelScope.launch {
                 val payer = paidByFriendName.trim()
-                val payerLoanId = repo.debtPerson(payer)
-                repo.saveTxn(
+                val payload = PAYER_PREFIX + (listOf(payer to myShareMinor) + friendShares).joinToString("\u001F") { (n, v) -> n + "\u001E" + v }
+                saveFriendPaid(
                     TxnEntity(
                         type = TxnType.EXPENSE,
-                        amount = myShareMinor,
+                        amount = 0L,
                         currency = repo.settings.value.baseCurrency,
-                        accountId = payerLoanId,
                         merchant = title.trim().ifBlank { "好友分帳" },
-                        note = null,
                         date = System.currentTimeMillis(),
                         source = TxnSource.MANUAL,
                         status = TxnStatus.CONFIRMED,
                     ),
+                    totalMinor, payload,
                 )
             }
             return
@@ -1989,9 +1964,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 ),
                 shares = shares,
             )
-            if (Cloud.user.value != null) {
-                Friends.afterSave(txnId, total = totalMinor, shares = shares)
-            }
+            Friends.afterSave(txnId)
         }
     }
 
@@ -2086,20 +2059,24 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun applyFriendShare(share: Friends.Share, accountId: Long? = null) {
+    /** [mergeInto]：使用者選擇併入的那筆（自己先記過的同一筆），null 代表另外新增 */
+    fun applyFriendShare(share: Friends.Share, accountId: Long? = null, mergeInto: Long? = null) {
         viewModelScope.launch {
             friendSyncBusyState.value = true
             try {
                 val chosenAcc = accountId ?: uiState.value.settings.defaultAccountId
                     ?: uiState.value.cashAndBankAccounts.firstOrNull()?.id
-                val res = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val mergeCandidate = Friends.candidates(share).firstOrNull()?.id
-                        Friends.apply(share, accountId = chosenAcc, mergeInto = mergeCandidate)
-                    }
-                }
+                val known = Friends.linkedTxn(share) != null
+                val gone = share.goneFor(Cloud.user.value?.uid.orEmpty())
+                val res = withContext(Dispatchers.IO) { runCatching { Friends.apply(share, accountId = chosenAcc, mergeInto = mergeInto) } }
                 statusMsg.value = res.fold(
-                    onSuccess = { "已加入共用帳：${share.title}" },
+                    onSuccess = {
+                        when {
+                            gone -> "已同步移除：${share.title}"
+                            known -> "已更新共用帳：${share.title}"
+                            else -> "已加入共用帳：${share.title}"
+                        }
+                    },
                     onFailure = { friendlyError(it) },
                 )
             } finally {
@@ -2110,8 +2087,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
     fun skipFriendShare(share: Friends.Share) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { Friends.skip(share) } }
-            statusMsg.value = "已略過共用帳：${share.title}"
+            val res = withContext(Dispatchers.IO) { runCatching { Friends.skip(share) } }
+            statusMsg.value = res.fold(onSuccess = { "已略過共用帳：${share.title}" }, onFailure = { friendlyError(it) })
         }
     }
 
@@ -2647,3 +2624,6 @@ fun categoryIconKey(sub: String, kind: String): String {
         else -> "payments"
     }
 }
+
+/** 分帳內容開頭：好友先付 */
+private const val PAYER_PREFIX = "\u001DPAYER:"

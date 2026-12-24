@@ -185,7 +185,7 @@ fun SplitLedgerScreen(
     onAddFriendByCode: (String) -> Unit = {},
     onAcceptFriendRequest: (Friends.Friend) -> Unit = {},
     onRemoveFriendRequest: (Friends.Friend) -> Unit = {},
-    onApplyFriendShare: (Friends.Share, Long?) -> Unit = { _, _ -> },
+    onApplyFriendShare: (Friends.Share, Long?, Long?) -> Unit = { _, _, _ -> },
     onSkipFriendShare: (Friends.Share) -> Unit = {},
     onCloudSignIn: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
@@ -197,6 +197,7 @@ fun SplitLedgerScreen(
     onUseCloudFriend: (Friends.Friend, String) -> Unit = { _, _ -> },
     onLinkCloudFriend: (Friends.Friend, Long) -> Unit = { _, _ -> },
     onOpenCloudFriends: (() -> Unit)? = null,
+    onSettle: (com.enwei.ledgerly.ui.UiFriendSummary) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -1101,6 +1102,32 @@ fun SplitLedgerScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(state.friends, key = { it.accountId }) { friend -> FriendCard(friend, Modifier.width(132.dp)) }
+                        }
+                        // 點選好友後可以直接記收款或還款（帶入目前欠款，金額可改）
+                        val settleFriend = state.friends.firstOrNull { it.accountId == selectedFriendId && kotlin.math.abs(it.netSigned) >= 0.01 }
+                        if (settleFriend != null) {
+                            Button(
+                                onClick = {
+                                    haptics.selection()
+                                    onSettle(settleFriend)
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = accentPrimary, contentColor = accentOnPrimary),
+                            ) {
+                                Text(
+                                    text = if (settleFriend.netSigned > 0) {
+                                        strings.tr("記錄 ${settleFriend.name} 還你的錢", "Record ${settleFriend.name}'s payment", "${settleFriend.name} からの返済を記録")
+                                    } else {
+                                        strings.tr("記錄還給 ${settleFriend.name} 的錢", "Record payment to ${settleFriend.name}", "${settleFriend.name} への返済を記録")
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

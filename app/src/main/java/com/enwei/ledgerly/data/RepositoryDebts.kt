@@ -2,22 +2,25 @@ package com.enwei.ledgerly.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 好友往來、借貸與均分代墊（從 Repository 拆出的領域擴充檔）。
  */
 
-suspend fun Repository.debtPerson(name: String): Long {
+private val debtPersonLock = Mutex()
+
+/** 依名稱找往來對象，沒有就新建。一次只處理一個：同步與記帳同時進行時才不會建出兩個同名的人 */
+suspend fun Repository.debtPerson(name: String): Long = debtPersonLock.withLock {
     val n = name.trim()
-    db.accounts().all().firstOrNull { a ->
+    // 舊版可能已經有同名的兩個：優先用連結了 App 好友的那個，分帳才會同步
+    db.accounts().all().filter { a ->
         a.type == AccountType.LOAN && !a.archived && (a.name == n || settings.value.loans[a.id]?.counterparty == n)
-    }?.let { return it.id }
+    }.let { same -> same.firstOrNull { Friends.uidOf(it.id) != null } ?: same.firstOrNull() }?.let { return@withLock it.id }
     val id = saveAccount(AccountEntity(name = n, type = AccountType.LOAN, currency = settings.value.baseCurrency))
     settings.update { it.copy(loans = it.loans + (id to LoanInfo(counterparty = n, lent = true))) }
-    return id
+    id
 }
 
 internal fun advGroupPrefix(key: String?): String? {
@@ -55,7 +58,11 @@ suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long
     // 收入分帳（代收）：錢進我的帳戶，好友那份是我欠他們的，方向與代墊相反
     val incoming = t.type == TxnType.INCOME
     val label = listOfNotNull(if (incoming) "代收" else "代墊", t.merchant?.takeIf { it.isNotBlank() }).joinToString("：")
-    val existing = splitsOf(t).toMutableList()
+    val wanted = parts.map { it.first }.toSet()
+    // 不再分攤、或方向改變（支出改收入）的舊列先刪：同一位好友的識別碼相同，留著會擋住新的那筆
+    val (keep, drop) = splitsOf(t).partition { (if (incoming) it.accountId else it.toAccountId) in wanted }
+    drop.forEach { db.txns().delete(it.id) }
+    val existing = keep.toMutableList()
     val existingAdv = advGroupPrefix(t.externalKey)?.let { prefix ->
         db.txns().byKeyPrefix(prefix, "$prefix:%").filter { it.type == TxnType.TRANSFER && it.id != t.id }
     }.orEmpty()
@@ -86,7 +93,9 @@ suspend fun Repository.saveWithSplits(t: TxnEntity, shares: List<Pair<Long, Long
     }
     existingAdv.forEach { db.txns().delete(it.id) }
     val cleanMain = if (t.externalKey?.startsWith("ADV:") == true) t.copy(externalKey = null) else t
-    val mainId = saveTxn(cleanMain.copy(amount = own))
+    SplitMeta.remove(t.id)
+    // 原本是代墊（轉帳）的改回支出：清掉轉入對象，不然會同時算成對方的往來
+    val mainId = saveTxn(cleanMain.copy(amount = own, toAccountId = null, toAmount = null))
     parts.forEach { (pid, v) ->
         val old = existing.firstOrNull { (if (incoming) it.accountId else it.toAccountId) == pid }?.also { existing.remove(it) }
         saveTxn(
@@ -128,6 +137,10 @@ internal suspend fun Repository.splitParent(t: TxnEntity): TxnEntity? {
     val pid = t.externalKey?.takeIf { it.startsWith("SPLIT:") }?.removePrefix("SPLIT:")?.substringBefore(':')?.toLongOrNull() ?: return null
     return db.txns().get(pid)?.takeIf { (it.type == TxnType.EXPENSE || it.type == TxnType.INCOME) && it.currency == t.currency }
 }
+
+/** 刪掉 [t] 附屬的分帳列（代墊／代收、同組其他全額代墊），只留下 [t] 自己 */
+suspend fun Repository.clearSplitRows(t: TxnEntity) =
+    deleteSplitRows((splitsOf(t) + advGroupPrefix(t.externalKey)?.let { p -> db.txns().byKeyPrefix(p, "$p:%") }.orEmpty()).filter { it.id != t.id }.distinctBy { it.id })
 
 suspend fun Repository.deleteSplitRows(list: List<TxnEntity>) = list.forEach { db.txns().delete(it.id) }
 
@@ -186,29 +199,10 @@ suspend fun Repository.clearDebtMerchants() {
         .map { it.id }.chunked(500).forEach { db.txns().clearMerchant(it) }
 }
 
-suspend fun Repository.recordDebtMove(loanId: Long, otherId: Long, amount: Long, interest: Long, date: LocalDate, incoming: Boolean) {
-    val acc = db.accounts().get(loanId) ?: return
-    val info = settings.value.loans[loanId] ?: LoanInfo()
-    val who = info.counterparty.ifBlank { acc.name }
-    val bal = balances.first().firstOrNull { it.account.id == loanId }?.balance ?: 0L
-    val millis = date.toMillis(LocalTime.now())
-    val kind = if (incoming) (if (bal > 0) DebtKind.COLLECT else DebtKind.BORROW) else (if (bal < 0) DebtKind.REPAY else DebtKind.LEND)
-    if (amount > 0) db.txns().insert(
-        TxnEntity(
-            type = TxnType.TRANSFER, amount = amount, currency = acc.currency,
-            accountId = if (incoming) loanId else otherId, toAccountId = if (incoming) otherId else loanId,
-            merchant = null,
-            date = millis, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
-        ),
-    ).let { id -> Friends.afterSave(id) }
-    if (interest > 0 && (kind == DebtKind.COLLECT || kind == DebtKind.REPAY)) {
-        val type = if (incoming) TxnType.INCOME else TxnType.EXPENSE
-        val cat = db.categories().all().firstOrNull { it.kind == type && !it.archived && it.name.contains("利息") }?.id
-        db.txns().insert(
-            TxnEntity(
-                type = type, amount = interest, currency = acc.currency, accountId = otherId, categoryId = cat,
-                merchant = "$who 利息", date = millis, source = TxnSource.MANUAL, status = TxnStatus.CONFIRMED,
-            ),
-        )
-    }
-}
+/** 記一筆借還款：[lent] 為我給對方（借出、還款），否則是對方給我（收回、借入） */
+suspend fun Repository.saveDebtMove(base: TxnEntity, personId: Long, ownId: Long, lent: Boolean): Long = saveTxn(
+    base.copy(
+        type = TxnType.TRANSFER, accountId = if (lent) ownId else personId, toAccountId = if (lent) personId else ownId,
+        toAmount = null, categoryId = null, merchant = null,
+    ),
+)

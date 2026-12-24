@@ -100,7 +100,7 @@ fun PendingReviewScreen(
     onEditItem: (UiPendingLog) -> Unit,
     onAssignAccount: (txnId: Long, accountId: Long) -> Unit = { _, _ -> },
     onUpdateSettings: ((com.enwei.ledgerly.data.AppSettings) -> com.enwei.ledgerly.data.AppSettings) -> Unit = {},
-    onApplyFriendShare: (Friends.Share, Long?) -> Unit = { _, _ -> },
+    onApplyFriendShare: (Friends.Share, Long?, Long?) -> Unit = { _, _, _ -> },
     onSkipFriendShare: (Friends.Share) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -117,6 +117,7 @@ fun PendingReviewScreen(
     val picking = picked.isNotEmpty()
     if (picking) androidx.activity.compose.BackHandler { picked.clear() }
     val selectedShareAccountIds = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
+    val shareMerge = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
     var expandedAccTxnId by remember { mutableStateOf<Long?>(null) }
     var showNotifManager by remember { mutableStateOf(false) }
     val activeAccounts = remember(state.accounts) { state.accounts.filter { !it.raw.archived } }
@@ -465,6 +466,12 @@ fun PendingReviewScreen(
                                 else -> Money.toDouble(share.parts[myUid] ?: share.total)
                             }
                             val isCredit = share.kind == "SETTLE" && share.to == myUid
+                            // 自己可能已經先記過同一筆：列出來讓使用者決定要不要併入，不自動改掉原本的紀錄
+                            val sameTxns by androidx.compose.runtime.produceState(emptyList<com.enwei.ledgerly.data.TxnEntity>(), share) {
+                                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Friends.candidates(share) }.getOrDefault(emptyList()) }
+                            }
+                            val mergeId = shareMerge[share.id]?.takeIf { it > 0 }
+                                ?: if (share.id in shareMerge) null else sameTxns.firstOrNull { Friends.looksSame(share, it) }?.id
 
                             LiquidGlassSurface(
                                 modifier = Modifier
@@ -517,7 +524,37 @@ fun PendingReviewScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
 
-                                    if (needsAcc && state.cashAndBankAccounts.isNotEmpty()) {
+                                    if (sameTxns.isNotEmpty()) {
+                                        com.enwei.ledgerly.ui.components.ScrollHintRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentPadding = PaddingValues(end = 24.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            item(key = "share_new_${share.id}") {
+                                                GlassFilterPill(
+                                                    label = strings.tr("另外記一筆", "Add as new", "新しく追加"),
+                                                    selected = mergeId == null,
+                                                    onClick = {
+                                                        haptics.selection()
+                                                        shareMerge[share.id] = 0L
+                                                    },
+                                                )
+                                            }
+                                            items(sameTxns, key = { "share_merge_${share.id}_${it.id}" }) { t ->
+                                                val label = t.merchant?.takeIf { it.isNotBlank() } ?: strings.tr("已記的一筆", "Existing entry", "記録済み")
+                                                GlassFilterPill(
+                                                    label = strings.tr("併入「$label」", "Merge into “$label”", "「$label」にまとめる"),
+                                                    selected = mergeId == t.id,
+                                                    onClick = {
+                                                        haptics.selection()
+                                                        shareMerge[share.id] = t.id
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (needsAcc && mergeId == null && state.cashAndBankAccounts.isNotEmpty()) {
                                         com.enwei.ledgerly.ui.components.ScrollHintRow(
                                             modifier = Modifier
                                                 .fillMaxWidth(),
@@ -588,14 +625,14 @@ fun PendingReviewScreen(
                                             SlimActionPill(
                                                 onClick = {
                                                     haptics.confirm()
-                                                    onApplyFriendShare(share, chosenAccId)
+                                                    onApplyFriendShare(share, chosenAccId, mergeId)
                                                 },
                                                 containerColor = accentPrimary,
                                                 horizontalPadding = 14.dp,
                                                 verticalPadding = 7.dp,
                                             ) {
                                                 Text(
-                                                    text = if (share.deleted) (strings.tr("同步刪除", "Sync Delete", "同期して削除")) else (strings.tr("加入帳本", "Confirm", "家計簿に追加")),
+                                                    text = if (share.goneFor(myUid)) (strings.tr("同步刪除", "Sync Delete", "同期して削除")) else if (Friends.linkedTxn(share) != null) (strings.tr("更新帳本", "Update", "更新する")) else (strings.tr("加入帳本", "Confirm", "家計簿に追加")),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = accentOnPrimary,

@@ -109,6 +109,7 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // BouncyCastle 只用來產生配對憑證：不需要它附帶的訊息檔與後量子演算法資料
@@ -166,6 +167,10 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation(libs.junit)
+    // 往來與好友同步：在電腦上用真的資料庫跑整個流程
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.coroutines.get()}")
 }
 
 

@@ -34,8 +34,11 @@ import java.net.URLEncoder
  * 登入資訊只存在這支手機（不進備份）；伺服器上只有共用的帳，不放帳戶、餘額或其他交易。
  */
 object Cloud {
+    /** 只給單元測試用：換成不連網的假雲端 */
+    @androidx.annotation.VisibleForTesting internal var testClient: okhttp3.OkHttpClient? = null
+
     /** 建置時有沒有 Firebase 設定（google-services.json） */
-    val configured get() = BuildConfig.FB_API_KEY.isNotBlank() && BuildConfig.FB_PROJECT.isNotBlank()
+    val configured get() = testClient != null || BuildConfig.FB_API_KEY.isNotBlank() && BuildConfig.FB_PROJECT.isNotBlank()
     /** 設定檔裡有沒有 Google 登入用的 Web client */
     val canSignIn get() = configured && BuildConfig.FB_WEB_CLIENT.isNotBlank()
 
@@ -157,7 +160,8 @@ object Cloud {
         call(authed("$base/$path?$q").patch(fieldsBody(nest(fields))))
     }
 
-    suspend fun delete(path: String) { runCatching { call(authed("$base/$path").delete()) } }
+    /** 刪除；本來就不存在也算成功，其他失敗要讓呼叫端知道 */
+    suspend fun delete(path: String) { try { call(authed("$base/$path").delete()) } catch (_: NotFound) { } }
 
     /** 某集合裡 [field] 陣列含有 [value] 的文件 */
     suspend fun arrayContains(collection: String, field: String, value: String): List<Doc> {
@@ -205,7 +209,7 @@ object Cloud {
 
     private suspend fun call(b: Request.Builder): JsonElement = withContext(Dispatchers.IO) {
         val req = b.header("X-Android-Package", LedgerlyApp.instance.packageName).header("X-Android-Cert", certSha1).build()
-        Http.client.newCall(req).execute().use { resp ->
+        (testClient ?: Http.client).newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             when {
                 resp.code == 404 -> throw NotFound()

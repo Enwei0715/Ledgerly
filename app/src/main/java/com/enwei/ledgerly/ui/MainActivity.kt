@@ -183,6 +183,7 @@ private sealed interface SheetPopup {
         /** 編輯借貸時：原本的對象與方向 */
         val contact: String = "",
         val lent: Boolean = true,
+        val toAccountName: String = "",
         val splitOn: Boolean = false,
         val splitFriends: List<String> = emptyList(),
         val splitPayer: String? = null,
@@ -573,6 +574,7 @@ private fun MainRoot(
         note: String = "",
         contact: String = "",
         lent: Boolean = true,
+        toAccountName: String = "",
         splitOn: Boolean = false,
         splitFriends: List<String> = emptyList(),
         splitPayer: String? = null,
@@ -593,6 +595,7 @@ private fun MainRoot(
                 note = note,
                 contact = contact,
                 lent = lent,
+                toAccountName = toAccountName,
                 splitOn = splitOn,
                 splitFriends = splitFriends,
                 splitPayer = splitPayer,
@@ -643,6 +646,7 @@ private fun MainRoot(
                                 note = seed.note,
                                 contact = seed.contact,
                                 lent = seed.lent,
+                    toAccountName = seed.toAccountName,
                                 splitOn = seed.splitOn,
                                 splitFriends = seed.splitFriends,
                                 splitPayer = seed.splitPayer,
@@ -758,6 +762,7 @@ private fun MainRoot(
                     note = seed.note,
                     contact = seed.contact,
                     lent = seed.lent,
+                    toAccountName = seed.toAccountName,
                     splitOn = seed.splitOn,
                     splitFriends = seed.splitFriends,
                     splitPayer = seed.splitPayer,
@@ -1363,6 +1368,7 @@ private fun MainRoot(
                                         note = seed.note,
                                         contact = seed.contact,
                                         lent = seed.lent,
+                    toAccountName = seed.toAccountName,
                                         splitOn = seed.splitOn,
                                         splitFriends = seed.splitFriends,
                                         splitPayer = seed.splitPayer,
@@ -1386,7 +1392,7 @@ private fun MainRoot(
                                 }
                             }
                         },
-                        onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
+                        onApplyFriendShare = { share, accId, merge -> viewModel.applyFriendShare(share, accId, merge) },
                         onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
                         onAssignAccount = { txnId, accId -> viewModel.assignPendingAccount(txnId, accId) },
                         onUpdateSettings = { fn -> viewModel.updateSettings(fn) },
@@ -1474,7 +1480,7 @@ private fun MainRoot(
                         onAddFriendByCode = { code -> viewModel.addFriendByCode(code) },
                         onAcceptFriendRequest = { f -> viewModel.acceptFriendRequest(f) },
                         onRemoveFriendRequest = { f -> viewModel.removeFriendRequest(f) },
-                        onApplyFriendShare = { share, accId -> viewModel.applyFriendShare(share, accId) },
+                        onApplyFriendShare = { share, accId, merge -> viewModel.applyFriendShare(share, accId, merge) },
                         onSkipFriendShare = { share -> viewModel.skipFriendShare(share) },
                         onCloudSignIn = { viewModel.signInCloud(ctx) },
                         onShowMessage = { msg -> viewModel.postStatusMessage(msg) },
@@ -1486,6 +1492,16 @@ private fun MainRoot(
                         onUseCloudFriend = { f, customName -> viewModel.useCloudFriendDirectly(f, customName) },
                         onLinkCloudFriend = { f, accId -> viewModel.linkCloudFriendToExisting(f, accId) },
                         onOpenCloudFriends = null,
+                        onSettle = { friend ->
+                            // 帶入對象、方向和目前欠款，金額可以改成部分還款
+                            val owed = kotlin.math.abs(friend.netSigned)
+                            openQuickAdd(
+                                mode = "IOU",
+                                amount = if (owed % 1.0 == 0.0) owed.toLong().toString() else "%.2f".format(java.util.Locale.US, owed),
+                                contact = friend.name,
+                                lent = friend.netSigned < 0,
+                            )
+                        },
                     )
 
                     SheetPopup.AiReport -> AiStockReportScreen(
@@ -1591,6 +1607,7 @@ private fun MainRoot(
                         initialNote = q.note,
                         initialContact = q.contact,
                         initialLent = q.lent,
+                        initialToAccount = q.toAccountName,
                         initialSplitOn = q.splitOn,
                         initialSplitFriends = q.splitFriends,
                         initialSplitPayer = q.splitPayer,
