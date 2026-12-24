@@ -271,7 +271,7 @@ object UiTranslations {
     }
 
     // Core UI phrase lookup: English key -> array of [ko(5), es(6), fr(7), de(8), th(9), vi(10)]
-    private val map: Map<String, Array<String>> = mapOf(
+    private val map: Map<String, Array<String>> = FlavorText.translations + mapOf(
         // Settings Tabs & Core Rows
         "General" to arrayOf("일반", "General", "Général", "Allgemein", "ทั่วไป", "Chung"),
         "Ledger & Data" to arrayOf("가계부 및 데이터", "Libro y datos", "Journal & données", "Buch & Daten", "บัญชีและข้อมูล", "Sổ & dữ liệu"),
@@ -502,18 +502,11 @@ object UiTranslations {
         "Notify every entry" to arrayOf("모든 기록 알림", "Avisar siempre", "Notifier tout", "Immer melden", "แจ้งทุกรายการ", "Báo mọi giao dịch"),
         "Every auto-logged entry" to arrayOf("자동 기록된 모든 항목", "Cada registro auto", "Chaque entrée auto", "Jeder Auto-Eintrag", "ทุกรายการอัตโนมัติ", "Mọi mục tự ghi"),
         "Only entries that need a look" to arrayOf("확인이 필요한 항목만", "Solo por revisar", "À vérifier uniquement", "Nur offene", "เฉพาะรายการรอตรวจ", "Chỉ mục cần xem"),
-        "Unhide notifications" to arrayOf("알림 내용 표시", "Mostrar avisos", "Afficher contenu", "Inhalte zeigen", "เลิกซ่อนแจ้งเตือน", "Hiện nội dung TB"),
-        "Android 15 hides some bank notices" to arrayOf("Android 15에서 일부 알림 숨김", "Android 15 oculta avisos", "Android 15 masque", "Android 15 blendet aus", "Android 15 ซ่อนบางแจ้งเตือน", "Android 15 ẩn một số TB"),
-        "Hidden payment notices can be logged" to arrayOf("숨겨진 결제 알림 기록 가능", "Registra avisos ocultos", "Avis masqués actifs", "Versteckte aktiv", "บันทึกแจ้งเตือนที่ซ่อนได้", "Ghi được TB ẩn"),
         "Bank & e-pay alerts appear here automatically." to arrayOf("결제 알림이 자동으로 여기에 표시됩니다.", "Alertas aparecen aquí.", "Alertes affichées ici.", "Alarme erscheinen hier.", "แจ้งเตือนจะแสดงที่นี่", "Thông báo tự hiện tại đây."),
         "Version Check" to arrayOf("버전 확인", "Buscar actualización", "Vérifier version", "Update prüfen", "ตรวจอัปเดต", "Kiểm tra bản mới"),
         "Allow Install" to arrayOf("설치 허용", "Permitir instalar", "Autoriser", "Erlauben", "อนุญาตติดตั้ง", "Cho phép cài"),
         "Update check failed" to arrayOf("업데이트 확인 실패", "Error al comprobar", "Échec vérif.", "Prüfung fehlgeschlagen", "ตรวจอัปเดตล้มเหลว", "Kiểm tra lỗi"),
         "Update failed" to arrayOf("업데이트 실패", "Actualización fallida", "Échec mise à jour", "Update fehlgeschlagen", "อัปเดตล้มเหลว", "Cập nhật lỗi"),
-        "Start pairing" to arrayOf("페어링 시작", "Iniciar", "Démarrer", "Starten", "เริ่มจับคู่", "Bắt đầu ghép"),
-        "Pair with a code" to arrayOf("코드로 페어링", "Emparejar con código", "Associer par code", "Mit Code koppeln", "จับคู่ด้วยรหัส", "Ghép bằng mã"),
-        "Open About phone" to arrayOf("휴대전화 정보 열기", "Acerca del teléfono", "À propos", "Über Telefon", "เกี่ยวกับโทรศัพท์", "Giới thiệu máy"),
-        "Open Developer options" to arrayOf("개발자 옵션 열기", "Opciones desarrollador", "Options dév.", "Entwickleroptionen", "ตัวเลือกนักพัฒนา", "Tùy chọn nhà PT"),
         "Adjust balance" to arrayOf("잔액 조정", "Ajustar saldo", "Ajuster solde", "Saldo anpassen", "ปรับยอด", "Điều chỉnh số dư"),
         "Actual balance" to arrayOf("실제 잔액", "Saldo real", "Solde réel", "Echter Saldo", "ยอดจริง", "Số dư thực"),
         "Set Budget" to arrayOf("예산 설정", "Fijar presupuesto", "Définir budget", "Budget setzen", "ตั้งงบประมาณ", "Đặt ngân sách"),

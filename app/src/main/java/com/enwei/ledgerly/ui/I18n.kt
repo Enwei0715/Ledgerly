@@ -24,12 +24,15 @@ object I18n {
         // 中文介面不用翻譯表：只有切到英文時才讀取（啟動時少解析 18 萬字的檔案）
         if (exact.isEmpty() && isEnglish(language)) runCatching {
             val map = LinkedHashMap<String, String>()
-            context.assets.open("i18n_en.tsv").bufferedReader().useLines { lines ->
+            fun read(name: String) = context.assets.open(name).bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     val i = line.indexOf('\t')
                     if (i > 0) map[unescape(line.substring(0, i))] = unescape(line.substring(i + 1))
                 }
             }
+            read("i18n_en.tsv")
+            // 只有 GitHub 版的功能，文字另外放（src/github/assets）
+            if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) read("i18n_en_notif.tsv")
             exact = map
             keys = map.keys.sortedByDescending { it.length }
         }

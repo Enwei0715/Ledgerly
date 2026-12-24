@@ -38,13 +38,13 @@ enum class NoticeKind(
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_ERROR),
     UPDATE("updates", "App 更新", "有新版本時", GROUP_SYSTEM,
         NotificationManager.IMPORTANCE_DEFAULT, NotificationCompat.CATEGORY_RECOMMENDATION),
-    // 解除通知隱藏時輸入配對碼：要在系統設定畫面上方跳出，使用者不必離開配對視窗
-    SETUP("setup_steps", "設定步驟", "解除通知隱藏時輸入配對碼", GROUP_SYSTEM,
+    // GitHub 版設定步驟用：要在系統設定畫面上方跳出
+    SETUP("setup_steps", "設定步驟", "設定過程中的步驟提示", GROUP_SYSTEM,
         NotificationManager.IMPORTANCE_HIGH, NotificationCompat.CATEGORY_STATUS);
 
     /** 上層功能有沒有開（關閉時這種通知不發、設定頁也不顯示） */
     fun available(s: AppSettings): Boolean = when (this) {
-        RECORDED -> s.featureNotif
+        RECORDED -> com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT && s.featureNotif
         STOCK -> s.featureStocks
         REPORT -> s.featureStocks && s.aiEnabled
         SHARED -> s.featureSplit
@@ -69,7 +69,7 @@ object AppNotices {
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannelGroups(groups.map { (id, l) -> NotificationChannelGroup(id, tr(l)) })
-        nm.createNotificationChannels(NoticeKind.entries.map { k ->
+        nm.createNotificationChannels(NoticeKind.entries.filter { com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT || (it != NoticeKind.RECORDED && it != NoticeKind.SETUP) }.map { k ->
             NotificationChannel(k.channel, tr(k.label), k.importance).apply { description = tr(k.desc); group = k.group }
         })
         runCatching { nm.deleteNotificationChannel("alerts") }

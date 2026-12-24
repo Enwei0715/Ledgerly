@@ -2162,7 +2162,7 @@ fun StatisticsMapScreen(
                                     icon = Icons.Rounded.Map,
                                     title = strings.tr("此期間尚無消費地點足跡", "No Location Footprints Yet", "この期間の支出場所はまだありません"),
                                     description = strings.tr(
-                                        "在快速記帳或通知紀錄加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。",
+                                        "在記帳時加入店家名稱，並開啟定位或同步商店地圖後，消費點位會自動標註在上方地圖。",
                                         "Add merchant names with location hints to plot spending clusters on the live map.",
                                         "店名と位置情報を追加すると地図に表示されます。",
                                     ),

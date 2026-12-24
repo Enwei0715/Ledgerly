@@ -420,8 +420,7 @@ object PlaceHints {
             ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** 背景（App 沒開著時讀到通知）也能取得位置。 */
-    fun hasBackground(ctx: Context): Boolean = android.os.Build.VERSION.SDK_INT < 29 ||
-        ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun hasBackground(ctx: Context): Boolean = BackgroundLocation.granted(ctx)
 
     /**
      * 手機目前的位置：15 分鐘內的最後位置先用；太舊就依序向 fused、網路、GPS 要一次新的定位（共約 12 秒）；

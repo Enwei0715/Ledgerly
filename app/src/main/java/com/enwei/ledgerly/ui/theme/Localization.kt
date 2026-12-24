@@ -1807,7 +1807,7 @@ fun stringsForLanguageCode(
     baseCurrency: String? = null,
     fxRates: Map<String, Double> = emptyMap(),
 ): LedgerlyStrings {
-    val base = when (language) {
+    val base = FlavorText.adapt(when (language) {
         1 -> TraditionalChineseStrings
         2 -> EnglishStrings
         3 -> JapaneseStrings
@@ -1819,7 +1819,7 @@ fun stringsForLanguageCode(
         9 -> ThaiStrings
         10 -> VietnameseStrings
         else -> if (Locale.getDefault().language == "en") EnglishStrings else TraditionalChineseStrings
-    }
+    }, language)
     if (baseCurrency.isNullOrBlank()) return base
     val curCode = baseCurrency.uppercase().ifBlank { "TWD" }
     val curSpec = SupportedCurrencies.firstOrNull { it.code == curCode } ?: SupportedCurrencies.first()
@@ -1837,7 +1837,7 @@ fun stringsForLanguageCode(
     )
 }
 
-val LocalLedgerlyStrings = staticCompositionLocalOf { TraditionalChineseStrings }
+val LocalLedgerlyStrings = staticCompositionLocalOf { FlavorText.adapt(TraditionalChineseStrings, 1) }
 
 val LedgerlyStringsCurrent: LedgerlyStrings
     @Composable get() = LocalLedgerlyStrings.current

@@ -5,7 +5,6 @@ import androidx.compose.foundation.combinedClickable
 import com.enwei.ledgerly.ui.components.FitText
 import android.content.Intent
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -121,7 +120,7 @@ fun PendingReviewScreen(
     var expandedAccTxnId by remember { mutableStateOf<Long?>(null) }
     var showNotifManager by remember { mutableStateOf(false) }
     val activeAccounts = remember(state.accounts) { state.accounts.filter { !it.raw.archived } }
-    if (showNotifManager) {
+    if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT && showNotifManager) {
         com.enwei.ledgerly.ui.components.NotifManageSheet(
             state = state,
             onUpdateSettings = onUpdateSettings,
@@ -129,7 +128,7 @@ fun PendingReviewScreen(
         )
     }
     val notifListenerGranted = remember(context, showNotifManager) {
-        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        com.enwei.ledgerly.notify.TxnNotificationListener.isEnabled(context)
     }
 
     val filtered = remember(state.pendingLogs, sourceFilter) {
@@ -242,7 +241,7 @@ fun PendingReviewScreen(
                         )
                     }
                 }
-            } else {
+            } else if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) {
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     tint = glassCardTint,
@@ -317,7 +316,7 @@ fun PendingReviewScreen(
                     "card" to strings.cards,
                     "epay" to epayLabel,
                     "splits" to sharedTabLabel,
-                )
+                ).filter { com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT || (it.first != "card" && it.first != "epay") } // 刷卡、支付來自通知
             }
             val selectedTabIndex = filterTabs.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
             LiquidGlassSurface(
@@ -445,8 +444,8 @@ fun PendingReviewScreen(
                                 } else {
                                     strings.emptyReviewShimmer
                                 },
-                                actionLabel = if (notifListenerGranted) null else strings.openNotifAccess,
-                                onAction = if (notifListenerGranted) null else {
+                                actionLabel = if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT || notifListenerGranted) null else strings.openNotifAccess,
+                                onAction = if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT || notifListenerGranted) null else {
                                     {
                                         com.enwei.ledgerly.notify.TxnNotificationListener.openSettings(context)
                                     }

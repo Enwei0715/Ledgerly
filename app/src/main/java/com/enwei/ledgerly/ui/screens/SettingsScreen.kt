@@ -295,7 +295,7 @@ fun SettingsScreen(
     var backupPwConfigured by remember { mutableStateOf(BackupPassword.isSet()) }
 
     // Silent background update check on launch so top-right version pill surfaces updates automatically
-    LaunchedEffect(Unit) {
+    if (BuildConfig.SELF_UPDATE) LaunchedEffect(Unit) {
         onCheckUpdate { res ->
             res.onSuccess { info ->
                 if (info != null) availableUpdate = info
@@ -343,7 +343,7 @@ fun SettingsScreen(
     val securityActive = AppLockController.isLockEnabled(state.settings)
     val screenShieldEnabled = state.settings.screenProtect ?: securityActive
     var showUnhide by remember { mutableStateOf(false) }
-    if (showUnhide) com.enwei.ledgerly.ui.components.UnhideNotificationsSheet(onDismiss = { showUnhide = false })
+    if (BuildConfig.NOTIF_IMPORT && showUnhide) com.enwei.ledgerly.ui.components.UnhideNotificationsSheet(onDismiss = { showUnhide = false })
     var showStoreMaps by remember { mutableStateOf(false) }
     if (showStoreMaps) com.enwei.ledgerly.ui.components.StoreMapCountriesSheet(onDismiss = { showStoreMaps = false })
     val notifConnected = remember(selectedTab, state.totalNotifCount) {
@@ -509,6 +509,7 @@ fun SettingsScreen(
                             pressedScale = 0.94f,
                             shape = CircleShape,
                             haptic = HapticStyle.LIGHT_IMPACT,
+                            enabled = BuildConfig.SELF_UPDATE,
                             onClick = {
                                 val cached = availableUpdate
                                 if (cached != null) {
@@ -1697,7 +1698,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    item {
+                    if (BuildConfig.NOTIF_IMPORT) item {
                         FrostedGlassCard(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -1720,9 +1721,8 @@ fun SettingsScreen(
                                     val unhidden = remember(showUnhide, selectedTab) { com.enwei.ledgerly.net.AdbUnlock.granted(context) }
                                     SettingsPermissionRow(
                                         icon = Icons.Rounded.NotificationsActive,
-                                        title = strings.tr("解除通知隱藏", "Unhide notifications", "通知の非表示を解除"),
-                                        subtitle = if (unhidden) strings.tr("隱藏的付款通知也能記帳", "Hidden payment notices can be logged", "非表示の通知も記録できます")
-                                        else strings.tr("Android 15 會隱藏部分銀行通知", "Android 15 hides some bank notices", "Android 15 は一部の通知を隠します"),
+                                        title = com.enwei.ledgerly.ui.theme.FlavorText.unhideTitle(strings),
+                                        subtitle = com.enwei.ledgerly.ui.theme.FlavorText.unhideSubtitle(strings, unhidden),
                                         granted = unhidden,
                                         actionLabel = strings.tr("設定", "Set up", "設定"),
                                         onClick = { haptics.tap(); showUnhide = true },
@@ -2220,7 +2220,7 @@ fun SettingsScreen(
         }
     }
 
-    updateInfo?.let { info ->
+    if (BuildConfig.SELF_UPDATE) updateInfo?.let { info ->
         GlassModalSheet(
             onDismissRequest = { if (updateProgress == null) updateInfo = null },
         ) {

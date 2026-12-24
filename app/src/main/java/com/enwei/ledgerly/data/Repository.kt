@@ -913,9 +913,6 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
 
     // ---------- 通知自動記帳 ----------
 
-    /** Android 15 對含驗證碼的通知，第三方監聽只會收到「已隱藏敏感內容」的替代文字。 */
-    val SENSITIVE_ADB = "adb shell appops set com.enwei.ledgerly RECEIVE_SENSITIVE_NOTIFICATIONS allow"
-
     fun isRedacted(text: String?): Boolean = text != null &&
         (text.contains("notification content hidden", ignoreCase = true) || (text.contains("敏感") && text.contains("隱藏")))
 

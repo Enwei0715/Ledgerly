@@ -1503,7 +1503,7 @@ private fun WizardStepTwo(
             }
 
             // 2. Smart Logging toggle card
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     text = strings.tr("智慧記帳", "Smart Logging", "スマート記帳"),
                     style = MaterialTheme.typography.labelLarge,
@@ -1544,9 +1544,8 @@ private fun WizardStepTwo(
                     val unhidden = remember(notifTick, showUnhide) { com.enwei.ledgerly.net.AdbUnlock.granted(ctxN) }
                     OnboardingGlassToggleRow(
                         icon = Icons.Rounded.NotificationsActive,
-                        title = strings.tr("解除通知隱藏", "Unhide notifications", "通知の非表示解除"),
-                        subtitle = if (unhidden) strings.tr("已完成，隱藏的付款通知也能記帳", "Done", "完了")
-                        else strings.tr("Android 15 會隱藏部分銀行通知，設定一次即可", "Android 15 hides some bank notices", "Android 15の一部通知を表示"),
+                        title = com.enwei.ledgerly.ui.theme.FlavorText.unhideTitle(strings),
+                        subtitle = com.enwei.ledgerly.ui.theme.FlavorText.unhideSubtitle(strings, unhidden),
                         checked = unhidden,
                         isDark = isDark,
                         onCheckedChange = {
@@ -2590,7 +2589,7 @@ private fun ReadinessSummaryGlassCard(
                 settings.aiEnabled -> strings.tr("AI 分析", "AI Insights", "AI 分析")
                 else -> strings.tr("純淨記帳", "Core Ledger", "家計簿のみ")
             }
-            val guardTag = if (settings.notifAutoConfirm) {
+            val guardTag = if (com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT && settings.notifAutoConfirm) {
                 strings.tr("通知自動入帳", "Auto-Log", "自動記録")
             } else {
                 strings.tr("手動審核", "Manual Entry", "手動入力")

@@ -1,0 +1,35 @@
+內容被 Android 隱藏：Android 15 起，系統判斷含驗證碼（OTP）的通知會對第三方 App 隱藏內容，App 收不到金額。一般的消費通知不含驗證碼，通常不會被隱藏。若一定要讀取，可在電腦用 adb 執行下方指令開放。	Hidden by Android: since Android 15, notifications the system thinks contain a one-time code are hidden from third-party apps, so the amount can't be read. Normal purchase alerts carry no code and are usually not hidden. To allow reading anyway, run the command below from a computer with adb.
+內容被 Android 隱藏：Android 15 起，系統判斷含驗證碼（OTP）的通知會對第三方 App 隱藏內容，App 收不到金額。一般的消費通知不含驗證碼，通常不會被隱藏。若一定要讀取，可在電腦用 adb 執行下方指令開放。	Hidden by Android: since Android 15, notifications the system thinks contain a one-time code are hidden from other apps, so the amount can't be read. Normal purchase notifications usually aren't hidden. To allow it, run the adb command below on a computer.
+複製 adb 指令	Copy adb command
+1. 安裝 Shizuku	1. Install Shizuku
+2. 連上 Wi-Fi，於「開發人員選項」開啟「無線偵錯」	2. On Wi-Fi, turn on "Wireless debugging" in Developer options
+3. 於 Shizuku 選擇「透過無線偵錯啟動」：首次先配對，再點選「啟動」	3. In Shizuku, choose "Start via Wireless debugging": pair the first time, then tap "Start"
+開啟 Shizuku	Open Shizuku
+4. 顯示「Shizuku 正在執行」後，返回此處點選「一鍵開啟」	4. When Shizuku shows it is running, return here and tap "Enable"
+「無線偵錯」須在連上 Wi-Fi 時才能開啟；開啟成功後即不再需要 Shizuku。	Wireless debugging requires Wi-Fi. Once enabled, Shizuku is no longer needed.
+Shizuku 正在執行	Shizuku is running
+一鍵開啟	Enable
+選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可依頁面中的步驟以 Shizuku 開啟讀取。	Choose which apps' notifications to read, view the log and test recognition. Android 15 hides some payment notifications; follow the steps on that page to enable reading them with Shizuku.
+請在 Shizuku 的提示中允許帳理	Allow Ledgerly in the Shizuku prompt
+解除通知隱藏	Unhide notifications
+開發人員選項	Developer options
+在「關於手機」連點「版本號碼」7 次	In About phone, tap Build number 7 times
+開啟關於手機	Open About phone
+無線偵錯	Wireless debugging
+在「開發人員選項」開啟「無線偵錯」	Turn on Wireless debugging in Developer options
+開啟開發人員選項	Open Developer options
+點「使用配對碼配對裝置」，在帳理的通知輸入配對碼	Tap Pair device with pairing code, then enter the code in Ledgerly's notification
+開始配對	Start pairing
+已完成，可關閉無線偵錯與開發人員選項	Done. You can turn off Wireless debugging and Developer options.
+使用 Shizuku	Use Shizuku
+輸入 6 位數配對碼	Enter the 6-digit pairing code
+輸入配對碼	Enter code
+配對中…	Pairing…
+配對碼是 6 位數字	The pairing code has 6 digits
+找不到配對視窗：請在無線偵錯點「使用配對碼配對裝置」，視窗開著時輸入	Pairing window not found. Tap Pair device with pairing code and enter the code while it is open
+配對失敗：請確認配對碼	Pairing failed. Check the code
+無法連上無線偵錯：請確認無線偵錯仍開著	Can't connect. Make sure Wireless debugging is still on
+配對失敗：	Pairing failed: 
+解除通知隱藏時輸入配對碼	Enter the pairing code when unhiding notifications
+選擇要讀取哪些 App 的通知、查看通知紀錄並測試辨識結果。Android 15 會隱藏部分付款通知，可在「解除通知隱藏」一次設定。	Choose which apps' notifications to read, check the log and test recognition. Android 15 hides some payment notifications; set up Unhide notifications once to read them.
+手機拒絕授權：請到「開發人員選項」開啟「停用權限監控」（小米為「USB 偵錯（安全性設定）」），重新開機後再試一次	Your phone refused the grant. In Developer options, turn on "Disable permission monitoring" (on Xiaomi: "USB debugging (Security settings)"), restart, and try again.

@@ -300,10 +300,11 @@ fun SpotlightWalkthroughOverlay(
                 24f, GestureGuideKind.PULL_DOWN, lookup = "quickadd_map"))
             add(step("home_review",
                 strings.tr("點開待審核看看", "Take a look at Pending", "保留中を開いてみましょう"),
-                strings.tr("開啟通知權限後，銀行、信用卡與 LINE Pay 的消費通知會自動整理成帳，先放在這裡等您確認。", "With notification access on, bank, card and LINE Pay alerts are turned into records and wait here for you to confirm.", "通知を許可すると、銀行・カード・LINE Pay の通知が自動で記録になり、ここで確認を待ちます。"),
+                if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) strings.tr("好友傳來的分帳會先放在這裡，等您確認後才入帳。", "Splits from friends wait here until you confirm them.", "友達からの割り勘はここに入り、確認後に記帳されます。")
+                else strings.tr("開啟通知權限後，銀行、信用卡與 LINE Pay 的消費通知會自動整理成帳，先放在這裡等您確認。", "With notification access on, bank, card and LINE Pay alerts are turned into records and wait here for you to confirm.", "通知を許可すると、銀行・カード・LINE Pay の通知が自動で記録になり、ここで確認を待ちます。"),
                 20f, GestureGuideKind.TAP,
                 pageTitle = strings.tr("待審核", "Pending", "保留中"),
-                pageDesc = strings.tr("自動辨識的消費會先放在這裡，經您確認後才會入帳。", "Detected spending waits here and is only recorded once you confirm it. ", "自動で認識した支出はここに入り、確認後に記帳されます。") + closeHint))
+                pageDesc = (if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) strings.tr("還沒確認的項目都會集中在這裡。", "Everything still to be confirmed is gathered here. ", "未確認の項目はここにまとまります。") else strings.tr("自動辨識的消費會先放在這裡，經您確認後才會入帳。", "Detected spending waits here and is only recorded once you confirm it. ", "自動で認識した支出はここに入り、確認後に記帳されます。")) + closeHint))
             add(step("home_split",
                 strings.tr("點開好友分帳看看", "Take a look at Split", "割り勘を開いてみましょう"),
                 strings.tr("和朋友一起付的帳可以記在這裡；加入好友後，分攤的金額會同步到對方的手機。", "Bills you share with friends go here. Once you add friends, their share syncs to their phones.", "友達と払った分はここに記録できます。友達を追加すると、分担額が相手にも同期されます。"),

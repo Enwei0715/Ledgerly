@@ -56,6 +56,8 @@ android {
         create("github") {
             dimension = "dist"
             buildConfigField("Boolean", "SELF_UPDATE", "true")
+            // 讀取銀行／支付通知自動記帳（含解除通知隱藏、背景定位）：只有 GitHub 版有，程式放在 src/github
+            buildConfigField("Boolean", "NOTIF_IMPORT", "true")
             // 贊助連結（只在 GitHub 版顯示；空字串＝不顯示）
             buildConfigField("String", "SPONSOR_URL", "\"\"")
             ndk {
@@ -64,7 +66,10 @@ android {
         }
         create("play") {
             dimension = "dist"
+            // Play 版的版本號獨立計算（version.properties 的 playVersion）；versionCode 仍是建置編號
+            versionName = versionProp("playVersion") ?: "1.0.0"
             buildConfigField("Boolean", "SELF_UPDATE", "false")
+            buildConfigField("Boolean", "NOTIF_IMPORT", "false")
             // Play 版不放外部贊助連結（Play 付款政策）
             buildConfigField("String", "SPONSOR_URL", "\"\"")
         }
@@ -151,13 +156,13 @@ dependencies {
     implementation(libs.okhttp)
     // OpenFreeMap vector tiles + 3D buildings (OpenGL ES backend for broad Android compatibility & TextureView Compose support; 12.3.1 matches Kotlin 2.0.x)
     implementation("org.maplibre.gl:android-sdk-opengl:12.3.1")
-    // 試驗：用手機自己的無線偵錯解除通知隱藏（spike/adb-unlock）
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-    implementation("org.conscrypt:conscrypt-android:2.10.0")
-    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
+    // 用手機自己的無線偵錯解除通知隱藏：只有 GitHub 版，不可放進 Play 版
+    "githubImplementation"("com.github.MuntashirAkon:libadb-android:3.1.1")
+    "githubImplementation"("org.conscrypt:conscrypt-android:2.10.0")
+    "githubImplementation"("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
+    "githubImplementation"("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation(libs.junit)

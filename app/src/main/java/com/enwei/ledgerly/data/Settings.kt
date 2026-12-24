@@ -801,7 +801,7 @@ class SettingsStore(context: Context) {
         lastPicks = dec("lastPicks", "{}", MapSerializer(String.serializer(), String.serializer()), emptyMap()),
         cashByDenom = prefs.getBoolean("cashByDenom", true),
         stockAlertsOn = prefs.getBoolean("stockAlertsOn", true),
-        featureNotif = prefs.getBoolean("featureNotif", true),
+        featureNotif = com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT && prefs.getBoolean("featureNotif", true),
         unhidePromptSeen = prefs.getBoolean("unhidePromptSeen", false),
         locationHints = prefs.getBoolean("locationHints", false),
         featureStocks = prefs.getBoolean("featureStocks", true),

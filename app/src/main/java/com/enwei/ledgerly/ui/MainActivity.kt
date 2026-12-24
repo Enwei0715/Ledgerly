@@ -1818,48 +1818,16 @@ private fun MainRoot(
             }
         }
 
-        // Android 15+：問一次要不要解除通知隱藏；選「不需要」也不再自動跳出，之後在設定裡找得到
-        var showUnhideSheet by remember { mutableStateOf(false) }
-        val ctxUnhide = androidx.compose.ui.platform.LocalContext.current
-        val askUnhide = remember(state.settings.unhidePromptSeen, state.settings.featureNotif, state.settings.onboarded) {
-            com.enwei.ledgerly.ui.components.needsUnhide && state.settings.onboarded && state.settings.featureNotif &&
-                !state.settings.unhidePromptSeen && com.enwei.ledgerly.notify.TxnNotificationListener.isEnabled(ctxUnhide) &&
-                !com.enwei.ledgerly.net.AdbUnlock.granted(ctxUnhide)
-        }
-        if (askUnhide && pendingDriveRestorePrompt == null) {
-            val s = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
-            GlassAlertDialog(
-                onDismissRequest = { viewModel.updateSettings { it.copy(unhidePromptSeen = true) } },
-                title = { Text(s.tr("有些付款通知可能讀不到", "Some payment notices may be hidden", "一部の支払い通知が読めない可能性")) },
-                text = {
-                    Text(s.tr(
-                        "你的手機是 Android 15 以上，系統可能會把部分銀行通知的內容藏起來，帳理就沒辦法自動記帳。要現在花一分鐘設定嗎？全程只在手機上進行，不需要電腦或其他 App。",
-                        "On Android 15+, the system may hide some bank notification text, so Ledgerly can't log it. Set it up now? It takes a minute, entirely on your phone.",
-                        "Android 15 以降、一部の銀行通知の内容が隠されることがあります。今設定しますか？端末だけで完了します。",
-                    ))
-                },
-                confirmButton = {
-                    androidx.compose.material3.Button(onClick = {
-                        viewModel.updateSettings { it.copy(unhidePromptSeen = true) }
-                        showUnhideSheet = true
-                    }) { Text(s.tr("現在設定", "Set up now", "今すぐ設定")) }
-                },
-                dismissButton = {
-                    androidx.compose.material3.OutlinedButton(onClick = {
-                        viewModel.updateSettings { it.copy(unhidePromptSeen = true) }
-                        android.widget.Toast.makeText(ctxUnhide, s.tr("之後可以在「設定 › 記帳與資料」找到", "You can find it later in Settings", "後から設定で変更できます"), android.widget.Toast.LENGTH_LONG).show()
-                    }) { Text(s.tr("不需要", "Not now", "不要")) }
-                },
-            )
-        }
-        if (showUnhideSheet) com.enwei.ledgerly.ui.components.UnhideNotificationsSheet(onDismiss = { showUnhideSheet = false })
+        // 解除通知隱藏的詢問：只有 GitHub 版有內容；詢問中就先不跳下面的地圖詢問
+        val ctxAbroad = androidx.compose.ui.platform.LocalContext.current
+        val askUnhide = com.enwei.ledgerly.ui.components.unhidePrompt(state.settings, canShow = pendingDriveRestorePrompt == null) { viewModel.updateSettings(it) }
 
         // 人在國外、那國的商店地圖還沒下載：問一次（說明大小、用途、流量），說「不用了」就不再問那一國
         var abroadOffer by remember { mutableStateOf<com.enwei.ledgerly.core.places.StoreMapIndex?>(null) }
         LaunchedEffect(state.settings.onboarded) {
-            if (state.settings.onboarded && com.enwei.ledgerly.data.PlaceHints.hasPermission(ctxUnhide)) {
+            if (state.settings.onboarded && com.enwei.ledgerly.data.PlaceHints.hasPermission(ctxAbroad)) {
                 abroadOffer = runCatching {
-                    com.enwei.ledgerly.ui.components.storeMapCountryToOffer(ctxUnhide, state.settings.storeMapDeclined)
+                    com.enwei.ledgerly.ui.components.storeMapCountryToOffer(ctxAbroad, state.settings.storeMapDeclined)
                 }.getOrNull()
             }
         }
@@ -1873,10 +1841,10 @@ private fun MainRoot(
                 onConfirm = { metered ->
                     abroadOffer = null
                     abroadScope.launch {
-                        val err = com.enwei.ledgerly.net.StoreMapClient.downloadCountry(ctxUnhide, c.cc, allowMetered = metered)
-                        if (err != null && !metered) com.enwei.ledgerly.work.PlacesWorker.queueCountry(ctxUnhide, c.cc)
+                        val err = com.enwei.ledgerly.net.StoreMapClient.downloadCountry(ctxAbroad, c.cc, allowMetered = metered)
+                        if (err != null && !metered) com.enwei.ledgerly.work.PlacesWorker.queueCountry(ctxAbroad, c.cc)
                         android.widget.Toast.makeText(
-                            ctxUnhide,
+                            ctxAbroad,
                             when {
                                 err == null -> s.tr("${name}的商店地圖已下載", "$name store map downloaded", "${name}の地図を保存しました")
                                 !metered -> s.tr("連上 Wi-Fi 後會自動下載", "It will download on Wi-Fi", "Wi-Fi 接続時にダウンロードします")
@@ -1889,7 +1857,7 @@ private fun MainRoot(
                 onDecline = {
                     abroadOffer = null
                     viewModel.updateSettings { it.copy(storeMapDeclined = it.storeMapDeclined + c.cc) }
-                    android.widget.Toast.makeText(ctxUnhide, s.tr("之後可以在「設定 › 國外商店地圖」下載", "You can download it later in Settings", "後から設定でダウンロードできます"), android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctxAbroad, s.tr("之後可以在「設定 › 國外商店地圖」下載", "You can download it later in Settings", "後から設定でダウンロードできます"), android.widget.Toast.LENGTH_LONG).show()
                 },
             )
         }

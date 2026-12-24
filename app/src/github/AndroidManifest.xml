@@ -2,4 +2,29 @@
 <!-- GitHub 版：App 內直接下載並安裝新版 APK（Google Play 版不含這個權限，更新交給 Play） -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- 以下只給讀取通知自動記帳使用，Google Play 版不可包含 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- 列出已安裝的 App，讓使用者挑選要監聽哪些銀行／支付 App 的通知 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <receiver
+            android:name=".net.AdbUnlock$CodeReceiver"
+            android:exported="false" />
+        <service
+            android:name=".notify.TxnNotificationListener"
+            android:exported="true"
+            android:label="@string/listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
 </manifest>
