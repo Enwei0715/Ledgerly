@@ -156,6 +156,7 @@ import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalEdgeFeather
 import com.enwei.ledgerly.ui.components.verticalScrollbar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.enwei.ledgerly.ui.effects.FrostedGlassCard
@@ -317,10 +318,13 @@ fun StatisticsMapScreen(
                     userLocation = lastKnown
                     fallbackCenter = lastKnown
                 }
-                withTimeoutOrNull(4_000) { PlaceHints.current(ctx) }?.let { loc ->
-                    val coords = loc.latitude to loc.longitude
-                    userLocation = coords
-                    fallbackCenter = coords
+                // 另外等定位，店家的地點先標上去
+                launch {
+                    withTimeoutOrNull(4_000) { PlaceHints.current(ctx) }?.let { loc ->
+                        val coords = loc.latitude to loc.longitude
+                        userLocation = coords
+                        fallbackCenter = coords
+                    }
                 }
             }
             val pins = PlaceHints.merchantPins()
@@ -1456,8 +1460,19 @@ fun StatisticsMapScreen(
                         } else {
                             0.0
                         }
-                        val activeDays = expenses.map { it.dateIso }.distinct().size.coerceAtLeast(1)
-                        val dailyAvg = Math.round(rangeExpenseTotal / activeDays).toDouble()
+                        // 日均除以經過的天數；長區間從第一筆紀錄算起，還沒開始記帳的日子不算
+                        val today = LocalDate.now()
+                        val firstRecord = state.transactions.minOfOrNull { it.dateIso }
+                            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+                        val (avgFrom, avgTo) = when (statsRange) {
+                            "3M" -> maxOf(threeMonthStartYm.atDay(1), firstRecord) to today
+                            "YEAR" -> maxOf(LocalDate.of(today.year, 1, 1), firstRecord) to today
+                            "ALL" -> firstRecord to today
+                            "CUSTOM" -> minOf(customStartDate, customEndDate) to maxOf(customStartDate, customEndDate)
+                            else -> YearMonth.of(state.selectedYear, state.selectedMonth).let { it.atDay(1) to it.atEndOfMonth() }
+                        }
+                        val avgDays = averageDays(avgFrom, avgTo, today)
+                        val dailyAvg = Math.round(rangeExpenseTotal / avgDays.total.coerceAtLeast(1)).toDouble()
                         val weekendDays = expenses.filter {
                             val dow = runCatching { LocalDate.parse(it.dateIso).dayOfWeek.value }.getOrDefault(1)
                             dow >= 6
@@ -1466,8 +1481,8 @@ fun StatisticsMapScreen(
                             val dow = runCatching { LocalDate.parse(it.dateIso).dayOfWeek.value }.getOrDefault(1)
                             dow < 6
                         }
-                        val weekendAvg = if (weekendDays.isEmpty()) 0.0 else weekendDays.sumOf { it.amount } / weekendDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
-                        val weekdayAvg = if (weekdayDays.isEmpty()) 0.0 else weekdayDays.sumOf { it.amount } / weekdayDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
+                        val weekendAvg = if (weekendDays.isEmpty()) 0.0 else weekendDays.sumOf { it.amount } / avgDays.weekends.coerceAtLeast(1)
+                        val weekdayAvg = if (weekdayDays.isEmpty()) 0.0 else weekdayDays.sumOf { it.amount } / avgDays.weekdays.coerceAtLeast(1)
 
                         if (cap > 0.0) item {
                             FrostedGlassCard(
@@ -1877,8 +1892,11 @@ fun StatisticsMapScreen(
                         if (dailyTotals.isNotEmpty()) {
                             item(key = "insights_trend_card") {
                                 val maxDayAmt = dailyTotals.maxOf { it.second }.coerceAtLeast(1.0)
-                                val nonZeroBuckets = dailyTotals.count { it.second > 0.0 }.coerceAtLeast(1)
-                                val bucketAvg = dailyTotals.sumOf { it.second } / nonZeroBuckets
+                                // 虛線和上方日均同一個算法：沒花錢的日子也算，還沒到的不算
+                                val elapsedBuckets = if (trendGranularity == "DAILY") avgDays.total else dailyTotals.count { (key, _) ->
+                                    key >= avgFrom.toString().take(key.length) && key <= today.toString().take(key.length)
+                                }
+                                val bucketAvg = dailyTotals.sumOf { it.second } / elapsedBuckets.coerceAtLeast(1)
                                 var selectedTrendIdx by remember(
                                     statsRange,
                                     state.selectedYear,
@@ -2821,7 +2839,7 @@ private fun SliceBelowPanel(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx, available.y)) {
+                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx)) {
                     isDragging = false
                     crossedThreshold = false
                     latestOnDismiss()
@@ -2831,7 +2849,7 @@ private fun SliceBelowPanel(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx, available.y)) {
+                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx)) {
                     isDragging = false
                     crossedThreshold = false
                     latestOnDismiss()

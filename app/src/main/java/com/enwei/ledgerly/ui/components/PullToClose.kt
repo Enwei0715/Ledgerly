@@ -54,9 +54,11 @@ object PullToClose {
         return (heightPx * 0.42f).coerceIn(MIN_PX_DP * density, full)
     }
 
-    /** 放開時是否關閉：已過門檻，而且不是正往上甩回去 */
-    fun shouldClose(pulledPx: Float, thresholdPx: Float, velocityY: Float = 0f): Boolean =
-        pulledPx > thresholdPx && velocityY > -600f
+    /**
+     * 放開時是否關閉：只看拉了多遠。往回推時距離會跟著變小，自然就不關；
+     * 不看速度，因為介面跟著手指移動，量到的速度會失真，快拉時反而關不掉。
+     */
+    fun shouldClose(pulledPx: Float, thresholdPx: Float): Boolean = pulledPx > thresholdPx
 
     private var pagesPulled by mutableIntStateOf(0)
     /** 有整頁介面正被往下拉：主畫面要跟著模糊，和待審核一樣 */

@@ -241,9 +241,8 @@ fun LedgerHomeScreen(
     val spentPct = spentRealPct.coerceIn(0, 100)
     val savedPct = if (hasFlowData && hasSpentBase) 100 - spentPct else 0
     val dailyAvgText = remember(expense, state.selectedYear, state.selectedMonth, strings) {
-        val now = java.time.LocalDate.now()
-        val days = if (state.selectedYear == now.year && state.selectedMonth == now.monthValue) now.dayOfMonth
-        else java.time.YearMonth.of(state.selectedYear, state.selectedMonth.coerceIn(1, 12)).lengthOfMonth()
+        val ym = java.time.YearMonth.of(state.selectedYear, state.selectedMonth.coerceIn(1, 12))
+        val days = averageDays(ym.atDay(1), ym.atEndOfMonth(), java.time.LocalDate.now()).total
         val avg = strings.compact((expense / days).roundToInt().toDouble(), false)
         strings.tr("日均 $avg", "Avg $avg / day", "1日平均 $avg")
     }

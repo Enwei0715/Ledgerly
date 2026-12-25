@@ -707,7 +707,7 @@ fun SettingsScreen(
                         override suspend fun onPreFling(available: Velocity): Velocity {
                             pendingPullPx = 0f
                             val cb = latestOnClose
-                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx, available.y)) {
+                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx)) {
                                 isPullDragging = false
                                 pullClose(cb)
                                 return available
@@ -718,7 +718,7 @@ fun SettingsScreen(
                         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                             pendingPullPx = 0f
                             val cb = latestOnClose
-                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx, available.y)) {
+                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx)) {
                                 isPullDragging = false
                                 pullClose(cb)
                                 return Velocity.Zero

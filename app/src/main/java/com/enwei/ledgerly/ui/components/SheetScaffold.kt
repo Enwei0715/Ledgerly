@@ -544,7 +544,7 @@ fun SheetScaffold(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 pendingPullPx = 0f
-                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
+                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx)) {
                     isDragging = false
                     dismissNow(fromDrag = true)
                     return available
@@ -554,7 +554,7 @@ fun SheetScaffold(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 pendingPullPx = 0f
-                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
+                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx)) {
                     isDragging = false
                     dismissNow(fromDrag = true)
                 } else if (!slidingOut) {
@@ -1165,7 +1165,7 @@ fun GlassModalHostOverlay(
 
                                     override suspend fun onPreFling(available: Velocity): Velocity {
                                         pendingPullPx = 0f
-                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
+                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx)) {
                                             isDragging = false
                                             slideOut()
                                             return available
@@ -1175,7 +1175,7 @@ fun GlassModalHostOverlay(
 
                                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                                         pendingPullPx = 0f
-                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
+                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx)) {
                                             isDragging = false
                                             slideOut()
                                         } else if (!slidingOut) {

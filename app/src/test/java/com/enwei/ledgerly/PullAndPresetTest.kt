@@ -14,10 +14,10 @@ class PullAndPresetTest {
         assertEquals(200f, PullToClose.thresholdPx(100f, 2f), 0.1f)
     }
 
-    @Test fun `輕甩不會關閉，過門檻放開才關閉，往上甩回去不關`() {
-        assertFalse(PullToClose.shouldClose(100f, 340f, 5000f))
-        assertTrue(PullToClose.shouldClose(350f, 340f, 0f))
-        assertFalse(PullToClose.shouldClose(350f, 340f, -900f))
+    @Test fun `過門檻放開才關閉，推回門檻內就不關`() {
+        assertFalse(PullToClose.shouldClose(100f, 340f))
+        assertTrue(PullToClose.shouldClose(350f, 340f))
+        assertFalse(PullToClose.shouldClose(340f, 340f))
     }
 
     @Test fun `快速警示價取好讀的位數`() {

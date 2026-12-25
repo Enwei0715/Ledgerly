@@ -379,6 +379,8 @@ fun LedgerlyTileMap(
             .compassEnabled(false)
             .logoEnabled(false)
             .attributionEnabled(false)
+            // 地圖還沒畫好之前先鋪同色底，深色模式不會閃一片淺灰
+            .foregroundLoadColor(if (dark) 0xFF141A1C.toInt() else 0xFFF4F1EA.toInt())
         MapView(ctx, options).apply {
             onCreate(null)
             getMapAsync { map ->
