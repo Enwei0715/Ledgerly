@@ -854,6 +854,8 @@ class Repository(internal val db: AppDatabase, val settings: SettingsStore) {
         }
         // 基礎分類（主分類＋子分類），依手機語言建立；詳見 DefaultCategories
         db.withTransaction {
+            // App 和背景工作可能同時第一次啟動：進到交易裡再確認一次，才不會建出兩份
+            if (db.categories().count() > 0) return@withTransaction
             for ((kind, mains) in listOf(TxnType.EXPENSE to DefaultCategories.expense(), TxnType.INCOME to DefaultCategories.income())) {
                 mains.forEachIndexed { i, m ->
                     val pid = db.categories().upsert(CategoryEntity(name = m.name, kind = kind, icon = "", sortOrder = i))

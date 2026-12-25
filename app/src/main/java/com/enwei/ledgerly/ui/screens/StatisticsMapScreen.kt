@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 
 import com.enwei.ledgerly.ui.components.FitText
+import com.enwei.ledgerly.ui.components.displayTitle
 import android.annotation.SuppressLint
 import android.location.LocationManager
 import androidx.activity.compose.BackHandler
@@ -1228,7 +1229,7 @@ fun StatisticsMapScreen(
 
                     Surface(
                         shape = CircleShape,
-                        color = if (ext.isDark) Color(0xCC13261E) else Color(0xE6FFFFFF),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                         border = BorderStroke(0.75.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(ext.isDark)),
                         shadowElevation = 2.dp,
                         modifier = Modifier
@@ -1243,7 +1244,7 @@ fun StatisticsMapScreen(
                             Icon(
                                 imageVector = Icons.Rounded.LocationOn,
                                 contentDescription = null,
-                                tint = if (ext.isDark) BrandLime else BrandForest,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
@@ -1253,7 +1254,7 @@ fun StatisticsMapScreen(
                                     if (resolvedPins.isEmpty()) "Live Map" else "Footprints  ${resolvedPins.size} spots"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (ext.isDark) Color.White else BrandForest,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -1645,7 +1646,7 @@ fun StatisticsMapScreen(
                                         dotColor = colors.error,
                                         label = strings.peakExpense,
                                         value = if (peakSum > 0.0) strings.money(peakSum, masked = false) else "—",
-                                        detail = peakTx?.let { "${it.dateIso.takeLast(5).replace('-', '/')} ${it.title}" } ?: "—",
+                                        detail = peakTx?.let { "${it.dateIso.takeLast(5).replace('-', '/')} ${it.displayTitle(strings)}" } ?: "—",
                                         masked = masked,
                                         maskValue = peakSum > 0.0,
                                         maskDetail = false,

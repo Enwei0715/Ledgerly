@@ -1258,7 +1258,7 @@ fun GlassModalHostOverlay(
                             val bottomPad = if (imeBottomPx > 0) 8.dp else (navBottom + 6.dp)
                             LiquidGlassSurface(
                                 shape = sheetShape,
-                                tint = kind.containerColor ?: themedPanel(0.48f, 0.58f),
+                                tint = kind.containerColor ?: themedPanel(0.94f, 0.94f),
                                 blurRadius = 26.dp,
                                 borderOverride = BorderStroke(0.75.dp, archRimBrush),
                                 shadowElevation = if (ext.isDark) 8.dp else 12.dp,
@@ -1446,7 +1446,7 @@ fun GlassModalSheet(
     val maxSheetHeight = physScreenHdp * 0.86f
     val blurRadiusPx = with(parentDensity) { 26.dp.roundToPx() }.coerceIn(56, 120)
     // 和待審核一樣：主題色調的半透明玻璃，背後模糊透出來
-    val resolvedPanelColor = containerColor ?: themedPanel(0.56f, 0.68f)
+    val resolvedPanelColor = containerColor ?: themedPanel(0.94f, 0.94f)
     val resolvedContent = contentColor ?: colors.onSurface
     val isPureGlass = ext.brandLime == Color(0xFFE8ECEF)
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -1774,37 +1774,6 @@ fun SheetTitle(
         }
         if (!subtitle.isNullOrBlank()) {
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-    }
-}
-
-/** 彈出介面裡的一組內容：上面一個小標，下面一張和待審核一樣的玻璃卡片，內距寬鬆 */
-@Composable
-fun SheetSection(
-    label: String? = null,
-    modifier: Modifier = Modifier,
-    spacing: androidx.compose.ui.unit.Dp = 14.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val ext = LedgerlyTheme.colors
-    val accent = if (ext.isDark) ext.brandLime else ext.brandForest
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!label.isNullOrBlank()) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
-        com.enwei.ledgerly.ui.effects.FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.fillMaxWidth().padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(spacing),
-                content = content,
-            )
         }
     }
 }

@@ -106,6 +106,10 @@ data class UiTransaction(
     val splitGroupKey: String = "",
     val splitTagKind: String = "", // "", "FRIEND_PAID", "ADVANCE", "COLLECT_SPLIT", "SPLIT"
     val splitTagActor: String = "",
+    /** 標題是 App 依往來種類產生的：畫面依語言重組；空字串表示標題是使用者填的 */
+    val debtTitleKind: String = "",
+    val debtTagKind: String = "",
+    val debtWho: String = "",
 )
 
 /** 新增股票交易表單的內容（買進或賣出）。fee / tax 為 null 時依手續費設定自動計算。 */
@@ -192,8 +196,10 @@ data class UiFriendSplit(
     val id: Long,
     val friendId: Long,
     val friendName: String,
+    /** 使用者填的店名或項目；沒填（或是系統自動產生的說法）時是空字串，由畫面依 [kind] 組出說明 */
     val title: String,
-    val tag: String,
+    /** DebtKind 的名稱，或 FRIEND_PAID、OTHER */
+    val kind: String,
     val note: String,
     val amountSigned: Double,
     val dateShort: String,
@@ -627,6 +633,13 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             splitGroupKey = splitGrpKey,
             splitTagKind = splitTagKind,
             splitTagActor = splitTagActor,
+            debtTitleKind = if (debtMove != null && !((debtMove.kind == DebtKind.ADVANCE || isIncomingSplit) && cleanMerch != null)) debtMove.kind.name else "",
+            debtTagKind = when {
+                !isIou || cat != null -> ""
+                isIncomingSplit -> "COLLECT_SPLIT"
+                else -> debtMove?.kind?.name ?: "OTHER"
+            },
+            debtWho = whoName,
         )
     }
     }
@@ -708,7 +721,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 else -> "wallet"
             }
             val subText = acc.description?.takeIf { it.isNotBlank() }
-                ?: acc.cardLast4?.let { "末四碼 $it" }
+                ?: acc.cardLast4?.let { "•••• $it" }
                 ?: acc.type.label
 
             UiAccount(
@@ -822,7 +835,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             .mapNotNull { t ->
                 val dm = data.debtMoves[t.id]
                 val pid = dm?.personId ?: (if (t.toAccountId in loanIds) t.toAccountId else t.accountId) ?: return@mapNotNull null
-                val fName = accMap[pid]?.name ?: return@mapNotNull null
+                val fName = friends.firstOrNull { it.accountId == pid }?.name ?: accMap[pid]?.name ?: return@mapNotNull null
                 val ldt = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
                 val amt = inBase(t.amount, t.currency)
                 val signed = if (dm != null) {
@@ -838,8 +851,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     id = t.id,
                     friendId = pid,
                     friendName = fName,
-                    title = t.merchant?.takeIf { it.isNotBlank() } ?: (dm?.sentence(fName) ?: fName),
-                    tag = dm?.kind?.label ?: if (t.type == TxnType.EXPENSE) "對方先付" else "往來",
+                    title = splitTitle(t.merchant),
+                    kind = dm?.kind?.name ?: if (t.type == TxnType.EXPENSE) "FRIEND_PAID" else "OTHER",
                     note = t.note.orEmpty(),
                     amountSigned = signed,
                     dateShort = "${ldt.monthValue}/${ldt.dayOfMonth}",
@@ -1090,7 +1103,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val rows = contacts.removePrefix(PAYER_PREFIX).split('\u001F').map { it.substringBefore('\u001E').trim() to (it.substringAfter('\u001E', "").toLongOrNull() ?: 0L) }
         val (payer, mine) = rows.firstOrNull() ?: return null
         if (payer.isBlank() || mine <= 0L) {
-            statusMsg.value = "這筆沒有需要你分攤的金額，所以沒有記帳"
+            statusMsg.value = bi("這筆沒有需要你分攤的金額，所以沒有記帳", "Your share is zero, so nothing was recorded")
             return null
         }
         val payerId = repo.debtPerson(payer)
@@ -1264,7 +1277,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
     /** 改的是好友建立的共用帳：說明只會改到自己的帳本，不讓使用者以為對方也會看到 */
     private fun noteLocalOnly(txnId: Long) {
-        if (Friends.isFromFriend(txnId)) statusMsg.value = "已更新。這筆是好友建立的，修改只會存在你的帳本"
+        if (Friends.isFromFriend(txnId)) statusMsg.value = bi("已更新。這筆是好友建立的，修改只會存在你的帳本", "Updated. A friend created this entry, so your changes stay in your own ledger")
     }
 
     /**
@@ -1677,12 +1690,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
 
     fun addAccount(req: AddAccountRequest) {
         viewModelScope.launch {
-            val minor = Money.toMinor(req.balanceTwd)
-            val finalInit = when (req.accountType) {
-                AccountType.CREDIT_CARD -> if (minor > 0) -minor else minor
-                AccountType.LOAN -> if (req.loanOwedToYou) kotlin.math.abs(minor) else -kotlin.math.abs(minor)
-                else -> minor
-            }
+            val finalInit = com.enwei.ledgerly.data.initialBalanceMinor(req.accountType, req.balanceTwd, req.loanOwedToYou)
             val descText = buildString {
                 if (req.bankNameOrCode.isNotBlank()) append(req.bankNameOrCode.trim())
                 if (req.description.isNotBlank()) {
@@ -1781,12 +1789,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun importBrokerCsv(uri: android.net.Uri, onDone: (String) -> Unit) {
         viewModelScope.launch {
             val msg = runCatching {
-                val bytes = getApplication<android.app.Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("讀不到檔案")
+                val bytes = getApplication<android.app.Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(bi("讀不到檔案", "the file can't be read"))
                 // 台灣券商常用 Big5，先試 UTF-8，出現亂碼再改用 Big5
                 val utf = bytes.toString(Charsets.UTF_8)
                 val text = if ('\uFFFD' in utf) runCatching { String(bytes, charset("Big5")) }.getOrDefault(utf) else utf
                 val res = com.enwei.ledgerly.core.BrokerCsv.parse(text)
-                if (res.missing.isNotEmpty()) return@runCatching "找不到這些欄位：${res.missing.joinToString("、")}。可以先用 Excel 把表頭改成「日期、代號、買賣、股數、價格」再匯入。"
+                if (res.missing.isNotEmpty()) return@runCatching bi("找不到這些欄位：${res.missing.joinToString("、")}。可以先用 Excel 把表頭改成「日期、代號、買賣、股數、價格」再匯入。", "These columns are missing: ${res.missing.joinToString(", ")}. Renaming the headers to 日期, 代號, 買賣, 股數, 價格 in Excel will let it import.")
                 val broker = repo.db.accounts().all().firstOrNull { it.type == AccountType.BROKERAGE && !it.archived }?.id
                 val existing = repo.db.stocks().allTrades().mapNotNull { it.externalKey }.toSet()
                 var added = 0
@@ -1801,12 +1809,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     if (id > 0) added++
                 }
                 buildString {
-                    append("已匯入 $added 筆")
+                    append(bi("已匯入 $added 筆", "Imported $added"))
                     val dup = res.rows.size - added
-                    if (dup > 0) append("，$dup 筆之前已匯入過")
-                    if (res.skipped > 0) append("，${res.skipped} 行不是成交紀錄已略過")
+                    if (dup > 0) append(bi("，$dup 筆之前已匯入過", ", $dup already imported"))
+                    if (res.skipped > 0) append(bi("，${res.skipped} 行不是成交紀錄已略過", ", ${res.skipped} non-trade rows skipped"))
                 }
-            }.getOrElse { "匯入失敗：${it.message ?: "檔案格式看不懂"}" }
+            }.getOrElse { bi("匯入失敗：${it.message ?: "檔案格式看不懂"}", "Import failed: ${it.message ?: "unrecognized file format"}") }
             onDone(msg)
         }
     }
@@ -2003,11 +2011,11 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             friendSyncBusyState.value = true
             try {
                 if (Cloud.user.value == null || !Cloud.configured) {
-                    statusMsg.value = if (!Cloud.configured) "雲端好友服務尚未設定" else "請先登入 Google 雲端帳號"
+                    statusMsg.value = if (!Cloud.configured) bi("雲端好友服務尚未設定", "Cloud friends is not set up yet") else bi("請先登入 Google 雲端帳號", "Please sign in with Google first")
                     return@launch
                 }
                 val ok = withContext(Dispatchers.IO) { runCatching { Friends.sync() }.getOrDefault(false) }
-                statusMsg.value = if (ok) "好友與共用帳已同步" else "好友同步失敗，請稍後再試"
+                statusMsg.value = if (ok) bi("好友與共用帳已同步", "Friends and shared entries are up to date") else bi("好友同步失敗，請稍後再試", "Couldn't sync friends. Please try again later")
             } finally {
                 friendSyncBusyState.value = false
             }
@@ -2017,7 +2025,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun addFriendByCode(rawCode: String) {
         val cleaned = normalizeFriendCode(rawCode)
         if (cleaned.length < 4) {
-            statusMsg.value = "請輸入正確的 6 碼好友代碼"
+            statusMsg.value = bi("請輸入正確的 6 碼好友代碼", "Please check the 6-character friend code")
             return
         }
         viewModelScope.launch {
@@ -2039,7 +2047,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             try {
                 val res = withContext(Dispatchers.IO) { runCatching { Friends.accept(friend) } }
                 statusMsg.value = res.fold(
-                    onSuccess = { "已接受 ${friend.name} 的好友邀請" },
+                    onSuccess = { bi("已接受 ${friend.name} 的好友邀請", "${friend.name} is now your friend") },
                     onFailure = { friendlyError(it) },
                 )
             } finally {
@@ -2054,7 +2062,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             try {
                 val res = withContext(Dispatchers.IO) { runCatching { Friends.remove(friend) } }
                 statusMsg.value = res.fold(
-                    onSuccess = { "已移除 ${friend.name}" },
+                    onSuccess = { bi("已移除 ${friend.name}", "${friend.name} was removed") },
                     onFailure = { friendlyError(it) },
                 )
             } finally {
@@ -2069,7 +2077,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val accId = repo.debtPerson(clean)
             Friends.link(accId, friend.uid)
-            statusMsg.value = "已將 $clean 設為分帳好友並啟用雲端同步"
+            statusMsg.value = bi("已將 $clean 設為分帳好友並啟用雲端同步", "$clean is now a split friend with cloud sync")
         }
     }
 
@@ -2078,7 +2086,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             Friends.link(accountId, friend.uid)
             val targetName = repo.db.accounts().get(accountId)?.name ?: friend.name
-            statusMsg.value = "已將雲端好友 ${friend.name} 連結至 $targetName"
+            statusMsg.value = bi("已將雲端好友 ${friend.name} 連結至 $targetName", "${friend.name} is now linked to $targetName")
         }
     }
 
@@ -2095,9 +2103,9 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 statusMsg.value = res.fold(
                     onSuccess = {
                         when {
-                            gone -> "已同步移除：${share.title}"
-                            known -> "已更新共用帳：${share.title}"
-                            else -> "已加入共用帳：${share.title}"
+                            gone -> bi("已同步移除：${share.title}", "Removed: ${share.title}")
+                            known -> bi("已更新共用帳：${share.title}", "Shared entry updated: ${share.title}")
+                            else -> bi("已加入共用帳：${share.title}", "Shared entry added: ${share.title}")
                         }
                     },
                     onFailure = { friendlyError(it) },
@@ -2111,7 +2119,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun skipFriendShare(share: Friends.Share) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { Friends.skip(share) } }
-            statusMsg.value = res.fold(onSuccess = { "已略過共用帳：${share.title}" }, onFailure = { friendlyError(it) })
+            statusMsg.value = res.fold(onSuccess = { bi("已略過共用帳：${share.title}", "Shared entry skipped: ${share.title}") }, onFailure = { friendlyError(it) })
         }
     }
 
@@ -2158,8 +2166,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     statusMsg.value = when {
                         err != null -> friendlyError(err)
                         lastStep?.contains("無法") == true || lastStep?.contains("失敗") == true -> lastStep
-                        quotesOk || fxOk || newsRes.isSuccess -> "已同步市場與持股新聞"
-                        else -> lastStep ?: "已同步伺服器資料"
+                        quotesOk || fxOk || newsRes.isSuccess -> bi("已同步市場與持股新聞", "Prices and news are up to date")
+                        else -> lastStep ?: bi("已同步伺服器資料", "Up to date")
                     }
                 }
             } finally {
@@ -2211,7 +2219,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     FullBackupIO.restore(repo, backup)
                 }
             }
-            if (result.isSuccess) statusMsg.value = "已成功還原備份資料"
+            if (result.isSuccess) statusMsg.value = bi("已成功還原備份資料", "Backup restored")
             onDone(result)
         }
     }
@@ -2264,7 +2272,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             }
             res.fold(
                 onSuccess = { u ->
-                    statusMsg.value = "已登入雲端帳號：${u.name.ifBlank { u.email }}"
+                    statusMsg.value = bi("已登入雲端帳號：${u.name.ifBlank { u.email }}", "Signed in as ${u.name.ifBlank { u.email }}")
                     checkOrRestoreDriveBackup(context, userInitiated = false)
                 },
                 onFailure = { e ->
@@ -2277,7 +2285,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
     fun signOutCloud() {
         Cloud.signOut()
         DriveBackup.resetOnSignOut()
-        statusMsg.value = "已登出 Google 雲端帳號"
+        statusMsg.value = bi("已登出 Google 雲端帳號", "Signed out of Google")
     }
 
     fun checkOrRestoreDriveBackup(context: Context, userInitiated: Boolean = true) {
@@ -2342,7 +2350,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 }
                 val r = DriveBackup.backupNow(context, token)
                 statusMsg.value = r.fold(
-                    onSuccess = { "已完整備份至 Google 雲端硬碟" },
+                    onSuccess = { bi("已完整備份至 Google 雲端硬碟", "Backed up to Google Drive") },
                     onFailure = { friendlyError(it) },
                 )
             } finally {
@@ -2355,7 +2363,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         pendingDriveConsent.value = null
         if (resultData == null) {
             if (op != PendingDriveOp.AUTO_CHECK_RESTORE) {
-                statusMsg.value = "未授權 Google 雲端硬碟存取"
+                statusMsg.value = bi("未授權 Google 雲端硬碟存取", "Google Drive access was not granted")
             }
             return
         }
@@ -2371,7 +2379,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     DriveBackup.setEnabled(true)
                     val r = DriveBackup.backupNow(context, token)
                     statusMsg.value = r.fold(
-                        onSuccess = { "已完整備份至 Google 雲端硬碟" },
+                        onSuccess = { bi("已完整備份至 Google 雲端硬碟", "Backed up to Google Drive") },
                         onFailure = { friendlyError(it) },
                     )
                 } else {
@@ -2392,12 +2400,12 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val latest = remotes.firstOrNull()
         if (latest == null) {
             if (userInitiated) {
-                statusMsg.value = "Google 雲端硬碟尚無歷史備份檔案"
+                statusMsg.value = bi("Google 雲端硬碟尚無歷史備份檔案", "No backup in Google Drive yet")
             } else {
                 val hasLocal = withContext(Dispatchers.IO) { repo.db.txns().all().isNotEmpty() }
                 if (hasLocal) {
                     val r = DriveBackup.backupNow(context, token)
-                    if (r.isSuccess) statusMsg.value = "已為此帳號建立第一份 Google 雲端備份"
+                    if (r.isSuccess) statusMsg.value = bi("已為此帳號建立第一份 Google 雲端備份", "First Google Drive backup created")
                 }
             }
             return
@@ -2416,7 +2424,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.IO) { FullBackupIO.restore(repo, backup, snapshot = false) }
                 DriveBackup.markRestored(latest.modified)
                 tmp.delete()
-                statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
+                statusMsg.value = bi("已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）", "Restored from Google Drive (${backup.transactions.size} entries)")
             } else {
                 pendingDriveRestorePrompt.value = DriveRestorePrompt.ConfirmOverwrite(
                     fileId = latest.id,
@@ -2465,7 +2473,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     DriveBackup.markRestored(cur.modifiedTime)
                     cur.tempFile.delete()
                     pendingDriveRestorePrompt.value = null
-                    statusMsg.value = "已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）"
+                    statusMsg.value = bi("已自動從 Google 雲端硬碟匯入歷史備份（${backup.transactions.size} 筆交易）", "Restored from Google Drive (${backup.transactions.size} entries)")
                 } else {
                     pendingDriveRestorePrompt.value = DriveRestorePrompt.ConfirmOverwrite(
                         fileId = cur.fileId,
@@ -2493,7 +2501,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 DriveBackup.markRestored(cur.modifiedTime)
                 cur.tempFile.delete()
                 pendingDriveRestorePrompt.value = null
-                statusMsg.value = "已從 Google 雲端硬碟還原備份（${cur.txCount} 筆交易）"
+                statusMsg.value = bi("已從 Google 雲端硬碟還原備份（${cur.txCount} 筆交易）", "Restored from Google Drive (${cur.txCount} entries)")
             } catch (e: Exception) {
                 cur.tempFile.delete()
                 pendingDriveRestorePrompt.value = null
@@ -2681,3 +2689,10 @@ private const val PAYER_PREFIX = "\u001DPAYER:"
 /** 股數：整股不帶小數，美股零碎股最多到小數 4 位（不會把 0.5 股顯示成 0） */
 fun shareText(shares: Double): String =
     java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+/** 往來清單的標題：去掉「代墊：」前綴；「代墊」「收回 某某 欠款」這類系統字樣不算標題（名字可能已經改過） */
+internal fun splitTitle(merchant: String?): String {
+    val m = merchant.orEmpty().trim()
+    val clean = listOf("代墊", "代收").firstOrNull { m.startsWith(it) }?.let { m.removePrefix(it).trimStart('：', ':', ' ') } ?: m
+    return if (com.enwei.ledgerly.data.TxnLabels.isSystem(clean)) "" else clean
+}

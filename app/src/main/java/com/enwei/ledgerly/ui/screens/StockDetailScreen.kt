@@ -927,11 +927,7 @@ fun StockDetailScreen(
                             fun volText(v: Float): String {
                                 val n = if (isTwStock) v / 1000f else v
                                 val unit = if (isTwStock) strings.tr("張", "lots", "枚") else strings.tr("股", "sh", "株")
-                                val num = when {
-                                    n >= 100_000_000f -> String.format("%.1f%s", n / 100_000_000f, strings.tr("億", "00M", "億"))
-                                    n >= 10_000f -> String.format("%.1f%s", n / 10_000f, strings.tr("萬", "0K", "万"))
-                                    else -> String.format("%,.0f", n)
-                                }
+                                val num = volumeNumber(n, strings.languageCode)
                                 return "$num $unit"
                             }
 
@@ -1096,7 +1092,7 @@ fun StockDetailScreen(
                                         activeCandle[1],
                                         activeCandle[2],
                                         activeCandle[3],
-                                    ) + "  " + strings.tr("量", "Vol", "出来高") + " " + volText(activeCandle[4]),
+                                    ) + if (showVolume) "" else "  " + strings.tr("量", "Vol", "出来高") + " " + volText(activeCandle[4]),
                                     style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp),
                                     color = colors.onSurfaceVariant,
                                 )
@@ -1123,7 +1119,7 @@ fun StockDetailScreen(
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    text = strings.tr("雙指縮放 / 長按測價差", "Pinch zoom / 2-finger diff", "ピンチで拡大／長押しで区間差"),
+                                    text = strings.tr("雙指縮放 / 長按測價差", "Pinch to zoom, hold to measure", "ピンチで拡大／長押しで区間差"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = colors.onSurfaceVariant.copy(alpha = 0.65f),
                                 )
@@ -1700,7 +1696,7 @@ fun StockDetailScreen(
                                             },
                                             shape = CircleShape,
                                         ) {
-                                            Text(strings.edit)
+                                            Text(if (stock.alertEnabled) strings.edit else strings.tr("設定", "Set up", "設定"))
                                         }
                                     }
                                     if (stock.alertAbove > 0.0 || stock.alertBelow > 0.0) {
@@ -2086,4 +2082,21 @@ private fun computeMacdSeries(
         hist[i] = (d - emaSig) * 2f
     }
     return Triple(dif, dea, hist)
+}
+
+/** 成交量的縮寫：中日文用萬、億，其他語言用 K、M、B（14,000 → 1.4萬／14.0K） */
+internal fun volumeNumber(n: Float, languageCode: Int): String {
+    fun f(v: Float, u: String) = String.format(java.util.Locale.US, "%.1f%s", v, u)
+    val wan = if (languageCode == 3 || languageCode == 4) "万" else "萬"
+    val yi = if (languageCode == 4) "亿" else "億"
+    return if (languageCode in listOf(1, 3, 4)) when {
+        n >= 100_000_000f -> f(n / 100_000_000f, yi)
+        n >= 10_000f -> f(n / 10_000f, wan)
+        else -> String.format(java.util.Locale.US, "%,.0f", n)
+    } else when {
+        n >= 1_000_000_000f -> f(n / 1_000_000_000f, "B")
+        n >= 1_000_000f -> f(n / 1_000_000f, "M")
+        n >= 10_000f -> f(n / 1_000f, "K")
+        else -> String.format(java.util.Locale.US, "%,.0f", n)
+    }
 }

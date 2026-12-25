@@ -948,7 +948,7 @@ fun AccountDetailScreen(
                                                         .padding(end = 4.dp),
                                                 ) {
                                                     Text(
-                                                        text = strings.tr("${selectedTriple.first.monthValue}月", "M${selectedTriple.first.monthValue}", "${selectedTriple.first.monthValue}月"),
+                                                        text = strings.tr("${selectedTriple.first.monthValue}月", strings.monthAbbr[selectedTriple.first.monthValue - 1], "${selectedTriple.first.monthValue}月"),
                                                         style = MaterialTheme.typography.labelSmall.tabular,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = colors.onSurface,
@@ -1083,7 +1083,7 @@ fun AccountDetailScreen(
                                                             }
                                                         }
                                                         Text(
-                                                            text = if (monthBars.size > 6) "${ym.monthValue}" else strings.tr("${ym.monthValue}月", "M${ym.monthValue}", "${ym.monthValue}月"),
+                                                            text = if (monthBars.size > 6) "${ym.monthValue}" else strings.tr("${ym.monthValue}月", strings.monthAbbr[ym.monthValue - 1], "${ym.monthValue}月"),
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
                                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                             color = if (isSelected) accentPrimary else colors.onSurfaceVariant,
@@ -1268,13 +1268,7 @@ fun AccountDetailScreen(
                                     else -> -tx.amount
                                 }
                             }
-                            val prettyDate = if (dateIso.length >= 10) {
-                                strings.tr(
-                                    "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
-                                    dateIso,
-                                    "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
-                                )
-                            } else dateIso
+                            val prettyDate = com.enwei.ledgerly.ui.components.shortDate(dateIso, strings)
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),

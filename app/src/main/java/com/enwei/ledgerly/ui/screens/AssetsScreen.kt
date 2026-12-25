@@ -618,7 +618,7 @@ fun AssetsScreen(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         SpoilerText(
-                                                            text = "${strings.cash} $cashPct%",
+                                                            text = barLabel(strings.cash, cashPct),
                                                             masked = masked,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                                             color = barTextFg,
@@ -640,7 +640,7 @@ fun AssetsScreen(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         SpoilerText(
-                                                            text = "${strings.stocks} $stocksPct%",
+                                                            text = barLabel(strings.stocks, stocksPct),
                                                             masked = masked,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                                             color = stocksFg,
@@ -662,7 +662,7 @@ fun AssetsScreen(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         SpoilerText(
-                                                            text = "${strings.debt} $debtPct%",
+                                                            text = barLabel(strings.debt, debtPct),
                                                             masked = masked,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
                                                             color = debtFg,
@@ -1207,3 +1207,6 @@ private fun CreditCardRow(
         }
     }
 }
+
+/** 占比條的文字：色段太短放不下名稱時只寫百分比（上方的圓點已標明顏色） */
+private fun barLabel(name: String, pct: Int): String = if (pct < 20) "$pct%" else "$name $pct%"

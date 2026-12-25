@@ -172,7 +172,7 @@ fun CalendarScreen(
     val isSelectedToday = state.selectedYear == today.year &&
         state.selectedMonth == today.monthValue &&
         selectedDay == today.dayOfMonth
-    val selectedDayHeading = if (isSelectedToday) "$selectedIso  ${strings.todayLabel}" else selectedIso
+    val selectedDayHeading = com.enwei.ledgerly.ui.components.shortDate(selectedIso, strings).let { if (isSelectedToday) "${strings.todayLabel} $it" else it }
 
     val leadingOffset = ym.atDay(1).dayOfWeek.value % 7 // Sunday = 0
     val daysInMonth = ym.lengthOfMonth()
@@ -646,7 +646,7 @@ fun CalendarScreen(
                                                             if (exp > 0.0) {
                                                                 val expColor = if (selected) (if (ext.isDark) Color(0xFFFFB4AB) else Color(0xFFFFD6D1)) else colors.error
                                                                 SpoilerText(
-                                                                    text = "-${exp.toInt()}",
+                                                                    text = "-${"%,d".format(exp.toInt())}",
                                                                     masked = masked,
                                                                     style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
                                                                     color = expColor,

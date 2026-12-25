@@ -156,7 +156,7 @@ private suspend fun com.enwei.ledgerly.data.Repository.runRecurringSafe() {
 }
 
 fun describe(r: RecurringEntity): String = when (r.frequency) {
-    Frequency.MONTHLY -> tr("每月") + " ${r.dayOfMonth ?: LocalDate.ofEpochDay(r.anchorDate).dayOfMonth} " + tr("號")
+    Frequency.MONTHLY -> (r.dayOfMonth ?: LocalDate.ofEpochDay(r.anchorDate).dayOfMonth).let { com.enwei.ledgerly.ui.bi("每月 $it 號", "Monthly on day $it") }
     Frequency.WEEKLY -> tr("每週") + com.enwei.ledgerly.core.Recurrence.weekdayName(LocalDate.ofEpochDay(r.anchorDate).dayOfWeek)
     Frequency.YEARLY -> LocalDate.ofEpochDay(r.anchorDate).let { tr("每年") + " ${it.monthValue}/${it.dayOfMonth}" }
     Frequency.DAILY -> tr("每天")
@@ -183,8 +183,8 @@ private fun RecurringForm(
     val minor = amount.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0L
     val dayNum = day.toIntOrNull()?.coerceIn(1, 31)
 
-    FrostedGlassCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
+        Column(Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PillRow(listOf(tr("支出") to TxnType.EXPENSE, tr("收入") to TxnType.INCOME), type) { type = it; categoryId = null }
             AccountFormField(label = tr("名稱"), value = name, onValueChange = { name = it }, placeholder = tr("房租、Netflix、薪水"), isDark = LedgerlyTheme.colors.isDark, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -203,7 +203,7 @@ private fun RecurringForm(
             Text(tr("分類"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             ScrollHintRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(categories.filter { !it.archived && it.kind == type && it.parentId == null }, key = { it.id }) { c ->
-                    GlassFilterPill(label = tr(c.name), selected = categoryId == c.id, onClick = { categoryId = c.id })
+                    GlassFilterPill(label = c.name, selected = categoryId == c.id, onClick = { categoryId = c.id })
                 }
             }
             PillRow(listOf(tr("自動入帳") to true, tr("先放待確認") to false), autoConfirm) { autoConfirm = it }

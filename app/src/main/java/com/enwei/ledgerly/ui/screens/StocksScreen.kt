@@ -1578,8 +1578,8 @@ fun StocksScreen(
                                         val srcLabel = item.source.ifBlank { if (item.local) "TW" else "Global" }
                                         val metaLine = buildString {
                                             append(srcLabel)
-                                            if (item.theme.isNotBlank()) append("  ${item.theme}")
-                                            if (publishedStr.isNotBlank()) append("  $publishedStr")
+                                            if (item.theme.isNotBlank()) append("  ${com.enwei.ledgerly.ui.tr(item.theme)}")
+                                            if (publishedStr.isNotBlank()) append("  ${com.enwei.ledgerly.ui.components.shortDate(publishedStr, strings)}")
                                         }
                                         LiquidGlassSurface(
                                             shape = RoundedCornerShape(20.dp),

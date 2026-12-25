@@ -688,7 +688,7 @@ fun AiStockReportScreen(
                                         ) {
                                             if (item.theme.isNotBlank()) {
                                                 Text(
-                                                    text = item.theme,
+                                                    text = com.enwei.ledgerly.ui.tr(item.theme),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
                                                 )

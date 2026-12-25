@@ -50,6 +50,8 @@ object I18n {
 
     private fun isCjk(c: Char) = c in '一'..'鿿'
 
+    val isEnglishNow: Boolean get() = english
+
     fun tr(s: String): String {
         if (!english || s.isEmpty() || s.none(::isCjk)) return s
         return cache.getOrPut(s) { translate(s) }
@@ -123,3 +125,6 @@ fun applyAppLocale(context: Context, language: Int) {
 
 /** 非 Compose 的地方（通知、小工具）使用。 */
 fun tr(s: String): String = I18n.tr(s)
+
+/** 句子裡夾著名字或數字時用這個：兩種語言各寫一整句，不靠逐詞翻譯。 */
+fun bi(zh: String, en: String): String = if (I18n.isEnglishNow) en else zh

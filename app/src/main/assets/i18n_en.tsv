@@ -4042,3 +4042,29 @@ Ledgerly 介面更新	Ledgerly interface update
 記帳、統計、資產、借貸、股票與設定頁面採用新版介面；原有帳務資料與功能保留。	Entry, statistics, assets, debts, stocks and settings now use the refreshed Ledgerly interface. Existing financial data and features are preserved.
 設定過程中的步驟提示	Prompts during setup
 接近預算上限與超支時各提醒一次	Once near the budget limit and once when you go over
+固定收支	Recurring
+下次	Next
+之後不會再自動記這筆，已經記下的交易會保留。	This won't be logged automatically any more. Entries already recorded are kept.
+還沒有固定收支。	Nothing recurring yet.
+新增固定收支	Add recurring
+房租、Netflix、薪水	Rent, Netflix, salary
+先放待確認	Ask me first
+隱私遮罩已開啟 · 點擊查看	Amounts hidden · tap to view
+待確認 · 新交易	To review · new entry
+自訂桌面小工具	Customize widget
+調整後按「套用」，桌面上的這個小工具會馬上更新	Tap Apply and this widget updates right away
+今天還沒有支出	No spending today
+今天約還能花	Left today about
+今天已超出	Over today by
+總體經濟	Economy
+美股國際	US & global
+電動車	EV
+航運	Shipping
+房市營建	Housing
+能源原物料	Energy & materials
+生技醫療	Biotech
+半導體	Semiconductors
+財報營收	Earnings
+金融	Finance
+AI伺服器	AI servers
+ETF與股利	ETFs & dividends

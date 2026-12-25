@@ -923,7 +923,9 @@ fun QuickAddScreen(
                                                 modifier = Modifier.size(16.dp),
                                             )
                                             FitText(
-                                                text = merchant.ifBlank { strings.tr("商家 / 地點", "Merchant / Place", "店名／場所") },
+                                                text = merchant.ifBlank {
+                                                    if (mode == "Income") strings.tr("收入來源", "Income source", "収入元") else strings.tr("商家 / 地點", "Merchant / Place", "店名／場所")
+                                                },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Medium,
                                                 color = colors.onSurface,
@@ -3055,7 +3057,7 @@ fun QuickAddScreen(
     if (showAddMainCatDialog) {
         GlassAlertDialog(
             onDismissRequest = { showAddMainCatDialog = false },
-            title = { Text("新增主分類") },
+            title = { Text(com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("新增主分類", "New category", "大カテゴリを追加")) },
             text = {
                 Box(
                     modifier = Modifier
@@ -3068,7 +3070,7 @@ fun QuickAddScreen(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (newMainCatInput.isEmpty()) {
-                        Text("輸入主分類名稱...", style = MaterialTheme.typography.bodySmall, color = sheetSubtle.copy(alpha = 0.7f))
+                        Text(com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("分類名稱", "Category name", "カテゴリ名"), style = MaterialTheme.typography.bodySmall, color = sheetSubtle.copy(alpha = 0.7f))
                     }
                     BasicTextField(
                         value = newMainCatInput,
@@ -3091,11 +3093,11 @@ fun QuickAddScreen(
                         showAddMainCatDialog = false
                     },
                 ) {
-                    Text("新增", color = accentPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("新增", "Add", "追加"), color = accentPrimary, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddMainCatDialog = false }) { Text("取消") }
+                TextButton(onClick = { showAddMainCatDialog = false }) { Text(com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("取消", "Cancel", "キャンセル")) }
             },
         )
     }
@@ -4355,6 +4357,8 @@ fun QuickAddScreen(
         isDark = ext.isDark,
     ) {
         var merchantDraft by remember(merchant) { mutableStateOf(merchant) }
+        // 收入要填的是「誰給的」（公司、銀行、朋友），不是店家：不搜尋地點，也只列過去的收入來源
+        val incomeSource = mode == "Income"
         var searchResults by remember { mutableStateOf<List<Mapbox.Place>>(emptyList()) }
         var nearbyPlaces by remember { mutableStateOf<List<Mapbox.Place>>(emptyList()) }
         var isSearchingPlaces by remember { mutableStateOf(false) }
@@ -4363,7 +4367,7 @@ fun QuickAddScreen(
         val savedPins = remember(showMerchantSheet) {
             if (showMerchantSheet) PlaceHints.merchantPins() else emptyMap()
         }
-        val historyMerchants = remember(state.transactions, savedPins, showMerchantSheet) {
+        val historyMerchants = remember(state.transactions, savedPins, showMerchantSheet, incomeSource) {
             if (!showMerchantSheet) {
                 emptyList()
             } else {
@@ -4371,7 +4375,7 @@ fun QuickAddScreen(
                 val byKey = linkedMapOf<String, Triple<String, Int, Long>>()
                 state.transactions
                     .asSequence()
-                    .filter { it.kind == "EXPENSE" || it.kind == "INCOME" }
+                    .filter { it.kind == if (incomeSource) "INCOME" else "EXPENSE" }
                     .forEach { tx ->
                         val name = tx.merchantLocation.trim()
                         if (name.isBlank() || bookkeepingTags.any { name.startsWith(it) }) return@forEach
@@ -4385,7 +4389,7 @@ fun QuickAddScreen(
                             byKey[k] = Triple(displayName, prev.second + 1, maxOf(prev.third, ts))
                         }
                     }
-                savedPins.keys.forEach { pinName ->
+                if (!incomeSource) savedPins.keys.forEach { pinName ->
                     val clean = pinName.trim()
                     if (clean.isBlank() || bookkeepingTags.any { clean.startsWith(it) }) return@forEach
                     val k = clean.lowercase()
@@ -4407,7 +4411,7 @@ fun QuickAddScreen(
         }
 
         LaunchedEffect(showMerchantSheet) {
-            if (showMerchantSheet) {
+            if (showMerchantSheet && !incomeSource) {
                 nearbyPlaces = withContext(Dispatchers.IO) {
                     PlaceSearch.nearby(mapCenter.first, mapCenter.second, allowBuiltIn = false)
                 }
@@ -4417,7 +4421,8 @@ fun QuickAddScreen(
         LaunchedEffect(merchantDraft, showMerchantSheet) {
             if (!showMerchantSheet) return@LaunchedEffect
             val q = merchantDraft.trim()
-            if (q.length < 2) {
+            // 已經選好的店名不必一打開就再搜尋一次；改了字才搜尋
+            if (q.length < 2 || incomeSource || q == merchant.trim()) {
                 searchResults = emptyList()
                 isSearchingPlaces = false
                 return@LaunchedEffect
@@ -4460,29 +4465,12 @@ fun QuickAddScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(strings.tr("商家名稱", "Merchant", "店名"), style = MaterialTheme.typography.headlineSmall, color = sheetFg)
+                Text(if (incomeSource) strings.tr("收入來源", "Income source", "収入元") else strings.tr("商家名稱", "Merchant", "店名"), style = MaterialTheme.typography.headlineSmall, color = sheetFg)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isSearchingPlaces) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 1.6.dp,
-                                color = accentPrimary,
-                            )
-                            Text(
-                                text = strings.tr("搜尋中", "Searching", "検索中"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accentPrimary,
-                            )
-                        }
-                    }
-                    Surface(
+                    if (!incomeSource) Surface(
                         onClick = {
                             haptics.tap()
                             showMerchantSheet = false
@@ -4528,11 +4516,15 @@ fun QuickAddScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋商家", "Search Merchant", "店舗を検索"), tint = accentPrimary, modifier = Modifier.size(18.dp))
+                    // 搜尋中：放大鏡原地換成轉圈，標題列不會多出一塊字
+                    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                        if (isSearchingPlaces) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accentPrimary, trackColor = accentPrimary.copy(alpha = 0.22f))
+                        else Icon(Icons.Rounded.Search, contentDescription = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent.tr("搜尋商家", "Search Merchant", "店舗を検索"), tint = accentPrimary, modifier = Modifier.size(18.dp))
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         if (merchantDraft.isEmpty()) {
                             FitText(
-                                text = strings.tr("輸入商家關鍵字", "Search merchant", "店名を検索"),
+                                text = if (incomeSource) strings.tr("例如公司、銀行或朋友", "e.g. employer, bank or friend", "会社・銀行・友人など") else strings.tr("輸入商家關鍵字", "Search merchant", "店名を検索"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = sheetSubtle.copy(alpha = 0.72f),
                             )
@@ -4599,7 +4591,7 @@ fun QuickAddScreen(
                 // 1. PRIORITY #1 when typing: Past user-entered merchant records (0ms, 0 API tokens)
                 if (cleanDraft.isNotEmpty() && matchedHistory.isNotEmpty()) {
                     Text(
-                        text = strings.tr("過去輸入紀錄", "Past Merchants", "過去の入力履歴"),
+                        text = if (incomeSource) strings.tr("過去的來源", "Past sources", "過去の収入元") else strings.tr("過去輸入紀錄", "Past Merchants", "過去の入力履歴"),
                         style = MaterialTheme.typography.labelSmall,
                         color = accentPrimary,
                     )
@@ -4753,7 +4745,7 @@ fun QuickAddScreen(
                 }
 
                 // 4. Explicit on-demand Google Places lookup button (saves API quota!)
-                if (cleanDraft.length >= 2 && !PlaceSearch.userKey) {
+                if (!incomeSource && cleanDraft.length >= 2 && !PlaceSearch.userKey) {
                     val signedInGoogle = com.enwei.ledgerly.net.Cloud.user.value != null
                     if (signedInGoogle) {
                         Row(
@@ -4816,7 +4808,7 @@ fun QuickAddScreen(
 
                 // When input is empty: show top frequent/recent history FIRST, then free nearby places
                 if (cleanDraft.isEmpty()) {
-                    Text(strings.tr("常用與最近商家", "Recent Merchants", "最近の店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
+                    if (!incomeSource || historyMerchants.isNotEmpty()) Text(if (incomeSource) strings.tr("最近的來源", "Recent sources", "最近の収入元") else strings.tr("常用與最近商家", "Recent Merchants", "最近の店"), style = MaterialTheme.typography.labelSmall, color = accentPrimary)
                     if (historyMerchants.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             historyMerchants.take(8).chunked(2).forEach { pair ->
@@ -4830,7 +4822,7 @@ fun QuickAddScreen(
                                 }
                             }
                         }
-                    } else {
+                    } else if (!incomeSource) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             recentMerchants.chunked(2).forEach { pair ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

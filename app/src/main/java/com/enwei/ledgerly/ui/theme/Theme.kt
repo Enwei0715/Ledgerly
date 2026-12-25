@@ -233,6 +233,11 @@ fun LedgerlyTheme(
 @Composable
 fun secondSegmentColors(): Pair<Color, Color> {
     val scheme = MaterialTheme.colorScheme
-    return if (LocalLedgerlyColors.current.isDark) scheme.secondary to scheme.onSecondary
-    else androidx.compose.ui.graphics.lerp(scheme.secondary, Color.White, 0.55f) to Color(0xFF14201A)
+    val ext = LocalLedgerlyColors.current
+    if (!ext.isDark) return androidx.compose.ui.graphics.lerp(scheme.secondary, Color.White, 0.55f) to Color(0xFF14201A)
+    // 琥珀金這類主題的 secondary 和主色是同一個色相，深色模式也要拉開明暗
+    val a = scheme.secondary; val b = ext.brandLime
+    val gap = kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) + kotlin.math.abs(a.blue - b.blue)
+    return if (gap > 0.45f) a to scheme.onSecondary
+    else androidx.compose.ui.graphics.lerp(a, scheme.surface, 0.58f) to scheme.onSurface
 }

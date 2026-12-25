@@ -139,6 +139,7 @@ import com.enwei.ledgerly.ui.components.SheetTitle
 import com.enwei.ledgerly.ui.components.SlimActionPill
 import com.enwei.ledgerly.ui.components.SplitManagerModal
 import com.enwei.ledgerly.ui.components.SpoilerMoneyText
+import com.enwei.ledgerly.ui.components.SpoilerText
 import com.enwei.ledgerly.ui.components.ThemedDatePickerDialog
 import com.enwei.ledgerly.ui.components.horizontalEdgeFeather
 import com.enwei.ledgerly.ui.components.iconForKey
@@ -1022,6 +1023,8 @@ fun SplitLedgerScreen(
                                 }
                             }
                         }
+                        // 還有帳要算的排前面、金額大的先，已結清的放後面
+                        val friendsByAmount = remember(state.friends) { state.friends.sortedByDescending { kotlin.math.abs(it.netSigned) } }
                         // 好友卡片：3 位以內平均撐滿整排（不留一大塊空白），更多才改成左右滑
                         @Composable
                         fun FriendCard(friend: com.enwei.ledgerly.ui.UiFriendSummary, cardMod: Modifier) {
@@ -1049,9 +1052,11 @@ fun SplitLedgerScreen(
                                             },
                                         ),
                                 ) {
+                                    // 名字、誰欠誰、金額各一行：金額是最重要的資訊，獨立一行才不會被截掉；每張卡片同高
+                                    val settled = kotlin.math.abs(friend.netSigned) < 0.01
                                     Column(
-                                        modifier = Modifier.padding(11.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1072,37 +1077,29 @@ fun SplitLedgerScreen(
                                                     )
                                                 }
                                             }
-                                            FitText(
-                                                text = friend.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = colors.onSurface,
-                                            )
-                                        }
-                                        // 用文字說明誰欠誰，不必猜正負號
-                                        val settled = kotlin.math.abs(friend.netSigned) < 0.01
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = when {
-                                                    settled -> strings.tr("已結清", "Settled", "精算済み")
-                                                    friend.netSigned > 0 -> strings.tr("欠你", "Owes you", "あなたに")
-                                                    else -> strings.tr("你欠", "You owe", "あなたが")
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                            )
-                                            if (!settled) {
-                                                SpoilerMoneyText(
-                                                    amount = kotlin.math.abs(friend.netSigned),
-                                                    masked = masked,
-                                                    style = MaterialTheme.typography.labelLarge.tabular,
-                                                    color = if (friend.netSigned > 0) ext.success else colors.error,
+                                            Column(Modifier.weight(1f)) {
+                                                FitText(
+                                                    text = friend.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = colors.onSurface,
+                                                )
+                                                FitText(
+                                                    text = when {
+                                                        settled -> strings.tr("已結清", "Settled", "精算済み")
+                                                        friend.netSigned > 0 -> strings.tr("欠你", "Owes you", "あなたに")
+                                                        else -> strings.tr("你欠", "You owe", "あなたが")
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
                                                 )
                                             }
                                         }
+                                        SpoilerText(
+                                            text = strings.money(kotlin.math.abs(friend.netSigned), masked = false),
+                                            masked = masked,
+                                            style = MaterialTheme.typography.titleSmall.tabular,
+                                            color = if (settled) colors.onSurfaceVariant else if (friend.netSigned > 0) ext.success else colors.error,
+                                        )
                                     }
                                 }
                         }
@@ -1110,7 +1107,7 @@ fun SplitLedgerScreen(
                             // 尚無本地分帳對象時只顯示上方未連結 App 好友卡片
                         } else if (state.friends.size <= 3) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                state.friends.forEach { f -> FriendCard(f, Modifier.weight(1f)) }
+                                friendsByAmount.forEach { f -> FriendCard(f, Modifier.weight(1f)) }
                                 repeat(maxOf(0, 2 - state.friends.size)) { Spacer(Modifier.weight(1f)) }
                             }
                         } else com.enwei.ledgerly.ui.components.ScrollHintRow(
@@ -1119,7 +1116,7 @@ fun SplitLedgerScreen(
                             contentPadding = PaddingValues(end = 36.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(state.friends, key = { it.accountId }) { friend -> FriendCard(friend, Modifier.width(132.dp)) }
+                            items(friendsByAmount, key = { it.accountId }) { friend -> FriendCard(friend, Modifier.width(144.dp)) }
                         }
                         // 點選好友後可以直接記收款或還款（帶入目前欠款，金額可改）
                         val settleFriend = state.friends.firstOrNull { it.accountId == selectedFriendId && kotlin.math.abs(it.netSigned) >= 0.01 }
@@ -1234,11 +1231,8 @@ fun SplitLedgerScreen(
                                             }
                                         }
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            val cleanTitle = if (split.tag == "代墊") {
-                                                split.title.removePrefix("代墊：").removePrefix("代墊:").trim().ifBlank { split.title }
-                                            } else {
-                                                split.title
-                                            }
+                                            val cleanTitle = split.title.ifBlank { com.enwei.ledgerly.ui.components.debtPhrase(split.kind, split.friendName, strings) }
+                                            val kindLabel = com.enwei.ledgerly.ui.components.debtLabel(split.kind, strings)
                                             FitText(
                                                 text = cleanTitle,
                                                 style = MaterialTheme.typography.titleSmall,
@@ -1255,7 +1249,7 @@ fun SplitLedgerScreen(
                                                     modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
                                                 )
                                                 Text(
-                                                    text = "${split.dateShort}  ${split.tag}",
+                                                    text = "${split.dateShort}  $kindLabel",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
                                                     maxLines = 1,
@@ -1960,14 +1954,11 @@ fun SplitLedgerScreen(
                 }
 
                 // My Code & QR Card
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -2107,14 +2098,11 @@ fun SplitLedgerScreen(
                 }
 
                 // Enter Friend Code or Scan QR
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SplitFrostedField(

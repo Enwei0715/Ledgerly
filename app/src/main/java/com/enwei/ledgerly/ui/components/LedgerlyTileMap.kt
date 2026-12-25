@@ -862,7 +862,7 @@ fun LedgerlyTileMap(
                 listOf("+" to 1.0, "−" to -1.0).forEach { (label, delta) ->
                     Surface(
                         shape = CircleShape,
-                        color = if (dark) Color(0xCC13261E) else Color(0xE6FFFFFF),
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                         border = BorderStroke(0.75.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(dark)),
                         shadowElevation = 2.dp,
                         modifier = Modifier
@@ -886,7 +886,7 @@ fun LedgerlyTileMap(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (dark) BrandLime else BrandForest,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                             )
                         }
                     }

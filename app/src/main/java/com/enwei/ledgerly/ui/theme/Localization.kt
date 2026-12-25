@@ -239,14 +239,14 @@ data class LedgerlyStrings(
 
     fun tr(zh: String, en: String, ja: String): String = when (languageCode) {
         1 -> zh
-        2 -> en
+        2 -> singular(en)
         3 -> ja
         4 -> UiTranslations.toSimplifiedChinese(zh)
         in 5..10 -> UiTranslations.translate(en, languageCode)
         else -> when (locale) {
             AppLocale.ZH_TW_TWD -> zh
             AppLocale.JA_JPY -> ja
-            AppLocale.EN_TWD -> en
+            AppLocale.EN_TWD -> singular(en)
         }
     }
     fun money(twdAmount: Double, signed: Boolean = false, masked: Boolean = false): String =
@@ -1835,3 +1835,9 @@ val LocalLedgerlyStrings = staticCompositionLocalOf { FlavorText.adapt(Tradition
 
 val LedgerlyStringsCurrent: LedgerlyStrings
     @Composable get() = LocalLedgerlyStrings.current
+
+private val onePlural = Regex("(?<![\\d.,])1 (account|item|visit|spot|friend|categor|lot|bar|day|pin|saved pin|asset)(ies|s)\\b")
+
+/** 英文數量是 1 時用單數：「1 visits」→「1 visit」 */
+internal fun singular(en: String): String =
+    if ("1 " !in en) en else onePlural.replace(en) { "1 " + it.groupValues[1] + if (it.groupValues[2] == "ies") "y" else "" }

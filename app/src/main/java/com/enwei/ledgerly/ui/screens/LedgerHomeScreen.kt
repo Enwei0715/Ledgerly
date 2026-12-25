@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.statusBarsPadding
 
 import com.enwei.ledgerly.ui.components.FitText
+import com.enwei.ledgerly.ui.components.displayTitle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -539,7 +540,7 @@ fun LedgerHomeScreen(
                                         val budgetBarColor = when {
                                             budgetCap <= 0.0 -> accentPrimary
                                             budgetUsedRatio > 1.0f -> colors.error
-                                            budgetUsedRatio >= 0.8f -> ext.warning
+                                            budgetUsedPct >= state.settings.budgetAlertPct -> ext.warning
                                             else -> accentPrimary
                                         }
                                         val secondaryAmountStyle = MaterialTheme.typography.bodyMedium.tabular.copy(
@@ -638,12 +639,12 @@ fun LedgerHomeScreen(
                                                         budgetRemaining >= 0.0 -> if (isHomeZh) {
                                                             "預算 $budgetUsedPct%　餘 ${strings.compact(budgetRemaining, false)}"
                                                         } else {
-                                                            "Budget $budgetUsedPct%　Left ${strings.compact(budgetRemaining, false)}"
+                                                            "Budget left ${strings.compact(budgetRemaining, false)}"
                                                         }
                                                         else -> if (isHomeZh) {
                                                             "預算 $budgetUsedPct%　超 ${strings.compact(-budgetRemaining, false)}"
                                                         } else {
-                                                            "Budget $budgetUsedPct%　Over ${strings.compact(-budgetRemaining, false)}"
+                                                            "Over budget ${strings.compact(-budgetRemaining, false)}"
                                                         }
                                                     }
                                                     val budgetFg = if (budgetCap > 0.0 && budgetRemaining < 0.0) {
@@ -1089,7 +1090,7 @@ fun LedgerHomeScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 12.dp, end = 12.dp, top = 2.dp),
+                                        .padding(start = 2.dp, end = 12.dp, top = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.Bottom,
                                 ) {
@@ -1612,7 +1613,7 @@ fun LedgerHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tx.title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
+                        Text(tx.displayTitle(strings), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp), color = colors.onSurface)
                         // 日期一行、分類與帳戶一行：金額很長時也不會把「現金」拆成兩行
                         Text(
                             text = "${tx.dateIso} ${tx.timeText}",
@@ -1837,11 +1838,7 @@ private fun formatDayHeading(dateIso: String, strings: LedgerlyStrings): String 
     val yesterday = today.minusDays(1)
     val todayIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
     val yestIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
-    val parsed = runCatching { LocalDate.parse(dateIso) }.getOrNull() ?: return dateIso
-    val mdLabel = when (strings.languageCode) {
-        1, 3, 4 -> "${parsed.monthValue}月${parsed.dayOfMonth}日"
-        else -> "${strings.monthAbbr.getOrElse(parsed.monthValue - 1) { "Dec" }} ${parsed.dayOfMonth}"
-    }
+    val mdLabel = com.enwei.ledgerly.ui.components.shortDate(dateIso, strings, today)
     return when (dateIso) {
         todayIso -> "${strings.todayLabel} $mdLabel"
         yestIso -> "${strings.yesterdayLabel} $mdLabel"

@@ -36,6 +36,11 @@ class DebugHooks : BroadcastReceiver() {
                     "com.enwei.ledgerly.DEMO" -> demo(context)
                     "com.enwei.ledgerly.SPLITS" -> splits()
                     "com.enwei.ledgerly.FOREIGN" -> foreign()
+                    // 換成真實使用者的外觀組合來檢查：語言、字型、主題
+                    "com.enwei.ledgerly.STYLE" -> LedgerlyApp.repo.settings.update {
+                        it.copy(language = intent.getIntExtra("lang", it.language), fontStyle = intent.getStringExtra("font") ?: it.fontStyle,
+                            themePreset = intent.getStringExtra("theme") ?: it.themePreset)
+                    }
                     "com.enwei.ledgerly.NOTIFY" -> LedgerlyApp.repo.ingestNotificationBatch(listOf(Repository.NotificationInput(
                         intent.getStringExtra("pkg") ?: "com.test.bank", intent.getStringExtra("title"), intent.getStringExtra("text"), System.currentTimeMillis(),
                     )))

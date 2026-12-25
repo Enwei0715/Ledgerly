@@ -247,9 +247,11 @@ fun TransactionRow(
                 }
             }
 
+            val rowTitle = tx.displayTitle(strings)
+            val rowTag = tx.displayTag(strings)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FitText(
-                    text = tx.title,
+                    text = rowTitle,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
@@ -265,8 +267,8 @@ fun TransactionRow(
                     "SPLIT" -> strings.tr("分帳", "Split", "割り勘")
                     else -> ""
                 }
-                val showCatPill = tx.categorySub.isNotBlank() && tx.categorySub.trim() != tx.title.trim()
-                val showSplitBadge = splitBadgeText.isNotBlank() && splitBadgeText != tx.categorySub.trim()
+                val showCatPill = rowTag.isNotBlank() && rowTag.trim() != rowTitle.trim()
+                val showSplitBadge = splitBadgeText.isNotBlank() && splitBadgeText != rowTag.trim()
                 val hasMetaLine = showCatPill || showSplitBadge || showDateInSubtitle || tx.note.isNotBlank()
                 if (hasMetaLine) {
                     Row(
@@ -279,7 +281,7 @@ fun TransactionRow(
                                 color = pillBg,
                             ) {
                                 Text(
-                                    text = tx.categorySub,
+                                    text = rowTag,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = pillFg,
                                     maxLines = 1,

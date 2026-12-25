@@ -688,7 +688,7 @@ private fun MainRoot(
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            snackbarHostState.showSnackbar(tr(msg), duration = SnackbarDuration.Short)
             viewModel.clearStatusMessage()
         }
     }

@@ -7,6 +7,7 @@
                 <action android:name="com.enwei.ledgerly.DEMO" />
                 <action android:name="com.enwei.ledgerly.SPLITS" />
                 <action android:name="com.enwei.ledgerly.FOREIGN" />
+                <action android:name="com.enwei.ledgerly.STYLE" />
                 <action android:name="com.enwei.ledgerly.NOTIFY" />
             </intent-filter>
         </receiver>

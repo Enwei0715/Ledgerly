@@ -1,6 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
 import com.enwei.ledgerly.ui.components.FitText
+import com.enwei.ledgerly.ui.components.displayTitle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -186,6 +187,7 @@ fun FilterSearchScreen(
         mergedSource.filter { tx ->
             val matchQ = q.isBlank() || amountRule?.invoke(tx.amount) == true ||
                 tx.title.contains(q, ignoreCase = true) ||
+                tx.displayTitle(strings).contains(q, ignoreCase = true) ||
                 tx.categoryMain.contains(q, ignoreCase = true) ||
                 tx.categorySub.contains(q, ignoreCase = true) ||
                 tx.note.contains(q, ignoreCase = true)
@@ -678,13 +680,7 @@ fun FilterSearchScreen(
                             else -> 0.0
                         }
                     }
-                    val prettyDate = if (dateIso.length >= 10) {
-                        strings.tr(
-                            "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
-                            dateIso,
-                            "${dateIso.substring(5, 7).toIntOrNull() ?: dateIso.substring(5, 7)}月${dateIso.substring(8, 10).toIntOrNull() ?: dateIso.substring(8, 10)}日",
-                        )
-                    } else dateIso
+                    val prettyDate = com.enwei.ledgerly.ui.components.shortDate(dateIso, strings)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),

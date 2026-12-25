@@ -81,7 +81,7 @@ suspend fun Repository.checkBudgetAlert(t: TxnEntity) {
         if (key in settings.value.budgetAlerted) continue
         settings.update { it.copy(budgetAlerted = (it.budgetAlerted + key).toList().takeLast(200).toSet()) }
         val cur = settings.value.baseCurrency
-        val title = if (th >= 100) tr("${u.name} 已超出預算") else tr("${u.name} 已用 $th% 預算")
+        val title = if (th >= 100) com.enwei.ledgerly.ui.bi("${u.name} 已超出預算", "${u.name} is over budget") else com.enwei.ledgerly.ui.bi("${u.name} 已用 $th% 預算", "${u.name} has used $th% of its budget")
         val text = "${Money.withSymbol(u.used, cur)} / ${Money.withSymbol(u.cap, cur)}・" +
             if (u.left >= 0) tr("剩") + " ${Money.withSymbol(u.left, cur)}" else tr("超出") + " ${Money.withSymbol(-u.left, cur)}"
         val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), Periods.month(ym, settings.value.monthStartDay).second) + 1
