@@ -583,10 +583,10 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     debtMove.sentence(whoName)
                 }
             }
-            !t.merchant.isNullOrBlank() -> t.merchant!!
+            TxnLabels.merchantOf(t) != null -> TxnLabels.merchantOf(t)!!
             t.type == TxnType.TRANSFER -> "${srcAcc?.name ?: ""} → ${dstAcc?.name ?: ""}".trim(' ', '→')
             cleanNote.isNotBlank() -> cleanNote.trim()
-            else -> catSub
+            else -> TxnLabels.movementTitle(t) ?: catSub
         }
 
         val isOwed = debtMove?.let { !it.settles && it.kind != DebtKind.BORROW }
@@ -629,7 +629,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             accountName = srcAcc?.name ?: "未指定帳戶",
             toAccountOrContact = dstAcc?.name.orEmpty(),
             note = cleanNote,
-            merchantLocation = cleanMerch ?: t.merchant.orEmpty(),
+            merchantLocation = cleanMerch ?: TxnLabels.merchantOf(t).orEmpty(),
             district = "",
             dateIso = dateIso,
             timeText = timeStr,
@@ -764,7 +764,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             UiPendingLog(
                 id = t.id,
                 raw = t,
-                merchant = t.merchant?.takeIf { it.isNotBlank() } ?: (cat?.name ?: "通知記帳項目"),
+                merchant = TxnLabels.merchantOf(t) ?: TxnLabels.movementTitle(t) ?: cat?.name ?: "通知記帳項目",
                 amount = inBase(t.amount, t.currency),
                 categoryMain = parentCat?.name ?: cat?.name ?: "一般",
                 categorySub = cat?.name ?: "待分類",
@@ -1550,7 +1550,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             }
             return@withContext QuickAddSeed(
                 mode = if (incoming) "Income" else "Expense",
-                merchant = t.merchant.orEmpty(),
+                merchant = TxnLabels.merchantOf(t).orEmpty(),
                 amount = fmtAmount(totalMinor),
                 catMain = catMainStr,
                 catSub = catSubStr,
@@ -1576,7 +1576,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
             val total = maxOf(meta?.total ?: 0L, t.amount + others.sumOf { it.second })
             return@withContext QuickAddSeed(
                 mode = if (t.type == TxnType.INCOME) "Income" else "Expense",
-                merchant = t.merchant.orEmpty(),
+                merchant = TxnLabels.merchantOf(t).orEmpty(),
                 amount = fmtAmount(total),
                 catMain = catMainStr,
                 catSub = catSubStr,
@@ -1643,7 +1643,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         val contactId = if (isIou) (if (assetIncreases) t.accountId else t.toAccountId) else null
         QuickAddSeed(
             mode = mode,
-            merchant = t.merchant.orEmpty(),
+            merchant = TxnLabels.merchantOf(t).orEmpty(),
             amount = fmtAmount(t.amount),
             catMain = catMainStr,
             catSub = catSubStr,

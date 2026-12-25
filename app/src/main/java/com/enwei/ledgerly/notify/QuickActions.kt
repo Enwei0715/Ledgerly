@@ -73,7 +73,7 @@ object QuickActions {
         val date = "%d/%d（%s）%02d:%02d".format(dt.monthValue, dt.dayOfMonth,
             com.enwei.ledgerly.core.Recurrence.weekdayName(dt.dayOfWeek), dt.hour, dt.minute)
         val amount = Money.withSymbol(t.amount, t.currency)
-        val what = t.merchant?.takeIf { it.isNotBlank() }
+        val what = com.enwei.ledgerly.data.TxnLabels.merchantOf(t)
         val budget = runCatching { repo.budgetUse(t.categoryId, t.date) }.getOrDefault(emptyList()).firstOrNull()
         // 版型：標題只放「支出 NT$140」（OPPO 等標題很短也看得到金額），
         // 摘要「京都日式料理 · 餐飲 · 現金」；展開後再列時間、說明、預算

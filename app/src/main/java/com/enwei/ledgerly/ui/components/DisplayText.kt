@@ -39,7 +39,14 @@ fun debtLabel(kind: String, strings: LedgerlyStrings): String = when (kind) {
 
 /** 交易標題：使用者自己填的原樣顯示；App 自動產生的往來說明才跟著介面語言 */
 fun UiTransaction.displayTitle(strings: LedgerlyStrings): String =
-    if (debtTitleKind.isNotEmpty()) debtPhrase(debtTitleKind, debtWho, strings) else title
+    if (debtTitleKind.isNotEmpty()) debtPhrase(debtTitleKind, debtWho, strings) else movementText(title, strings)
+
+/** 「收到轉帳」「轉帳支出」是 App 寫的標題，跟著介面語言；其他文字原樣顯示 */
+fun movementText(title: String, strings: LedgerlyStrings): String = when (title) {
+    com.enwei.ledgerly.data.TxnLabels.MOVED_IN -> strings.tr("收到轉帳", "Transfer received", "振込の受取")
+    com.enwei.ledgerly.data.TxnLabels.MOVED_OUT -> strings.tr("轉帳支出", "Transfer sent", "振込の支払い")
+    else -> title
+}
 
 /** 分類標籤：同上，自動產生的才翻譯 */
 fun UiTransaction.displayTag(strings: LedgerlyStrings): String = when {

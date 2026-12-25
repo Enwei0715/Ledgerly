@@ -5,6 +5,9 @@ package com.enwei.ledgerly.data
  * 舊版（與通知記帳）曾把這類說法寫進商家欄；[isSystem] 認得這些字樣，畫面上不把它們當成商家顯示或編輯。
  */
 object TxnLabels {
+    /** 沒有商家的轉帳收入、支出；畫面依語言翻譯 */
+    const val MOVED_IN = "收到轉帳"
+    const val MOVED_OUT = "轉帳支出"
     private val SYSTEM = listOf(
         Regex("^轉帳$"), Regex("^提款$"), Regex("^(電支)?儲值$"), Regex("^信用卡卡費$"), Regex("^.+ 卡費$"), Regex("^.+ 自動扣繳$"),
         // 往來（含舊版口語說法）
@@ -15,6 +18,21 @@ object TxnLabels {
 
     /** 系統自動產生的說法（不是使用者輸入的商家） */
     fun isSystem(m: String?): Boolean = m?.trim()?.let { s -> s.isNotEmpty() && SYSTEM.any { it.matches(s) } } ?: false
+
+    /** 真正的商家或收入來源；「轉入」「跨行轉帳」這類說法不算，回傳 null */
+    fun merchantOf(t: TxnEntity): String? = t.merchant?.trim()
+        ?.takeIf { it.isNotEmpty() && !(t.type != TxnType.TRANSFER && com.enwei.ledgerly.core.MovementWords.isMovement(it)) }
+
+    /** 由轉帳通知記下、沒有商家的收入或支出：是「收到轉帳」還是「轉帳支出」；不是這種就回傳 null */
+    fun movementTitle(t: TxnEntity): String? {
+        if (t.type == TxnType.TRANSFER || merchantOf(t) != null) return null
+        val moved = com.enwei.ledgerly.core.MovementWords.isMovement(t.merchant) || t.rawText?.startsWith(TRANSFER_TAG) == true
+        return when {
+            !moved -> null
+            t.type == TxnType.INCOME -> MOVED_IN
+            else -> MOVED_OUT
+        }
+    }
 
     /** 往來的說法（遷移舊資料用：這些不保留在商家欄） */
     fun isDebtPhrase(m: String?): Boolean = m?.trim()?.let { s ->

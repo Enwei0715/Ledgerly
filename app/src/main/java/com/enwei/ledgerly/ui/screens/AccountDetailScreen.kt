@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.moreBelowCue
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -416,10 +418,13 @@ fun AccountDetailScreen(
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                 ) {
+                    val pickerList = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyColumn(
+                        state = pickerList,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 280.dp)
+                            .heightIn(max = sheetListMaxHeight(0.5f))
+                            .moreBelowCue { pickerList.canScrollForward }
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {

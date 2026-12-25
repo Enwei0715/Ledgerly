@@ -1,5 +1,8 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.moreBelowCue
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
+import com.enwei.ledgerly.ui.components.sheetScroll
 import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import android.Manifest
 import android.annotation.SuppressLint
@@ -288,7 +291,6 @@ fun QuickAddScreen(
         keepAmount: Boolean,
     ) -> Unit,
     onClose: () -> Unit,
-    onRepeatAsNew: (() -> Unit)? = null,
     onMapAnchorBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onMapGesture: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1196,28 +1198,6 @@ fun QuickAddScreen(
                                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                                         )
                                                     }
-                                                }
-                                            }
-                                            if (editingTxId != null && onRepeatAsNew != null) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = accentPrimary.copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                                    modifier = Modifier.pressableScale(
-                                                        pressedScale = 0.94f,
-                                                        shape = CircleShape,
-                                                        haptic = HapticStyle.LIGHT_IMPACT,
-                                                        onClick = onRepeatAsNew,
-                                                    ),
-                                                ) {
-                                                    Text(
-                                                        text = strings.tr("再記一筆", "Repeat", "再記録"),
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = accentPrimary,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                    )
                                                 }
                                             }
                                         }
@@ -3237,6 +3217,7 @@ fun QuickAddScreen(
                                 },
                             )
                             .verticalScrollbar(contactScroll, outset = 18.dp, endInset = 2.dp)
+                            .moreBelowCue { contactScroll.canScrollForward }
                             .verticalEdgeFeather(
                                 topFade = 6.dp,
                                 bottomFade = 12.dp,
@@ -3580,7 +3561,7 @@ fun QuickAddScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 110.dp)
-                                    .verticalScroll(rememberScrollState()),
+                                    .sheetScroll(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 appFriends.forEach { f ->
@@ -3736,94 +3717,102 @@ fun QuickAddScreen(
                 val groupedAccounts = remember(state.accounts, accountNames) {
                     if (state.accounts.isNotEmpty()) {
                         state.accounts.groupBy { it.raw.type }.map { (type, list) ->
-                            type.label to list.map { it.name }
+                            type to list.map { it.name }
                         }
                     } else {
-                        listOf("帳戶" to accountNames)
+                        listOf(AccountType.OTHER to accountNames)
                     }
                 }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 390.dp)
-                        .verticalEdgeFeather(
-                            topFade = 10.dp,
-                            bottomFade = 32.dp,
-                            fadeTop = accSheetScroll.canScrollBackward,
-                            fadeBottom = accSheetScroll.canScrollForward,
-                        )
-                        .verticalScroll(accSheetScroll),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(accSheetScroll),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    groupedAccounts.forEach { (groupLabel, groupNames) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = groupLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sheetSubtle,
-                                modifier = Modifier.padding(start = 4.dp),
-                            )
-                            groupNames.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    pair.forEach { accName ->
-                                        val isCur = when (accountPickTarget) {
-                                            "from" -> transferFrom == accName
-                                            "to" -> transferTo == accName
-                                            "iou-acc" -> iouAccount == accName
-                                            else -> selectedAccount == accName
-                                        }
-                                        Surface(
-                                            onClick = {
-                                                when (accountPickTarget) {
-                                                    "from" -> {
-                                                        if (accName == transferTo) transferTo = transferFrom
-                                                        transferFrom = accName
-                                                        transferTarget = "to"
-                                                    }
-                                                    "to" -> {
-                                                        if (accName == transferFrom) transferFrom = transferTo
-                                                        transferTo = accName
-                                                    }
-                                                    "iou-acc" -> iouAccount = accName
-                                                    else -> selectedAccount = accName
-                                                }
-                                                if (returnToSplitAfterAcc) {
-                                                    returnToSplitAfterAcc = false
-                                                    accountPickTarget = "split-contact"
-                                                } else {
-                                                    showAccountSheet = false
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp),
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (isCur) accentPrimary else glassPillTint,
-                                            border = if (isCur) null else BorderStroke(0.6.dp, pillGlassRim),
+                    // 只有一個帳戶的分組兩兩並排，右半邊不留白，清單也短一點
+                    val accountRows = remember(groupedAccounts) {
+                        buildList<List<Pair<AccountType, List<String>>>> {
+                            groupedAccounts.forEach { g ->
+                                val last = lastOrNull()
+                                if (g.second.size == 1 && last?.size == 1 && last[0].second.size == 1) set(lastIndex, last + g) else add(listOf(g))
+                            }
+                        }
+                    }
+                    accountRows.forEach { rowGroups ->
+                        val half = rowGroups.size == 2
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowGroups.forEach { (groupLabel, groupNames) ->
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = com.enwei.ledgerly.ui.components.localizedManagerGroupTitle(groupLabel, state.settings, strings),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sheetSubtle,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                    groupNames.chunked(if (half) 1 else 2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                FitText(
-                                                    text = accName,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isCur) accentOnPrimary else sheetFg,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (isCur) {
-                                                    Text("✓", color = accentOnPrimary, fontWeight = FontWeight.Bold)
+                                            pair.forEach { accName ->
+                                                val isCur = when (accountPickTarget) {
+                                                    "from" -> transferFrom == accName
+                                                    "to" -> transferTo == accName
+                                                    "iou-acc" -> iouAccount == accName
+                                                    else -> selectedAccount == accName
+                                                }
+                                                Surface(
+                                                    onClick = {
+                                                        when (accountPickTarget) {
+                                                            "from" -> {
+                                                                if (accName == transferTo) transferTo = transferFrom
+                                                                transferFrom = accName
+                                                                transferTarget = "to"
+                                                            }
+                                                            "to" -> {
+                                                                if (accName == transferFrom) transferFrom = transferTo
+                                                                transferTo = accName
+                                                            }
+                                                            "iou-acc" -> iouAccount = accName
+                                                            else -> selectedAccount = accName
+                                                        }
+                                                        if (returnToSplitAfterAcc) {
+                                                            returnToSplitAfterAcc = false
+                                                            accountPickTarget = "split-contact"
+                                                        } else {
+                                                            showAccountSheet = false
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (isCur) accentPrimary else glassPillTint,
+                                                    border = if (isCur) null else BorderStroke(0.6.dp, pillGlassRim),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        FitText(
+                                                            text = accName,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (isCur) accentOnPrimary else sheetFg,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (isCur) {
+                                                            Text("✓", color = accentOnPrimary, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
                                                 }
                                             }
+                                            if (!half && pair.size == 1) Spacer(Modifier.weight(1f))
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -3876,7 +3865,7 @@ fun QuickAddScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
+                    .sheetScroll()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -4559,7 +4548,7 @@ fun QuickAddScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .sheetScroll(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val cleanDraft = merchantDraft.trim()
@@ -4948,6 +4937,7 @@ fun QuickAddScreen(
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
                         .verticalScrollbar(noteListScroll, outset = 18.dp, endInset = 2.dp)
+                        .moreBelowCue { noteListScroll.canScrollForward }
                         .verticalEdgeFeather(
                             topFade = 6.dp,
                             bottomFade = 16.dp,

@@ -157,7 +157,7 @@ fun BiometricLockOverlay(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
-                    contentDescription = strings.vaultLockedTitle,
+                    contentDescription = null,
                     tint = ext.brandLime,
                     modifier = Modifier.size(32.dp),
                 )

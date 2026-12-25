@@ -1,5 +1,13 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.EventRepeat
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
+import com.enwei.ledgerly.ui.components.sheetScroll
 import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import com.enwei.ledgerly.ui.components.FitText
 import android.Manifest
@@ -488,7 +496,7 @@ fun SettingsScreen(
                                 Modifier
                             },
                         )
-                        .padding(horizontal = hPad, vertical = 8.dp),
+                        .padding(start = hPad, end = hPad, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1674,7 +1682,7 @@ fun SettingsScreen(
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsNavRow(
-                                    icon = Icons.Rounded.Refresh,
+                                    icon = Icons.Rounded.EventRepeat,
                                     title = strings.tr("固定收支", "Recurring", "定期の収支"),
                                     subtitle = strings.tr("週期收支自動記帳", "Auto-log repeating entries", "定期的な収支を自動記録"),
                                     onClick = { showRecurring = true },
@@ -1699,7 +1707,7 @@ fun SettingsScreen(
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsToggleRow(
-                                    icon = Icons.Rounded.Refresh,
+                                    icon = Icons.Rounded.Savings,
                                     title = strings.budgetRollover,
                                     subtitle = strings.tr("結餘自動累計至下月預算", "Carry unused budget forward", "余った予算を翌月に繰り越す"),
                                     checked = state.settings.budgetRollover,
@@ -1765,7 +1773,7 @@ fun SettingsScreen(
                                         if (i > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                         val on = k.name !in state.settings.noticeOff && (k != com.enwei.ledgerly.notify.NoticeKind.STOCK || state.settings.stockAlertsOn)
                                         SettingsToggleRow(
-                                            icon = Icons.Rounded.NotificationsActive,
+                                            icon = noticeIcon(k),
                                             title = com.enwei.ledgerly.ui.tr(k.label),
                                             subtitle = com.enwei.ledgerly.ui.tr(k.desc),
                                             checked = on,
@@ -1834,7 +1842,7 @@ fun SettingsScreen(
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsToggleRow(
-                                    icon = Icons.Rounded.Refresh,
+                                    icon = Icons.AutoMirrored.Rounded.ShowChart,
                                     title = strings.navStocks,
                                     subtitle = strings.tr("台 / 美 / 日 / 韓報價與走勢", "TW / US / JP / KR quotes", "台湾／米国／日本／韓国の株価"),
                                     checked = state.settings.featureStocks,
@@ -1844,7 +1852,7 @@ fun SettingsScreen(
                                 )
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
                                 SettingsToggleRow(
-                                    icon = Icons.Rounded.Shield,
+                                    icon = Icons.Rounded.Map,
                                     title = strings.tabMap,
                                     subtitle = strings.tr("統計消費足跡地圖分頁", "Location clusters in Statistics", "統計に支出マップを表示"),
                                     checked = state.settings.mapModule,
@@ -2268,7 +2276,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 240.dp)
-                            .verticalScroll(rememberScrollState())
+                            .sheetScroll()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -2466,8 +2474,8 @@ fun SettingsScreen(
                 )
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SupportedLanguages.chunked(2).forEach { pair ->
@@ -2549,8 +2557,8 @@ fun SettingsScreen(
                 )
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SupportedCurrencies.chunked(2).forEach { pair ->
@@ -2710,8 +2718,8 @@ fun SettingsScreen(
                 )
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     state.accounts.forEach { acc ->
@@ -2981,12 +2989,7 @@ fun SettingsScreen(
                                     haptic = HapticStyle.TAP,
                                     onClick = {
                                         mismatchMsg = false
-                                        if (pinStep == 0) {
-                                            firstPin = ""
-                                        } else {
-                                            pinStep = 0
-                                            confirmPin = ""
-                                        }
+                                        if (pinStep == 0) firstPin = "" else confirmPin = ""
                                     },
                                 )
                                 .background(keyBg.copy(alpha = keyBg.alpha * 0.65f), RoundedCornerShape(14.dp))
@@ -2994,7 +2997,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (pinStep == 0) strings.tr("清空", "Clear", "消去") else strings.tr("返回", "Back", "戻る"),
+                                text = strings.tr("清空", "Clear", "消去"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.onSurfaceVariant,
                             )
@@ -3373,12 +3376,13 @@ fun SettingsScreen(
             }
         }
         val savedPins = remember(pinRefreshTick) { PlaceHints.merchantPins().toList() }
+        val pinVisits = remember(state.transactions) { state.transactions.groupingBy { it.merchantLocation.trim() }.eachCount() }
         GlassModalSheet(onDismissRequest = { showMerchantsManager = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
+                    .sheetScroll()
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -3481,7 +3485,10 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                             Text(
-                                text = "%.4f, %.4f".format(coords.first, coords.second),
+                                // 經緯度看不出是哪裡，改說在這裡記過幾筆
+                                text = (pinVisits[name] ?: 0).let { n ->
+                                    if (n > 0) strings.tr("記過 $n 筆", "$n entries", "$n 件の記録") else strings.tr("還沒有交易", "No entries yet", "記録なし")
+                                },
                                 style = MaterialTheme.typography.labelSmall.tabular,
                                 color = colors.onSurfaceVariant,
                             )
@@ -3963,11 +3970,11 @@ private fun SettingsToggleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    ParticleMorphText(
+                    Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -4036,11 +4043,11 @@ private fun SettingsNavRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    ParticleMorphText(
+                    Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -4052,4 +4059,16 @@ private fun SettingsNavRow(
             tint = colors.onSurfaceVariant,
         )
     }
+}
+
+private fun noticeIcon(k: com.enwei.ledgerly.notify.NoticeKind): ImageVector = when (k) {
+    com.enwei.ledgerly.notify.NoticeKind.RECORDED -> Icons.Rounded.EditNote
+    com.enwei.ledgerly.notify.NoticeKind.BUDGET -> Icons.Rounded.Speed
+    com.enwei.ledgerly.notify.NoticeKind.SHARED -> Icons.Rounded.Group
+    com.enwei.ledgerly.notify.NoticeKind.BILLS -> Icons.Rounded.CreditCard
+    com.enwei.ledgerly.notify.NoticeKind.STOCK -> Icons.AutoMirrored.Rounded.ShowChart
+    com.enwei.ledgerly.notify.NoticeKind.REPORT -> Icons.Rounded.AutoAwesome
+    com.enwei.ledgerly.notify.NoticeKind.BACKUP -> Icons.Rounded.Backup
+    com.enwei.ledgerly.notify.NoticeKind.UPDATE -> Icons.Rounded.SystemUpdate
+    else -> Icons.Rounded.NotificationsActive
 }

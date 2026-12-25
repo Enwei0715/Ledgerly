@@ -113,7 +113,7 @@ fun necessityOf(raw: String?): Pair<Necessity, String>? = raw?.let { v ->
 }
 
 /** 交易層級的多角度分析（不需要 AI）。 */
-fun ReviewData.merchants(): List<MerchantStat> = expenses.groupBy { (it.merchant ?: catNames[it.categoryId ?: -1L] ?: "未命名").trim() }
+fun ReviewData.merchants(): List<MerchantStat> = expenses.groupBy { (TxnLabels.merchantOf(it) ?: catNames[it.categoryId ?: -1L] ?: "未命名").trim() }
     .map { (k, l) -> MerchantStat(k, l.size, l.sumOf { it.amount }) }.sortedByDescending { it.total }
 
 /** 晚上 10 點到清晨 5 點的支出 */

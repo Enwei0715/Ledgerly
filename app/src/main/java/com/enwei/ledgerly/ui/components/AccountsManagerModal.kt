@@ -70,7 +70,7 @@ import com.enwei.ledgerly.ui.theme.LedgerlyTheme
 import com.enwei.ledgerly.ui.theme.tabular
 import kotlin.math.roundToInt
 
-private fun localizedManagerGroupTitle(
+internal fun localizedManagerGroupTitle(
     type: AccountType,
     settings: AppSettings,
     strings: com.enwei.ledgerly.ui.theme.LedgerlyStrings,
@@ -187,14 +187,8 @@ fun AccountsManagerModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalEdgeFeather(
-                        topFade = 10.dp,
-                        bottomFade = 38.dp,
-                        fadeTop = listScrollState.canScrollBackward,
-                        fadeBottom = listScrollState.canScrollForward,
-                    )
-                    .verticalScroll(listScrollState),
+                    .heightIn(max = sheetListMaxHeight())
+                    .sheetScroll(listScrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 groupedAccounts.forEach { (accountType, groupItems) ->
@@ -383,7 +377,7 @@ fun AccountsManagerModal(
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                                 ) {
                                                     Icon(
                                                         imageVector = iconForKey(acc.iconKey),

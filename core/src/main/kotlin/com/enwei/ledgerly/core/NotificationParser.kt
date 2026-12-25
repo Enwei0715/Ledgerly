@@ -366,7 +366,7 @@ object NotificationParser {
                 val candidate = balanceBrackets(m.groupValues[1].trim())
                     .replace(Regex("^\\d{1,4}/\\d{1,2}(?:/\\d{1,2})?(?:\\s*\\d{1,2}:\\d{2}(?::\\d{2})?)?\\s*"), "") // 去掉開頭的日期時間
                     .trim()
-                if (candidate.length >= 2 && !dateLike.matches(candidate) && candidate !in placeWords &&
+                if (candidate.length >= 2 && !dateLike.matches(candidate) && candidate !in placeWords && !MovementWords.isMovement(candidate) &&
                     !candidate.startsWith("NT") && !candidate.contains("$")
                 ) {
                     if (CategoryGuesser.isGenericMerchant(candidate)) { if (generic == null) generic = candidate } else return candidate

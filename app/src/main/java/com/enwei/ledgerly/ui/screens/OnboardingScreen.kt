@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
+import com.enwei.ledgerly.ui.components.sheetScroll
 import com.enwei.ledgerly.ui.effects.glassEdgeBrush
 import com.enwei.ledgerly.ui.components.FitText
 import android.content.Context
@@ -788,7 +790,7 @@ private fun OnboardingWizardScene(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .sheetScroll()
                             .padding(vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(contentSpacing),
                     ) {
@@ -1289,8 +1291,8 @@ private fun WizardStepOne(
                 )
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SupportedLanguages.chunked(2).forEach { pair ->
@@ -1371,8 +1373,8 @@ private fun WizardStepOne(
                 )
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = sheetListMaxHeight())
+                        .sheetScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SupportedCurrencies.chunked(2).forEach { pair ->

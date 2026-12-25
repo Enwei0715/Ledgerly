@@ -774,17 +774,14 @@ suspend fun Repository.ingestNotification(
         return null
     }
     val tagged = if (p.kind == ParsedKind.TRANSFER_OUT || p.kind == ParsedKind.TRANSFER_IN) "$TRANSFER_TAG\n$raw" else raw
-    val rawKey = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) }
+    val rawKey = p.merchant?.trim()?.takeIf { !PlaceHints.isTypeLabel(it) && !com.enwei.ledgerly.core.MovementWords.isMovement(it) }
     val dictName = if (p.kind == ParsedKind.NORMAL && rawKey != null && s.merchantAlias[rawKey] == null)
         com.enwei.ledgerly.core.MerchantDict.lookup(ServerRules.merchants, rawKey)?.name?.trim()?.takeIf { n -> n.isNotEmpty() }
     else null
     val named = com.enwei.ledgerly.core.MerchantNaming.choose(rawKey, s.merchantAlias, dictName)
     val aliased = named.name.takeIf { named.skipAiRename }
-    var merchant = aliased ?: p.merchant ?: when (p.kind) {
-        ParsedKind.TRANSFER_OUT -> "轉出"
-        ParsedKind.TRANSFER_IN -> "轉入"
-        else -> null
-    }
+    // 「轉入」「轉出」不是店家：商家留空，標題由 TxnLabels 依交易說明
+    var merchant = aliased ?: p.merchant?.takeIf { !com.enwei.ledgerly.core.MovementWords.isMovement(it) }
     var categoryId = if (p.kind == ParsedKind.NORMAL) (suggestCategory(aliased ?: p.merchant, type, occurred, p.amountMinor, account?.id)
         ?: if (dictName != null) suggestCategory(p.merchant, type, occurred, p.amountMinor, account?.id) else null)?.categoryId else null
     var aiNote = if (aiParsed) "（AI 判讀，請確認）" else ""
@@ -915,7 +912,7 @@ suspend fun Repository.habitSplit(name: String?): Pair<String, String>? {
 }
 
 internal fun weakMerchant(m: String?): Boolean = m.isNullOrBlank() || CategoryGuesser.isGenericMerchant(m) || looksRaw(m) || PlaceHints.isTypeLabel(m) ||
-    m in setOf("轉出", "轉入", "儲值", "電支儲值", "提款")
+    com.enwei.ledgerly.core.MovementWords.isMovement(m) || m == "電支儲值"
 
 private suspend fun Repository.seenOn(day: LocalDate, walletId: Long? = null): List<DupRule.Seen> {
     val zone = ZoneId.systemDefault()

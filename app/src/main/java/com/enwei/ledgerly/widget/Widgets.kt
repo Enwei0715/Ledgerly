@@ -276,7 +276,7 @@ class RecentWidget : BaseWidget() {
                     setViewVisibility(row, if (t == null) android.view.View.GONE else android.view.View.VISIBLE)
                     if (t != null) {
                         val d = t.date.toLocalDate()
-                        val label = t.merchant?.takeIf { it.isNotBlank() }
+                        val label = com.enwei.ledgerly.data.TxnLabels.merchantOf(t)
                             ?: if (t.type == TxnType.TRANSFER) tr("轉帳") else t.categoryId?.let { cats[it]?.name }?.let(::tr) ?: tr("未分類")
                         val catName = t.categoryId?.let { cats[it]?.name }?.let(::tr)
                         setTextViewText(Widgets.rowName[i], label)

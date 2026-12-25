@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.moreBelowCue
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
 import androidx.compose.foundation.combinedClickable
 
 import com.enwei.ledgerly.ui.components.FitText
@@ -422,8 +424,9 @@ fun PendingReviewScreen(
                     state = reviewListState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .verticalScrollbar(reviewListState),
+                        .heightIn(max = sheetListMaxHeight())
+                        .verticalScrollbar(reviewListState)
+                        .moreBelowCue { reviewListState.canScrollForward },
                     contentPadding = PaddingValues(top = if (!hasAnyQueueItem) 0.dp else 6.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -548,7 +551,7 @@ fun PendingReviewScreen(
                                                 )
                                             }
                                             items(sameTxns, key = { "share_merge_${share.id}_${it.id}" }) { t ->
-                                                val label = t.merchant?.takeIf { it.isNotBlank() } ?: strings.tr("已記的一筆", "Existing entry", "記録済み")
+                                                val label = com.enwei.ledgerly.data.TxnLabels.merchantOf(t) ?: strings.tr("已記的一筆", "Existing entry", "記録済み")
                                                 GlassFilterPill(
                                                     label = strings.tr("併入「$label」", "Merge into “$label”", "「$label」にまとめる"),
                                                     selected = mergeId == t.id,
@@ -687,7 +690,7 @@ fun PendingReviewScreen(
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
                                             FitText(
-                                                text = item.merchant,
+                                                text = com.enwei.ledgerly.ui.components.movementText(item.merchant, strings),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.onSurface,

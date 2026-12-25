@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.ui.text.drawText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -347,3 +349,67 @@ fun Modifier.hideBehindPinned(cutPx: androidx.compose.ui.unit.Density.() -> Floa
         )
     }
 }
+
+/**
+ * 「往下還有更多」提示：清單還能往下時，底部浮出小標籤（和分類選單的提示同款），剛打開會輕輕點兩下；滑到底就消失。
+ * 要接在 verticalEdgeFeather 前面，標籤才不會跟著淡出。
+ */
+fun Modifier.moreBelowCue(canScrollForward: () -> Boolean): Modifier = composed {
+    val ext = LedgerlyTheme.colors
+    val colors = MaterialTheme.colorScheme
+    val strings = com.enwei.ledgerly.ui.theme.LedgerlyStringsCurrent
+    val show = canScrollForward()
+    val alpha by animateFloatAsState(if (show) 1f else 0f, tween(200), label = "more_below_alpha")
+    val bob = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        repeat(2) {
+            bob.animateTo(1f, tween(260))
+            bob.animateTo(0f, tween(320))
+        }
+    }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelSmall.copy(color = colors.onSurface)
+    val label = strings.tr("往下還有更多", "More below", "下にまだあります")
+    val text = remember(label, style) { measurer.measure(label, style, maxLines = 1) }
+    val chip = if (ext.isDark) colors.surfaceContainerHighest else colors.surfaceContainerLowest
+    val line = colors.onSurface
+    drawWithContent {
+        drawContent()
+        if (alpha <= 0.01f) return@drawWithContent
+        val padX = 11.dp.toPx()
+        val arrow = 8.dp.toPx()
+        val gap = 6.dp.toPx()
+        val h = text.size.height + 9.dp.toPx()
+        val w = padX * 2 + arrow + gap + text.size.width
+        val x = (size.width - w) / 2f
+        val y = size.height - h - 3.dp.toPx() + bob.value * 3.dp.toPx()
+        val round = CornerRadius(h / 2f, h / 2f)
+        drawRoundRect(chip.copy(alpha = 0.97f * alpha), Offset(x, y), Size(w, h), round)
+        drawRoundRect(line.copy(alpha = 0.20f * alpha), Offset(x, y), Size(w, h), round, style = androidx.compose.ui.graphics.drawscope.Stroke(0.8.dp.toPx()))
+        val ax = x + padX + arrow / 2f
+        val ay = y + h / 2f
+        val dy = 2.dp.toPx()
+        val stroke = 1.6.dp.toPx()
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        drawLine(line.copy(alpha = alpha), Offset(ax - arrow / 2f, ay - dy), Offset(ax, ay + dy), stroke, cap)
+        drawLine(line.copy(alpha = alpha), Offset(ax, ay + dy), Offset(ax + arrow / 2f, ay - dy), stroke, cap)
+        drawText(text, topLeft = Offset(x + padX + arrow + gap, y + (h - text.size.height) / 2f), alpha = alpha)
+    }
+}
+
+/** 彈出畫面裡的長清單：捲動、右側捲軸、邊緣淡出與「下面還有」提示一次給齊 */
+fun Modifier.sheetScroll(state: ScrollState? = null, enabled: Boolean = true): Modifier = composed {
+    val s = state ?: androidx.compose.foundation.rememberScrollState()
+    this
+        .verticalScrollbar(s, outset = LocalSheetEdgeInset.current.takeIf { it > 0.dp } ?: 12.dp)
+        .moreBelowCue { s.canScrollForward }
+        .verticalEdgeFeather(topFade = 10.dp, bottomFade = 34.dp, fadeTop = s.canScrollBackward, fadeBottom = s.canScrollForward)
+        .verticalScroll(s, enabled)
+}
+
+/** 彈出清單的最高高度：依螢幕高度決定，放得下就整個攤開，不用固定數字硬截 */
+@Composable
+fun sheetListMaxHeight(fraction: Float = 0.64f): Dp =
+    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * fraction).dp

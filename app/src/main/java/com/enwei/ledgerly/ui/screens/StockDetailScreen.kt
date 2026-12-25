@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.moreBelowCue
+import com.enwei.ledgerly.ui.components.sheetListMaxHeight
 import com.enwei.ledgerly.ui.components.hideBehindPinned
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -473,10 +475,13 @@ fun StockDetailScreen(
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                 ) {
+                    val pickerList = androidx.compose.foundation.lazy.rememberLazyListState()
                     LazyColumn(
+                        state = pickerList,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 280.dp)
+                            .heightIn(max = sheetListMaxHeight(0.5f))
+                            .moreBelowCue { pickerList.canScrollForward }
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -1154,8 +1159,8 @@ fun StockDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 listOf(
-                                    Triple("MA$ma1Period", Color(0xFFFFB74D), showMa1 to ma1Series.getOrNull(activeGlobalIdx)),
-                                    Triple("MA$ma2Period", Color(0xFF4FC3F7), showMa2 to ma2Series.getOrNull(activeGlobalIdx)),
+                                    Triple("MA$ma1Period", warmLine(ext.isDark), showMa1 to ma1Series.getOrNull(activeGlobalIdx)),
+                                    Triple("MA$ma2Period", coolLine(ext.isDark), showMa2 to ma2Series.getOrNull(activeGlobalIdx)),
                                     Triple("MA$ma3Period", Color(0xFFBA68C8), showMa3 to ma3Series.getOrNull(activeGlobalIdx)),
                                 ).forEach { (maLabel, maColor, infoPair) ->
                                     if (infoPair.first) {
@@ -1436,8 +1441,8 @@ fun StockDetailScreen(
                                             )
                                         }
                                     }
-                                    if (showMa1) drawMaLine(ma1Series, Color(0xFFFFB74D))
-                                    if (showMa2) drawMaLine(ma2Series, Color(0xFF4FC3F7))
+                                    if (showMa1) drawMaLine(ma1Series, warmLine(ext.isDark))
+                                    if (showMa2) drawMaLine(ma2Series, coolLine(ext.isDark))
                                     if (showMa3) drawMaLine(ma3Series, Color(0xFFBA68C8))
 
                                     if (measurePair != null) {
@@ -1555,7 +1560,7 @@ fun StockDetailScreen(
                                                 .padding(top = 14.dp, end = PriceAxisWidth)
                                                 .clipToBounds(),
                                         ) {
-                                            val rsiColor = Color(0xFFFFB74D)
+                                            val rsiColor = warmLine(ext.isDark)
                                             val refColor = colors.onSurfaceVariant.copy(alpha = 0.25f)
                                             val y70 = size.height * 0.324f
                                             val y30 = size.height * 0.676f
@@ -1579,7 +1584,7 @@ fun StockDetailScreen(
                                             text = if (rsiNum != null) "RSI($rsiPeriod)  $rsiNum" else "RSI($rsiPeriod)",
                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFFFFB74D),
+                                            color = warmLine(ext.isDark),
                                             modifier = Modifier.align(Alignment.TopStart),
                                         )
                                     }
@@ -1630,8 +1635,8 @@ fun StockDetailScreen(
                                                 }
                                                 drawPath(p, color, style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round))
                                             }
-                                            drawLineSeries(difSeries, Color(0xFF4FC3F7))
-                                            drawLineSeries(deaSeries, Color(0xFFFFB74D))
+                                            drawLineSeries(difSeries, coolLine(ext.isDark))
+                                            drawLineSeries(deaSeries, warmLine(ext.isDark))
                                         }
                                         val macdPeak = (safeStart until visibleEnd).maxOf { gi -> maxOf(abs(macdData.first[gi]), abs(macdData.second[gi]), abs(macdData.third[gi])) }
                                         AxisTick(axisNumber(macdPeak), 13.dp)
@@ -1653,14 +1658,14 @@ fun StockDetailScreen(
                                                 Text(
                                                     text = String.format("DIF %.1f", difVal),
                                                     style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
-                                                    color = Color(0xFF4FC3F7),
+                                                    color = coolLine(ext.isDark),
                                                 )
                                             }
                                             if (deaVal != null) {
                                                 Text(
                                                     text = String.format("DEA %.1f", deaVal),
                                                     style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
-                                                    color = Color(0xFFFFB74D),
+                                                    color = warmLine(ext.isDark),
                                                 )
                                             }
                                         }
@@ -2347,3 +2352,7 @@ internal fun volumeNumber(n: Float, languageCode: Int): String {
         else -> String.format(java.util.Locale.US, "%,.0f", n)
     }
 }
+
+// 均線與指標：淺色背景用深一點的橘、藍，數字才看得清楚
+private fun warmLine(dark: Boolean) = if (dark) Color(0xFFFFB74D) else Color(0xFFC26A00)
+private fun coolLine(dark: Boolean) = if (dark) Color(0xFF4FC3F7) else Color(0xFF0277BD)

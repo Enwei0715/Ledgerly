@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.sheetScroll
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1552,7 +1553,7 @@ fun LedgerHomeScreen(
                             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
                         )
                         Column(
-                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            Modifier.weight(1f, fill = false).sheetScroll(),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             options.chunked(2).forEach { row ->
@@ -1632,7 +1633,7 @@ fun LedgerHomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .sheetScroll()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

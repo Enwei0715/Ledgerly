@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import com.enwei.ledgerly.ui.components.sheetScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -1260,8 +1261,9 @@ fun SplitLedgerScreen(
                                         }
                                     }
                                     SpoilerMoneyText(
-                                        amount = split.amountSigned,
-                                        signed = true,
+                                        // 還款只說結掉多少：「小明還你」配上負號會看成少了錢
+                                        amount = if (split.isSettled) kotlin.math.abs(split.amountSigned) else split.amountSigned,
+                                        signed = !split.isSettled,
                                         masked = masked,
                                         style = MaterialTheme.typography.titleSmall.tabular,
                                         color = when {
@@ -1351,7 +1353,7 @@ fun SplitLedgerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
+                    .sheetScroll()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -1840,7 +1842,7 @@ fun SplitLedgerScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .sheetScroll()
                             .padding(vertical = 4.dp),
                     ) {
                         state.friends.forEachIndexed { idx, acc ->
@@ -1930,7 +1932,7 @@ fun SplitLedgerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
+                    .sheetScroll()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

@@ -60,7 +60,7 @@ internal fun MoreBelowHint(visible: Boolean, text: String, modifier: Modifier = 
     val ext = com.enwei.ledgerly.ui.theme.LocalLedgerlyColors.current
     Surface(
         shape = CircleShape,
-        color = (if (ext.isDark) Color(0xFF1E2A22) else Color.White).copy(alpha = 0.92f),
+        color = (if (ext.isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLowest).copy(alpha = 0.97f),
         border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         shadowElevation = 2.dp,
         modifier = modifier.padding(bottom = 2.dp).graphicsLayer { alpha = a },

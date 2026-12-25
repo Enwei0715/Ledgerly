@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.repeatOnLifecycle
 import android.Manifest
 import android.content.ClipData
@@ -831,7 +832,8 @@ private fun MainRoot(
             .gestureFocusBlur(blurFraction = if (systemBlursPopups) 0f else globalModalBlurFraction, maxBlur = 20.dp, minScale = 1f),
     ) {
         LiquidGlassBackdrop(
-            modifier = Modifier.fillMaxSize(),
+            // 上鎖時，朗讀工具也不能讀到鎖定畫面後面的餘額與交易
+            modifier = Modifier.fillMaxSize().hiddenFromReaders(needsUnlock),
             active = hasInWindowModal || inWindowModalBlur > 0.01f,
         ) { modalBackdropMod ->
             Box(
@@ -885,6 +887,7 @@ private fun MainRoot(
                 LiquidGlassBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
+                        .hiddenFromReaders(popupStack.isNotEmpty())
                         .then(sheetBackdropMod)
                         .graphicsLayer {
                             val modalS = 1f - 0.042f * safeBackdrop
@@ -1381,7 +1384,7 @@ private fun MainRoot(
                                     val amtStr = java.math.BigDecimal.valueOf(item.raw.amount, 2).stripTrailingZeros().toPlainString()
                                     openQuickAdd(
                                         mode = "Expense",
-                                        merchant = item.raw.merchant.orEmpty(),
+                                        merchant = com.enwei.ledgerly.data.TxnLabels.merchantOf(item.raw).orEmpty(),
                                         amount = amtStr,
                                         currency = item.raw.currency.takeIf { !it.equals(state.settings.baseCurrency, ignoreCase = true) }.orEmpty(),
                                         catMain = item.categoryMain,
@@ -1673,20 +1676,6 @@ private fun MainRoot(
                             }
                         },
                         onClose = popPopup,
-                        onRepeatAsNew = if (q.editTxId != null) {
-                            {
-                                popPopup()
-                                openQuickAdd(
-                                    mode = q.mode,
-                                    merchant = q.merchant,
-                                    amount = q.amount,
-                                    catMain = q.catMain,
-                                    catSub = q.catSub,
-                                    accountName = q.accountName,
-                                    note = q.note,
-                                )
-                            }
-                        } else null,
                         )
                     }
                 }
@@ -2013,3 +2002,7 @@ private fun MainRoot(
     }
     }
 }
+
+/** 被蓋住的內容不讓朗讀工具讀到或點到 */
+private fun Modifier.hiddenFromReaders(hidden: Boolean): Modifier =
+    if (hidden) this.clearAndSetSemantics {} else this

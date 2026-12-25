@@ -575,10 +575,13 @@ fun LedgerlyTileMap(
             if (maxLat - minLat > 0.0003 || maxLon - minLon > 0.0003) {
                 val bounds = LatLngBounds.Builder().includes(pts).build()
                 val padH = (sizePx.width * 0.14f).roundToInt().coerceIn(32, 120)
+                // 右側留給店名文字，左側留給放大縮小鈕，店家才不會被壓住
+                val padLeft = (sizePx.width * (if (showControls) 0.18f else 0.14f)).roundToInt()
+                val padRight = (sizePx.width * (if (showControls) 0.26f else 0.14f)).roundToInt()
                 val padTop = (sizePx.height * 0.24f).roundToInt().coerceIn(48, 120)
                 val padBottom = (sizePx.height * 0.16f).roundToInt().coerceIn(32, 100)
                 val cam = runCatching {
-                    map.getCameraForLatLngBounds(bounds, intArrayOf(padH, padTop, padH, padBottom))
+                    map.getCameraForLatLngBounds(bounds, intArrayOf(padLeft, padTop, padRight, padBottom))
                 }.getOrNull()
                 val camTarget = cam?.target?.let { safeLatLng(it.latitude, it.longitude) }
                 if (cam != null && camTarget != null && cam.zoom.isFinite()) {
@@ -855,7 +858,8 @@ fun LedgerlyTileMap(
         if (showControls && interactive) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    // 放左下：右側有店名文字，單手也按得到
+                    .align(Alignment.BottomStart)
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -866,7 +870,7 @@ fun LedgerlyTileMap(
                         border = BorderStroke(0.75.dp, com.enwei.ledgerly.ui.effects.glassEdgeBrush(dark)),
                         shadowElevation = 2.dp,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .pressableScale(
                                 pressedScale = 0.90f,
                                 shape = CircleShape,
