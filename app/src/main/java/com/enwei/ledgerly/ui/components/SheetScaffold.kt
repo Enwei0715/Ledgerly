@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -428,6 +429,8 @@ fun SheetScaffold(
     heightFraction: Float = UNIFIED_SHEET_HEIGHT_FRACTION,
     wrapContentHeight: Boolean = false,
     overlayActive: Boolean = false,
+    /** 小選單設 false：內容保持清楚，邊選邊看得到變化 */
+    overlayBlur: Boolean = true,
     onOverlayDismiss: (() -> Unit)? = null,
     showBackButton: Boolean = false,
     isPushScreen: Boolean = false,
@@ -443,7 +446,10 @@ fun SheetScaffold(
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 76.dp.toPx() }
+    var sheetHeightPx by remember { mutableFloatStateOf(0f) }
+    val dismissThresholdPx = PullToClose.thresholdPx(sheetHeightPx, density.density)
+    val closeScope = androidx.compose.runtime.rememberCoroutineScope()
+    var slidingOut by remember { mutableStateOf(false) }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -451,8 +457,22 @@ fun SheetScaffold(
 
     val latestOnClose by rememberUpdatedState(onClose)
 
+    // 拉過門檻放開：先順著往下滑出畫面，再真正關閉
     fun dismissNow(fromDrag: Boolean = false) {
-        latestOnClose()
+        if (slidingOut) return
+        if (!fromDrag) {
+            latestOnClose()
+            return
+        }
+        slidingOut = true
+        dragOffsetY = sheetHeightPx * 1.1f / PullToClose.FOLLOW
+        closeScope.launch {
+            kotlinx.coroutines.delay(PullToClose.EXIT_MS.toLong())
+            latestOnClose()
+            kotlinx.coroutines.delay(400)
+            slidingOut = false
+            dragOffsetY = 0f
+        }
     }
 
     BackHandler(onBack = { dismissNow() })
@@ -471,15 +491,15 @@ fun SheetScaffold(
         }
     }
 
-    val allowPullClose = pullToCloseEnabled && !overlayActive
+    val allowPullClose = pullToCloseEnabled && !overlayActive && !slidingOut
     val latestAllowPullClose by rememberUpdatedState(allowPullClose)
     LaunchedEffect(allowPullClose) {
-        if (!allowPullClose && (dragOffsetY > 0f || isDragging)) {
+        if (!allowPullClose && !slidingOut && (dragOffsetY > 0f || isDragging)) {
             isDragging = false
             dragOffsetY = 0f
         }
     }
-    val deadzonePx = with(density) { 6.dp.toPx() }
+    val deadzonePx = with(density) { PullToClose.DEAD_ZONE.toPx() }
     val pullDismissNestedConnection = remember(dismissThresholdPx, deadzonePx) {
         var pendingPullPx = 0f
         object : NestedScrollConnection {
@@ -493,7 +513,7 @@ fun SheetScaffold(
                         return Offset(0f, dragOffsetY - prev)
                     } else if (available.y > 0f) {
                         isDragging = true
-                        dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                        dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
                         return Offset(0f, available.y)
                     }
                 }
@@ -512,11 +532,11 @@ fun SheetScaffold(
                             return Offset(0f, available.y * 0.15f)
                         }
                         isDragging = true
-                        dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx) * 1.15f).coerceAtLeast(0f)
+                        dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx)).coerceAtLeast(0f)
                         return Offset(0f, available.y)
                     }
                     isDragging = true
-                    dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                    dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
@@ -524,7 +544,7 @@ fun SheetScaffold(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 pendingPullPx = 0f
-                if (latestAllowPullClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
                     isDragging = false
                     dismissNow(fromDrag = true)
                     return available
@@ -534,10 +554,10 @@ fun SheetScaffold(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 pendingPullPx = 0f
-                if (latestAllowPullClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                if (latestAllowPullClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
                     isDragging = false
                     dismissNow(fromDrag = true)
-                } else {
+                } else if (!slidingOut) {
                     isDragging = false
                     dragOffsetY = 0f
                 }
@@ -547,7 +567,7 @@ fun SheetScaffold(
     }
 
     val overlayBlurFraction by animateFloatAsState(
-        targetValue = if (overlayActive) 1f else 0f,
+        targetValue = if (overlayActive && overlayBlur) 1f else 0f,
         animationSpec = tween(durationMillis = 220),
         label = "sheet_overlay_blur",
     )
@@ -565,6 +585,8 @@ fun SheetScaffold(
             targetValue = dragOffsetY,
             animationSpec = if (isDragging) {
                 snap()
+            } else if (slidingOut) {
+                tween(PullToClose.EXIT_MS, easing = FastOutLinearInEasing)
             } else {
                 spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
             },
@@ -573,8 +595,7 @@ fun SheetScaffold(
 
         val collapseProgress = (animatedOffsetY / (fullHeightPx * 0.42f)).coerceIn(0f, 1f)
         val sheetScale = 1f - (collapseProgress * 0.085f)
-        val baseCorner = if (isPushScreen) 0f else 28f
-        val sheetCornerDp = (baseCorner + collapseProgress * 14f).dp
+        val sheetCornerDp = (if (isPushScreen) 28f * (animatedOffsetY / with(density) { 40.dp.toPx() }).coerceIn(0f, 1f) else 28f + collapseProgress * 14f).dp
         val resolvedHeightFraction = if (isPushScreen) 1f else heightFraction
 
         // Tap above modal sheet (scrim handled cleanly by MainActivity backdrop) dismisses
@@ -591,50 +612,18 @@ fun SheetScaffold(
         }
 
         // Live gesture feedback pill only while pulling down
-        AnimatedVisibility(
-            visible = isDragging && dragOffsetY > 24f,
-            enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
-            exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+        // 整頁介面要先讓開標題列，提示才不會蓋在標題上
+        val hintAtPx = with(density) { (if (isPushScreen) 56.dp else 24.dp).toPx() }
+        PullToCloseHint(
+            visible = isDragging && dragOffsetY > hintAtPx,
+            past = crossedThreshold,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 18.dp)
+                .padding(top = 6.dp)
                 .zIndex(30f),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = if (crossedThreshold) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f),
-                border = BorderStroke(
-                    0.65.dp,
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            if (crossedThreshold) ext.brandLime.copy(alpha = 0.75f) else Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.65f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-                shadowElevation = 8.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = if (crossedThreshold) ext.brandLime else colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (crossedThreshold) strings.releaseToClose else strings.pullToClose,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (crossedThreshold) ext.brandLime else colors.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
+        )
+        if (isPushScreen) PullToClose.ReportPagePull(dragOffsetY > 0f && !slidingOut)
 
         val useWrapHeight = wrapContentHeight && !isPushScreen
         val sizeModifier = if (useWrapHeight) {
@@ -651,7 +640,8 @@ fun SheetScaffold(
         }
 
         val sheetContainerModifier = sizeModifier
-            .offset { IntOffset(0, (animatedOffsetY * 0.58f).roundToInt()) }
+            .onSizeChanged { sheetHeightPx = it.height.toFloat() }
+            .offset { IntOffset(0, (animatedOffsetY * PullToClose.FOLLOW).roundToInt()) }
             .graphicsLayer {
                 scaleX = sheetScale
                 scaleY = sheetScale
@@ -671,7 +661,7 @@ fun SheetScaffold(
                         if (latestAllowPullClose && !change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                             change.consume()
                             isDragging = true
-                            dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                            dragOffsetY = (dragOffsetY + overSlop.y).coerceAtLeast(0f)
                         }
                     }
                     if (dragStart != null && isDragging) {
@@ -679,7 +669,7 @@ fun SheetScaffold(
                             if (!change.isConsumed) {
                                 val dy = change.positionChange().y
                                 change.consume()
-                                dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                                dragOffsetY = (dragOffsetY + dy).coerceAtLeast(0f)
                             }
                         }
                         isDragging = false
@@ -784,7 +774,7 @@ fun SheetScaffold(
                                             if (latestAllowPullClose && !change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                                 change.consume()
                                                 isDragging = true
-                                                dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                                                dragOffsetY = (dragOffsetY + overSlop.y).coerceAtLeast(0f)
                                             }
                                         }
                                         if (dragStart != null && isDragging) {
@@ -792,7 +782,7 @@ fun SheetScaffold(
                                                 if (!change.isConsumed) {
                                                     val dy = change.positionChange().y
                                                     change.consume()
-                                                    dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                                                    dragOffsetY = (dragOffsetY + dy).coerceAtLeast(0f)
                                                 }
                                             }
                                             isDragging = false
@@ -1044,8 +1034,7 @@ fun GlassModalHostOverlay(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val fitHeight = (maxHeight - statusTop - 12.dp).coerceAtLeast(160.dp)
         val slideEnterPx = with(density) { 48.dp.toPx() }
-        val dismissThresholdPx = with(density) { 76.dp.toPx() }
-        val deadzonePx = with(density) { 6.dp.toPx() }
+        val deadzonePx = with(density) { PullToClose.DEAD_ZONE.toPx() }
 
         host.entries.forEachIndexed { index, entry ->
             key(entry.id) {
@@ -1091,7 +1080,26 @@ fun GlassModalHostOverlay(
                             var isDragging by remember { mutableStateOf(false) }
                             var crossedThreshold by remember { mutableStateOf(false) }
                             val latestDismiss by rememberUpdatedState(entry.onDismissRequest)
-                            val latestDragToClose by rememberUpdatedState(kind.dragToClose)
+                            var sheetHeightPx by remember { mutableFloatStateOf(0f) }
+                            val dismissThresholdPx = PullToClose.thresholdPx(sheetHeightPx, density.density)
+                            val closeScope = androidx.compose.runtime.rememberCoroutineScope()
+                            var slidingOut by remember { mutableStateOf(false) }
+                            val latestDragToClose by rememberUpdatedState(kind.dragToClose && !slidingOut)
+                            // 拉過門檻放開：先順著往下滑出畫面，再真正關閉
+                            fun slideOut() {
+                                if (slidingOut) return
+                                slidingOut = true
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                                dragOffsetY = sheetHeightPx * 1.1f / PullToClose.FOLLOW
+                                closeScope.launch {
+                                    kotlinx.coroutines.delay(PullToClose.EXIT_MS.toLong())
+                                    latestDismiss()
+                                    kotlinx.coroutines.delay(400)
+                                    slidingOut = false
+                                    dragOffsetY = 0f
+                                }
+                            }
 
                             LaunchedEffect(dragOffsetY, isDragging) {
                                 if (isDragging) {
@@ -1109,7 +1117,7 @@ fun GlassModalHostOverlay(
 
                             val animatedDragY by animateFloatAsState(
                                 targetValue = dragOffsetY,
-                                animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                                animationSpec = if (isDragging) snap() else if (slidingOut) tween(PullToClose.EXIT_MS, easing = FastOutLinearInEasing) else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
                                 label = "portal_sheet_drag_${entry.id}",
                             )
 
@@ -1126,7 +1134,7 @@ fun GlassModalHostOverlay(
                                                 return Offset(0f, dragOffsetY - prev)
                                             } else if (available.y > 0f) {
                                                 isDragging = true
-                                                dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                                                dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
                                                 return Offset(0f, available.y)
                                             }
                                         }
@@ -1145,11 +1153,11 @@ fun GlassModalHostOverlay(
                                                     return Offset(0f, available.y * 0.15f)
                                                 }
                                                 isDragging = true
-                                                dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx) * 1.15f).coerceAtLeast(0f)
+                                                dragOffsetY = (dragOffsetY + (pendingPullPx - deadzonePx)).coerceAtLeast(0f)
                                                 return Offset(0f, available.y)
                                             }
                                             isDragging = true
-                                            dragOffsetY = (dragOffsetY + available.y * 1.15f).coerceAtLeast(0f)
+                                            dragOffsetY = (dragOffsetY + available.y).coerceAtLeast(0f)
                                             return Offset(0f, available.y)
                                         }
                                         return Offset.Zero
@@ -1157,11 +1165,9 @@ fun GlassModalHostOverlay(
 
                                     override suspend fun onPreFling(available: Velocity): Velocity {
                                         pendingPullPx = 0f
-                                        if (latestDragToClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
                                             isDragging = false
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            latestDismiss()
+                                            slideOut()
                                             return available
                                         }
                                         return Velocity.Zero
@@ -1169,12 +1175,10 @@ fun GlassModalHostOverlay(
 
                                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                                         pendingPullPx = 0f
-                                        if (latestDragToClose && (dragOffsetY > dismissThresholdPx || (dragOffsetY > 36f && available.y > 600f))) {
+                                        if (latestDragToClose && PullToClose.shouldClose(dragOffsetY, dismissThresholdPx, available.y)) {
                                             isDragging = false
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            latestDismiss()
-                                        } else {
+                                            slideOut()
+                                        } else if (!slidingOut) {
                                             isDragging = false
                                             dragOffsetY = 0f
                                         }
@@ -1187,10 +1191,10 @@ fun GlassModalHostOverlay(
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     val dragStart = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
-                                        if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
+                                        if (latestDragToClose && !change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                             change.consume()
                                             isDragging = true
-                                            dragOffsetY = (dragOffsetY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                                            dragOffsetY = (dragOffsetY + overSlop.y).coerceAtLeast(0f)
                                         }
                                     }
                                     if (dragStart != null && isDragging) {
@@ -1198,14 +1202,12 @@ fun GlassModalHostOverlay(
                                             if (!change.isConsumed) {
                                                 val dy = change.positionChange().y
                                                 change.consume()
-                                                dragOffsetY = (dragOffsetY + dy * 1.25f).coerceAtLeast(0f)
+                                                dragOffsetY = (dragOffsetY + dy).coerceAtLeast(0f)
                                             }
                                         }
                                         isDragging = false
                                         if (dragOffsetY > dismissThresholdPx) {
-                                            focusManager.clearFocus(force = true)
-                                            keyboard?.hide()
-                                            latestDismiss()
+                                            slideOut()
                                         } else {
                                             dragOffsetY = 0f
                                         }
@@ -1214,44 +1216,15 @@ fun GlassModalHostOverlay(
                             }
 
                             // Floating pull-to-close hint matching SheetScaffold / 待審核
-                            AnimatedVisibility(
+                            PullToCloseHint(
                                 visible = kind.dragToClose && isDragging && dragOffsetY > 24f,
-                                enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
-                                exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+                                past = crossedThreshold,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .statusBarsPadding()
-                                    .padding(top = 14.dp)
+                                    .padding(top = 6.dp)
                                     .zIndex(30f),
-                            ) {
-                                val accent = if (ext.isDark) ext.brandLime else ext.brandForest
-                                val onAccent = if (ext.isDark) ext.brandForest else Color.White
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (crossedThreshold) accent else (if (ext.isDark) colors.surfaceContainerHigh.copy(alpha = 0.96f) else colors.background.copy(alpha = 0.97f)),
-                                    border = BorderStroke(0.65.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (ext.isDark) 0.20f else 0.72f), Color.Transparent))),
-                                    shadowElevation = 8.dp,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = null,
-                                            tint = if (crossedThreshold) onAccent else colors.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = if (crossedThreshold) strings.releaseToClose else strings.pullToClose,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (crossedThreshold) onAccent else colors.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            )
 
                             val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                             val imeBottomPx = WindowInsets.ime.getBottom(density)
@@ -1269,7 +1242,8 @@ fun GlassModalHostOverlay(
                                     .fillMaxWidth()
                                     .imePadding()
                                     .heightIn(max = fitHeight)
-                                    .offset { IntOffset(0, (animatedDragY * 0.65f + (1f - enterAnim.value) * slideEnterPx).roundToInt()) }
+                                    .onSizeChanged { sheetHeightPx = it.height.toFloat() }
+                                    .offset { IntOffset(0, (animatedDragY * PullToClose.FOLLOW + (1f - enterAnim.value) * slideEnterPx).roundToInt()) }
                                     .graphicsLayer { alpha = enterAnim.value }
                                     .then(if (kind.dragToClose) Modifier.nestedScroll(pullNestedConn) else Modifier)
                                     .clickable(

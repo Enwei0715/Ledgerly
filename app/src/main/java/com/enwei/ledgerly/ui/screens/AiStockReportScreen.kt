@@ -1,5 +1,7 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.enwei.ledgerly.ui.components.hideBehindPinned
 import com.enwei.ledgerly.ui.components.FitText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -164,6 +166,40 @@ fun AiStockReportScreen(
         },
     ) {
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val chipDensity = androidx.compose.ui.platform.LocalDensity.current
+        // 新聞很長：主題篩選滑到頂端後固定在上面，隨時可以換主題
+        val chipsPinned by remember(listState) {
+            androidx.compose.runtime.derivedStateOf {
+                val info = listState.layoutInfo
+                val row = info.visibleItemsInfo.firstOrNull { it.key == ThemeRowKey }
+                if (row != null) row.offset + row.size - ThemeChipsHeight.value * chipDensity.density <= info.viewportStartOffset
+                else info.visibleItemsInfo.isNotEmpty() && info.visibleItemsInfo.last().index == info.totalItemsCount - 1 && listState.firstVisibleItemIndex > 0
+            }
+        }
+        val themeChips: @Composable () -> Unit = {
+            com.enwei.ledgerly.ui.components.ScrollHintRow(
+                modifier = Modifier
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(end = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                item {
+                    GlassFilterPill(
+                        label = strings.allLabel,
+                        selected = selectedTheme.isBlank(),
+                        onClick = { selectedTheme = "" },
+                    )
+                }
+                items(themes) { theme ->
+                    GlassFilterPill(
+                        label = com.enwei.ledgerly.ui.tr(theme),
+                        selected = selectedTheme == theme,
+                        onClick = { selectedTheme = if (selectedTheme == theme) "" else theme },
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -175,7 +211,8 @@ fun AiStockReportScreen(
                     bottomFade = 24.dp,
                     fadeTop = listState.canScrollBackward,
                     fadeBottom = listState.canScrollForward,
-                ),
+                )
+                .hideBehindPinned { if (chipsPinned) (ThemeChipsHeight + 4.dp).toPx() else 0f },
             contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -260,15 +297,14 @@ fun AiStockReportScreen(
                                     .map { it.trim() }
                                     .filter { it.isNotEmpty() && !rawText.contains(it) }
                                     .take(4)
-                                (summaryPts + extraPts).distinct().take(6)
+                                com.enwei.ledgerly.ui.components.distinctPoints(summaryPts + extraPts).take(6)
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 bullets.forEach { sentence ->
-                                    Text(
-                                        text = "• $sentence",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("•", style = MaterialTheme.typography.bodyMedium, color = accentPrimary)
+                                        Text(sentence, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                    }
                                 }
                             }
 
@@ -601,7 +637,7 @@ fun AiStockReportScreen(
             }
 
             // Theme Radar Header & Pills
-            item {
+            item(key = ThemeRowKey) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = strings.newsThemeRadar,
@@ -609,27 +645,9 @@ fun AiStockReportScreen(
                         color = colors.onSurface,
                     )
                     if (themes.isNotEmpty()) {
-                        com.enwei.ledgerly.ui.components.ScrollHintRow(
-                            modifier = Modifier
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(end = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            item {
-                                GlassFilterPill(
-                                    label = strings.allLabel,
-                                    selected = selectedTheme.isBlank(),
-                                    onClick = { selectedTheme = "" },
-                                )
-                            }
-                            items(themes) { theme ->
-                                GlassFilterPill(
-                                    label = theme,
-                                    selected = selectedTheme == theme,
-                                    onClick = { selectedTheme = if (selectedTheme == theme) "" else theme },
-                                )
-                            }
-                        }
+                        Box(
+                            Modifier.graphicsLayer { alpha = if (chipsPinned) 0f else 1f },
+                        ) { themeChips() }
                     }
                 }
             }
@@ -677,11 +695,7 @@ fun AiStockReportScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = item.source,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.secondary,
-                                        )
+                                        com.enwei.ledgerly.ui.components.NewsSourceLine(item.source, item.epochSec, colors.secondary)
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -753,6 +767,8 @@ fun AiStockReportScreen(
                 }
             }
         }
+            if (chipsPinned) themeChips()
+        }
     }
 
     inspectedNews?.let { article ->
@@ -763,3 +779,6 @@ fun AiStockReportScreen(
         )
     }
 }
+
+private const val ThemeRowKey = "news_theme_row"
+private val ThemeChipsHeight = 32.dp

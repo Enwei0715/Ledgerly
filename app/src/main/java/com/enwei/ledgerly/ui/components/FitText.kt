@@ -50,8 +50,7 @@ fun FitText(
             .layout { measurable, constraints ->
                 // 縮字後仍保留原本的高度，同一排的卡片與列表列高才會一致
                 val p = measurable.measure(constraints)
-                if (p.height > fullHeight) fullHeight = p.height
-                val h = fullHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+                val h = maxOf(p.height, fullHeight).coerceIn(constraints.minHeight, constraints.maxHeight)
                 val dy = (h - p.height) / 2
                 layout(p.width, h, mapOf(FirstBaseline to p[FirstBaseline] + dy, LastBaseline to p[LastBaseline] + dy)) { p.place(0, dy) }
             }
@@ -64,6 +63,8 @@ fun FitText(
         overflow = TextOverflow.Ellipsis,
         textAlign = textAlign,
         onTextLayout = { result ->
+            // 只記真正排版後的文字高度；在 layout 裡記會混進量測用的假高度，把卡片撐得很長
+            fullHeight = maxOf(fullHeight, kotlin.math.ceil(result.multiParagraph.height).toInt())
             val size = fitted.fontSize
             // 有「…」時文字寬度會等於可用寬度，didOverflowWidth 永遠是 false，要另外看有沒有被省略
             val cut = result.didOverflowWidth || (result.lineCount > 0 && result.isLineEllipsized(0))

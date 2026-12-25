@@ -239,6 +239,10 @@ fun AccountDetailScreen(
         }
     }
 
+    // 這裡算的是這個帳戶進出的錢，包含轉帳和往來，和首頁的「收入／支出」不是同一件事
+    val flowInLabel = strings.tr("流入", "Money in", "入金")
+    val flowOutLabel = strings.tr("流出", "Money out", "出金")
+
     val visibleAccTxns = remember(periodAccountTxns, allAccountTxns, selectedBarYm, filterKind) {
         val base = if (selectedBarYm != null) {
             val ymPrefix = selectedBarYm.toString()
@@ -900,8 +904,8 @@ fun AccountDetailScreen(
                                 // Income / Expense summary tiles (reflect selected period)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(
-                                        Triple(strings.income, periodInflow, accentPrimary),
-                                        Triple(strings.expense, -periodOutflow, colors.error),
+                                        Triple(flowInLabel, periodInflow, accentPrimary),
+                                        Triple(flowOutLabel, -periodOutflow, colors.error),
                                     ).forEach { (label, amt, dot) ->
                                         Column(
                                             modifier = Modifier
@@ -987,11 +991,11 @@ fun AccountDetailScreen(
                                             ) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Box(Modifier.size(6.dp).clip(CircleShape).background(accentPrimary))
-                                                    Text(strings.income, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.onSurfaceVariant)
+                                                    Text(flowInLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.onSurfaceVariant)
                                                 }
                                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Box(Modifier.size(6.dp).clip(CircleShape).background(colors.error))
-                                                    Text(strings.expense, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.onSurfaceVariant)
+                                                    Text(flowOutLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.onSurfaceVariant)
                                                 }
                                             }
                                         }
@@ -1181,7 +1185,8 @@ fun AccountDetailScreen(
                         "EXPENSE" to strings.expense,
                         "INCOME" to strings.income,
                         "TRANSFER" to strings.transfer,
-                    )
+                        "IOU" to strings.iou,
+                    ).filter { (kind, _) -> kind != "IOU" || filterKind == "IOU" || periodAccountTxns.any { it.kind == "IOU" } }
                     ScrollHintRow(
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

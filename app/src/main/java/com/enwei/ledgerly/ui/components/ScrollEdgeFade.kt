@@ -333,3 +333,17 @@ fun Modifier.verticalScrollbar(
         )
     }
 }
+
+/** 固定列後面不顯示滑過去的內容：頂端 [cutPx] 範圍內完全看不到，邊緣淡出。需要接在 verticalEdgeFeather 後面使用 */
+fun Modifier.hideBehindPinned(cutPx: androidx.compose.ui.unit.Density.() -> Float): Modifier = drawWithContent {
+    drawContent()
+    val cut = cutPx()
+    if (cut > 0f) {
+        val end = cut + 14.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(0f to Color.Transparent, (cut / end) to Color.Transparent, 1f to Color.Black, startY = 0f, endY = end),
+            size = Size(size.width, end),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+}

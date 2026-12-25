@@ -364,12 +364,24 @@ fun SettingsScreen(
     val settingsFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val settingsKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val pullDensity = LocalDensity.current
-    val pullDismissThresholdPx = with(pullDensity) { 76.dp.toPx() }
-    val pullDeadzonePx = with(pullDensity) { 6.dp.toPx() }
+    var pageHeightPx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val pullDismissThresholdPx = com.enwei.ledgerly.ui.components.PullToClose.thresholdPx(pageHeightPx, pullDensity.density)
+    val pullScope = androidx.compose.runtime.rememberCoroutineScope()
+    var pullSlidingOut by remember { mutableStateOf(false) }
+    val pullDeadzonePx = with(pullDensity) { com.enwei.ledgerly.ui.components.PullToClose.DEAD_ZONE.toPx() }
     var pullDragY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var isPullDragging by remember { mutableStateOf(false) }
     var pullCrossed by remember { mutableStateOf(false) }
     val latestOnClose by androidx.compose.runtime.rememberUpdatedState(onClose)
+    fun pullClose(close: () -> Unit) {
+        if (pullSlidingOut) return
+        pullSlidingOut = true
+        pullDragY = pageHeightPx * 1.1f / com.enwei.ledgerly.ui.components.PullToClose.FOLLOW
+        pullScope.launch {
+            kotlinx.coroutines.delay(com.enwei.ledgerly.ui.components.PullToClose.EXIT_MS.toLong())
+            close()
+        }
+    }
     LaunchedEffect(pullDragY, isPullDragging) {
         if (isPullDragging) {
             val over = pullDragY > pullDismissThresholdPx
@@ -385,7 +397,7 @@ fun SettingsScreen(
     }
     val animatedPullY by animateFloatAsState(
         targetValue = pullDragY,
-        animationSpec = if (isPullDragging) snap() else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (isPullDragging) snap() else if (pullSlidingOut) tween(com.enwei.ledgerly.ui.components.PullToClose.EXIT_MS) else spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
         label = "settings_pull_offset",
     )
 
@@ -396,16 +408,17 @@ fun SettingsScreen(
         ) {
             val boxWidth = maxWidth
             val fullHpx = with(pullDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
+            androidx.compose.runtime.SideEffect { pageHeightPx = fullHpx }
             val pullCollapse = (animatedPullY / (fullHpx * 0.42f)).coerceIn(0f, 1f)
             val pullScale = if (onClose != null) 1f - pullCollapse * 0.085f else 1f
-            val pullCorner = if (onClose != null) (pullCollapse * 28f).dp else 0.dp
+            val pullCorner = if (onClose != null) (28f * (animatedPullY / with(pullDensity) { 40.dp.toPx() }).coerceIn(0f, 1f)).dp else 0.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
                         if (onClose != null) {
                             Modifier
-                                .offset { IntOffset(0, (animatedPullY * 0.58f).roundToInt()) }
+                                .offset { IntOffset(0, (animatedPullY * com.enwei.ledgerly.ui.components.PullToClose.FOLLOW).roundToInt()) }
                                 .graphicsLayer {
                                     scaleX = pullScale
                                     scaleY = pullScale
@@ -450,7 +463,7 @@ fun SettingsScreen(
                                             if (!change.isConsumed && overSlop.y > 0f && overSlop.y > abs(overSlop.x) * 1.5f) {
                                                 change.consume()
                                                 isPullDragging = true
-                                                pullDragY = (pullDragY + overSlop.y * 1.25f).coerceAtLeast(0f)
+                                                pullDragY = (pullDragY + overSlop.y).coerceAtLeast(0f)
                                             }
                                         }
                                         if (dragStart != null && isPullDragging) {
@@ -458,13 +471,13 @@ fun SettingsScreen(
                                                 if (!change.isConsumed) {
                                                     val dy = change.positionChange().y
                                                     change.consume()
-                                                    pullDragY = (pullDragY + dy * 1.25f).coerceAtLeast(0f)
+                                                    pullDragY = (pullDragY + dy).coerceAtLeast(0f)
                                                 }
                                             }
                                             isPullDragging = false
                                             val cb = latestOnClose
                                             if (cb != null && pullDragY > pullDismissThresholdPx) {
-                                                cb()
+                                                pullClose(cb)
                                             } else {
                                                 pullDragY = 0f
                                             }
@@ -629,7 +642,7 @@ fun SettingsScreen(
                                     return Offset(0f, pullDragY - prev)
                                 } else if (dy > 0f) {
                                     isPullDragging = true
-                                    pullDragY = (pullDragY + dy * 1.15f).coerceAtLeast(0f)
+                                    pullDragY = (pullDragY + dy).coerceAtLeast(0f)
                                     return Offset(0f, dy)
                                 }
                             }
@@ -673,11 +686,11 @@ fun SettingsScreen(
                                         return Offset(0f, dy * 0.15f)
                                     }
                                     isPullDragging = true
-                                    pullDragY = (pullDragY + (pendingPullPx - pullDeadzonePx) * 1.15f).coerceAtLeast(0f)
+                                    pullDragY = (pullDragY + (pendingPullPx - pullDeadzonePx)).coerceAtLeast(0f)
                                     return Offset(0f, dy)
                                 }
                                 isPullDragging = true
-                                pullDragY = (pullDragY + dy * 1.15f).coerceAtLeast(0f)
+                                pullDragY = (pullDragY + dy).coerceAtLeast(0f)
                                 return Offset(0f, dy)
                             }
                             return Offset.Zero
@@ -686,9 +699,9 @@ fun SettingsScreen(
                         override suspend fun onPreFling(available: Velocity): Velocity {
                             pendingPullPx = 0f
                             val cb = latestOnClose
-                            if (cb != null && (pullDragY > pullDismissThresholdPx || (pullDragY > 36f && available.y > 600f))) {
+                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx, available.y)) {
                                 isPullDragging = false
-                                cb()
+                                pullClose(cb)
                                 return available
                             }
                             return Velocity.Zero
@@ -697,12 +710,12 @@ fun SettingsScreen(
                         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                             pendingPullPx = 0f
                             val cb = latestOnClose
-                            if (cb != null && (pullDragY > pullDismissThresholdPx || (pullDragY > 36f && available.y > 600f))) {
+                            if (cb != null && com.enwei.ledgerly.ui.components.PullToClose.shouldClose(pullDragY, pullDismissThresholdPx, available.y)) {
                                 isPullDragging = false
-                                cb()
+                                pullClose(cb)
                                 return Velocity.Zero
                             }
-                            if (isPullDragging || pullDragY > 0f) {
+                            if (!pullSlidingOut && (isPullDragging || pullDragY > 0f)) {
                                 isPullDragging = false
                                 pullDragY = 0f
                             }
@@ -1985,50 +1998,16 @@ fun SettingsScreen(
             } // end pull-to-close outer Box
 
             if (onClose != null) {
-                AnimatedVisibility(
-                    visible = isPullDragging && pullDragY > 24f,
-                    enter = androidx.compose.animation.fadeIn(tween(110)) + androidx.compose.animation.scaleIn(initialScale = 0.9f, animationSpec = tween(120)),
-                    exit = androidx.compose.animation.fadeOut(tween(110)) + androidx.compose.animation.scaleOut(targetScale = 0.92f, animationSpec = tween(110)),
+                com.enwei.ledgerly.ui.components.PullToCloseHint(
+                    visible = isPullDragging && pullDragY > with(pullDensity) { 56.dp.toPx() },
+                    past = pullCrossed,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(top = 18.dp)
+                        .padding(top = 6.dp)
                         .zIndex(30f),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (pullCrossed) ext.heroCardBg.copy(alpha = 0.95f) else colors.surfaceContainerHigh.copy(alpha = 0.92f),
-                        border = BorderStroke(
-                            0.65.dp,
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    if (pullCrossed) ext.brandLime.copy(alpha = 0.75f) else Color.White.copy(alpha = if (ext.isDark) 0.18f else 0.65f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                        ),
-                        shadowElevation = 8.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = if (pullCrossed) ext.brandLime else colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = if (pullCrossed) strings.releaseToClose else strings.pullToClose,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (pullCrossed) ext.brandLime else colors.onSurfaceVariant,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
+                )
+                com.enwei.ledgerly.ui.components.PullToClose.ReportPagePull(pullDragY > 0f && !pullSlidingOut)
             }
 
             if (onClose == null) {

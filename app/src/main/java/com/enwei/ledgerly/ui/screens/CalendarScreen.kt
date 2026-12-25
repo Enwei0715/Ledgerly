@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.ui.layout.layout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -226,7 +227,7 @@ fun CalendarScreen(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 val p = collapseRaw
-                if (latestHasTx && available.y < 0f && p < 1f) {
+                if (latestHasTx && available.y < 0f && p < 1f && (p > 0.01f || listState.canScrollForward)) {
                     isCollapseDragging = true
                     val neededPx = (1f - p) * collapseRangePx
                     val consumePx = (-available.y).coerceAtMost(neededPx)
@@ -439,7 +440,7 @@ fun CalendarScreen(
                             orientation = Orientation.Vertical,
                             state = rememberDraggableState { dy ->
                                 val p = collapseRaw
-                                if (dy < 0f && latestHasTx && p < 1f) {
+                                if (dy < 0f && latestHasTx && p < 1f && (p > 0.01f || listState.canScrollForward)) {
                                     isCollapseDragging = true
                                     collapseRaw = (p - dy / collapseRangePx).coerceIn(0f, 1f)
                                 } else if (dy > 0f && p > 0f) {
@@ -482,10 +483,31 @@ fun CalendarScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 2.dp, vertical = 1.dp),
-                                    horizontalArrangement = Arrangement.End,
+                                        .padding(start = 6.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    // 這個月的合計，跟著右邊的「收支／淨額」切換
+                                    Row(
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val totals = if (netMode) {
+                                            listOf(Triple(strings.tr("本月結餘", "Net", "月の収支"), state.monthlyBalance, colors.onSurface))
+                                        } else {
+                                            listOf(
+                                                Triple(strings.expense, state.monthlyExpense, colors.error),
+                                                Triple(strings.income, state.monthlyIncome, ext.success),
+                                            )
+                                        }
+                                        totals.forEach { (label, amount, tint) ->
+                                            Column {
+                                                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp), color = colors.onSurfaceVariant, maxLines = 1)
+                                                SpoilerMoneyText(amount = amount, masked = masked, compact = true, style = MaterialTheme.typography.labelLarge.tabular, color = if (amount == 0.0) colors.onSurfaceVariant else tint)
+                                            }
+                                        }
+                                    }
                                     run {
                                         val modeIdx = if (netMode) 1 else 0
                                         val calBubbleIdx by animateFloatAsState(
@@ -801,7 +823,7 @@ fun CalendarScreen(
                     LedgerlyEmptyState(
                         icon = Icons.Rounded.CalendarToday,
                         title = strings.tr("當日尚無紀錄", "No entries on this day", "この日の記録はありません"),
-                        description = strings.tr("點選右下角 + 即可快速記帳，或點選上方有紀錄的日期檢視明細。", "Tap + to record a transaction, or pick a highlighted day above.", "右下の＋で記録するか、印のある日付を選択してください。"),
+                        description = strings.tr("想補記的話，可以用上方的「記這天」；有金額的日期都能點開看明細。", "Use Add above to fill in this day, or pick a day with an amount.", "上の「記録」から追加できます。金額のある日付を選ぶと明細が見られます。"),
                         shimmerHint = strings.tr("點選其他高亮日期可切換檢視", "Select any marked date above", "印のある日付を選択"),
                         fillHeight = false,
                         modifier = Modifier
@@ -826,9 +848,15 @@ fun CalendarScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item {
+                        // 月曆收成日期列後，這一行說的是同樣的事，跟著收掉
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .layout { m, cs ->
+                                    val pl = m.measure(cs)
+                                    val k = 1f - collapseProgress.coerceIn(0f, 1f)
+                                    layout(pl.width, (pl.height * k).toInt()) { pl.placeWithLayer(0, 0) { alpha = (k * 2f - 1f).coerceIn(0f, 1f) } }
+                                }
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -881,25 +909,29 @@ fun CalendarScreen(
                             }
                         }
                     }
-                    itemsIndexed(orderedDayTx, key = { _, tx -> tx.id }) { idx, tx ->
-                        val linkPrev = tx.splitGroupKey.isNotBlank() &&
-                            idx > 0 && orderedDayTx[idx - 1].splitGroupKey == tx.splitGroupKey
-                        val linkNext = tx.splitGroupKey.isNotBlank() &&
-                            idx < orderedDayTx.lastIndex && orderedDayTx[idx + 1].splitGroupKey == tx.splitGroupKey
-                        Column {
-                            TransactionRow(
-                                tx = tx,
-                                masked = masked,
-                                linkPrev = linkPrev,
-                                linkNext = linkNext,
-                                onClick = { onEditTransaction(tx) },
-                            )
-                            if (idx < orderedDayTx.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 52.dp),
-                                    thickness = 0.5.dp,
-                                    color = colors.outlineVariant.copy(alpha = 0.42f),
-                                )
+                    item(key = "day_card") {
+                        com.enwei.ledgerly.ui.effects.FrostedGlassCard(
+                            shape = RoundedCornerShape(22.dp),
+                            tint = glassCardTint,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                orderedDayTx.forEachIndexed { idx, tx ->
+                                    TransactionRow(
+                                        tx = tx,
+                                        masked = masked,
+                                        linkPrev = tx.splitGroupKey.isNotBlank() && idx > 0 && orderedDayTx[idx - 1].splitGroupKey == tx.splitGroupKey,
+                                        linkNext = tx.splitGroupKey.isNotBlank() && idx < orderedDayTx.lastIndex && orderedDayTx[idx + 1].splitGroupKey == tx.splitGroupKey,
+                                        onClick = { onEditTransaction(tx) },
+                                    )
+                                    if (idx < orderedDayTx.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 52.dp),
+                                            thickness = 0.5.dp,
+                                            color = colors.outlineVariant.copy(alpha = 0.42f),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

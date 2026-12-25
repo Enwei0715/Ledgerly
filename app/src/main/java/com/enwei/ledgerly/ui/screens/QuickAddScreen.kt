@@ -686,7 +686,7 @@ fun QuickAddScreen(
     val curSymbol = symbolOf(selectedCurrency)
 
     val scope = rememberCoroutineScope()
-    val dismissThresholdPx = with(density) { 124.dp.toPx() }
+    val dismissThresholdPx = com.enwei.ledgerly.ui.components.PullToClose.thresholdPx(0f, density.density)
     var pullOffsetY by remember { mutableFloatStateOf(0f) }
     var isPullingDown by remember { mutableStateOf(false) }
     var crossedDismissThreshold by remember { mutableStateOf(false) }

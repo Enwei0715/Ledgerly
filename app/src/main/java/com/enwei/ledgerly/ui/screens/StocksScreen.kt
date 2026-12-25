@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.lifecycle.repeatOnLifecycle
 import com.enwei.ledgerly.ui.components.FitText
 import android.content.Intent
 import android.net.Uri
@@ -181,7 +182,7 @@ fun StocksScreen(
     onAddHolding: (com.enwei.ledgerly.ui.TradeDraft) -> Unit,
     onToggleWatchlist: (ticker: String) -> Unit,
     onSyncNews: () -> Unit,
-    onAutoRefreshQuotes: () -> Unit = onSyncNews,
+    onAutoRefreshQuotes: (first: Boolean) -> Unit = {},
     onSaveFeeSettings: (feeDiscount: Double, minFee: Double, oddLotMinFee: Double) -> Unit = { _, _, _ -> },
     onImportCsv: (android.net.Uri, (String) -> Unit) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
@@ -199,15 +200,14 @@ fun StocksScreen(
     val masked = state.settings.privacyMask
     val isZh = strings.locale == AppLocale.ZH_TW_TWD
 
-    LaunchedEffect(Unit) {
-        val stale = System.currentTimeMillis() - state.newsData.lastSyncMs > 60_000L
-        if (stale && !state.isSyncing) {
-            onAutoRefreshQuotes()
-        }
-        while (true) {
-            delay(60_000L)
-            if (!state.isSyncing) {
-                onAutoRefreshQuotes()
+    // 只有這一頁真的在畫面上時才自動更新；切到別的 App 就停
+    val refreshOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(refreshOwner) {
+        refreshOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            onAutoRefreshQuotes(true)
+            while (true) {
+                delay(60_000L)
+                onAutoRefreshQuotes(false)
             }
         }
     }
@@ -719,6 +719,10 @@ fun StocksScreen(
                             }
                         }
 
+                        // 今日損益＝市值和用昨收算的市值相差多少
+                        val dayGain = remember(state.holdings) {
+                            state.holdings.sumOf { dayChangeOf(it.marketValue, it.changePct) }.let { Math.round(it).toDouble() }
+                        }
                         // Equal-width centered inner glass tiles matching Assets Net Worth card
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -749,6 +753,35 @@ fun StocksScreen(
                                         masked = masked,
                                         style = MaterialTheme.typography.bodyMedium.tabular,
                                         color = colors.onSurface,
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
+                                border = BorderStroke(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = strings.tr("今日損益", "Today", "本日損益"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                    SpoilerMoneyText(
+                                        amount = dayGain,
+                                        signed = true,
+                                        masked = masked,
+                                        style = MaterialTheme.typography.bodyMedium.tabular,
+                                        color = if (dayGain > 0.5) ext.stockGain else if (dayGain < -0.5) ext.stockLoss else colors.onSurface,
                                     )
                                 }
                             }
@@ -1326,6 +1359,7 @@ fun StocksScreen(
                         .onGloballyPositioned { if (selectedTab == 2) searchCoords[2] = it }
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(top = 6.dp)
                         .nestedScroll(stocksNestedScroll)
                         .verticalScrollbar(listState)
                         .verticalEdgeFeather(
@@ -1338,7 +1372,7 @@ fun StocksScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 10.dp, bottom = listBottomPad),
+                        contentPadding = PaddingValues(start = hPad, end = hPad, top = 4.dp, bottom = listBottomPad),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         when (selectedTab) {
@@ -1567,19 +1601,14 @@ fun StocksScreen(
                                     }
                                     items(filteredNews.take(newsShown), key = { it.id }) { item ->
                                         val publishedStr = remember(item.epochSec) {
-                                            if (item.epochSec > 0L) {
-                                                java.time.Instant.ofEpochSecond(item.epochSec)
-                                                    .atZone(java.time.ZoneId.systemDefault())
-                                                    .toLocalDate()
-                                                    .toString()
-                                            } else ""
+                                            com.enwei.ledgerly.ui.components.newsTimeText(item.epochSec, strings)
                                         }
                                         val bodyPreview = item.note.ifBlank { item.content }
                                         val srcLabel = item.source.ifBlank { if (item.local) "TW" else "Global" }
                                         val metaLine = buildString {
                                             append(srcLabel)
                                             if (item.theme.isNotBlank()) append("  ${com.enwei.ledgerly.ui.tr(item.theme)}")
-                                            if (publishedStr.isNotBlank()) append("  ${com.enwei.ledgerly.ui.components.shortDate(publishedStr, strings)}")
+                                            if (publishedStr.isNotBlank()) append("  $publishedStr")
                                         }
                                         LiquidGlassSurface(
                                             shape = RoundedCornerShape(20.dp),
@@ -2148,14 +2177,24 @@ private fun StockHoldingCard(
                         style = MaterialTheme.typography.titleSmall.tabular,
                         color = colors.onSurface,
                     )
-                    SpoilerText(
-                        text = String.format("%+.1f%%", stock.unrealizedPct),
-                        masked = masked,
-                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
-                        color = gainColor,
-                        contentAlignment = Alignment.CenterEnd,
-                        moteColor = gainColor.copy(alpha = 0.88f),
-                    )
+                    // 現價與今日漲跌：看持股時最先想知道的
+                    if (stock.price > 0.0) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price),
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = String.format("%+.2f%%", stock.changePct),
+                            style = MaterialTheme.typography.labelSmall.tabular,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (stock.changePct > 0.0) ext.stockGain else if (stock.changePct < 0.0) ext.stockLoss else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
 
@@ -2198,13 +2237,23 @@ private fun StockHoldingCard(
                         )
                     }
                 }
-                SpoilerMoneyText(
-                    amount = stock.unrealized,
-                    signed = true,
-                    masked = masked,
-                    style = MaterialTheme.typography.labelSmall.tabular,
-                    color = gainColor,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpoilerMoneyText(
+                        amount = stock.unrealized,
+                        signed = true,
+                        masked = masked,
+                        style = MaterialTheme.typography.labelSmall.tabular,
+                        color = gainColor,
+                    )
+                    SpoilerText(
+                        text = String.format("(%+.1f%%)", stock.unrealizedPct),
+                        masked = masked,
+                        style = MaterialTheme.typography.labelSmall.tabular,
+                        color = gainColor,
+                        contentAlignment = Alignment.CenterEnd,
+                        moteColor = gainColor.copy(alpha = 0.88f),
+                    )
+                }
             }
         }
     }
@@ -2311,6 +2360,10 @@ internal fun stockPriceText(stock: UiStock, strings: com.enwei.ledgerly.ui.theme
     com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price)
 
 /** 走勢線的顏色跟著線本身的漲跌（近一個月），不用當天漲跌，才不會往上走卻是跌的顏色 */
+/** 由現在市值和當日漲跌幅，反推當日增減的金額 */
+internal fun dayChangeOf(marketValue: Double, changePct: Double): Double =
+    if (changePct <= -100.0) 0.0 else marketValue - marketValue / (1.0 + changePct / 100.0)
+
 internal fun sparkColor(points: List<Float>, gain: Color, loss: Color): Color =
     if (points.size < 2 || points.last() >= points.first()) gain else loss
 

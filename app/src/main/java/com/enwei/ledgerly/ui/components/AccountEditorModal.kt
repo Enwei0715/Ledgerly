@@ -1,6 +1,5 @@
 package com.enwei.ledgerly.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +31,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
@@ -307,8 +308,9 @@ fun AccountEditorModal(
                 }
             }
             val formScroll = rememberScrollState()
+            var formViewportPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             // 新增時表單高度固定：切換帳戶類型時，標題與類型按鈕留在原位不會跳動
-            Box(Modifier.fillMaxWidth().weight(1f, fill = false).then(if (isEditMode) Modifier else Modifier.height(466.dp))) {
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false).then(if (isEditMode) Modifier else Modifier.height(430.dp)).onSizeChanged { formViewportPx = it.height }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -324,11 +326,12 @@ fun AccountEditorModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
 
-                AnimatedContent(
-                    targetState = selectedType,
-                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
-                    label = "account_editor_fields",
-                ) { curType ->
+                // 直接換成新類型的欄位：不做交疊淡入，切換途中不會重疊或被切掉
+                val curType = selectedType
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FillLast(
+                        minHeight = if (isEditMode) 0 else formViewportPx - with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() },
+                        top = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (curType) {
                             AccountType.CREDIT_CARD -> {
@@ -589,16 +592,22 @@ fun AccountEditorModal(
                             else -> Unit
                         }
                         currencyChips()
-                        FormGroup {
-                        AccountFormField(
-                            label = strings.tr("備註", "Notes", "メモ"),
-                            value = description,
-                            onValueChange = { description = it },
-                            placeholder = optional,
-                            isDark = ext.isDark,
-                        )
-
-                        if (isEditMode) {
+                    }
+                        },
+                        // 新增時欄位較少的類型，由備註欄補滿剩下的空間，按鈕上方不會空一大塊
+                        last = {
+                            AccountFormField(
+                                label = strings.tr("備註", "Notes", "メモ"),
+                                value = description,
+                                onValueChange = { description = it },
+                                placeholder = optional,
+                                isDark = ext.isDark,
+                                fillHeight = !isEditMode,
+                            )
+                        },
+                    )
+                    if (isEditMode) FormGroup {
+                        run {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -635,9 +644,7 @@ fun AccountEditorModal(
                             }
 
                         }
-                        }
                     }
-                    Spacer(Modifier.height(14.dp))
                 }
                 // 刪除放在表單最底、灰色小字：要捲到最下面才看得到，不會誤按
                 if (isEditMode && state.accounts.size > 1) {
@@ -775,6 +782,25 @@ fun AccountEditorModal(
 }
 
 /** 表單的一組欄位：直接放在面板上，不再多疊一層卡片 */
+/** 上面照內容高度，最後一個欄位補滿到 [minHeight]（px）；內容本來就比較長時維持最小高度 */
+@Composable
+private fun FillLast(minHeight: Int, top: @Composable () -> Unit, last: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(top, last), modifier = Modifier.fillMaxWidth()) { (topM, lastM), c ->
+        val loose = c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val gap = 12.dp.roundToPx()
+        val tops = topM.map { it.measure(loose) }
+        val topH = tops.sumOf { it.height }
+        val fill = if (minHeight > 0) maxOf(64.dp.roundToPx(), minHeight - topH - gap) else 0
+        val lasts = lastM.map { it.measure(if (fill > 0) loose.copy(minHeight = fill, maxHeight = fill) else loose) }
+        layout(c.maxWidth, topH + gap + lasts.sumOf { it.height }) {
+            var y = 0
+            tops.forEach { it.place(0, y); y += it.height }
+            y += gap
+            lasts.forEach { it.place(0, y); y += it.height }
+        }
+    }
+}
+
 @Composable
 private fun FormGroup(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -791,6 +817,8 @@ internal fun AccountFormField(
     keyboardType: KeyboardType = KeyboardType.Text,
     /** 還沒填的必填欄位：框線與標題改用提醒色 */
     highlight: Boolean = false,
+    /** 多行欄位：撐滿外層給的高度，文字從左上角開始 */
+    fillHeight: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val ext = LedgerlyTheme.colors
@@ -808,12 +836,13 @@ internal fun AccountFormField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (fillHeight) Modifier.weight(1f, fill = true) else Modifier)
                 .heightIn(min = 42.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(fillTint)
                 .border(0.7.dp, rimColor, RoundedCornerShape(12.dp))
                 .padding(horizontal = 11.dp, vertical = 9.dp),
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = if (fillHeight) Alignment.TopStart else Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {
                 FitText(
@@ -825,11 +854,11 @@ internal fun AccountFormField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                singleLine = true,
+                singleLine = !fillHeight,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(focusColor),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
             )
         }
     }

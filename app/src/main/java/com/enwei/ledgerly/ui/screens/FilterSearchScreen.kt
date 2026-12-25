@@ -1,5 +1,8 @@
 package com.enwei.ledgerly.ui.screens
 
+import androidx.compose.material.icons.rounded.ExpandMore
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.enwei.ledgerly.ui.components.FitText
 import com.enwei.ledgerly.ui.components.displayTitle
 import androidx.activity.compose.BackHandler
@@ -594,7 +597,10 @@ fun FilterSearchScreen(
                 }
             }
 
-            // Pinned summary card (stays stationary while scrolling matching transactions below)
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val summaryState = com.enwei.ledgerly.ui.components.rememberCollapsingCardState(listState)
+            val summaryScope = androidx.compose.runtime.rememberCoroutineScope()
+            // 摘要卡片：往下看明細時縮成一條，只留筆數和收支總額
             val palette = remember(accentPrimary) { com.enwei.ledgerly.ui.components.ledgerlyChartPalette(accentPrimary) }
             val outSlices = remember(filtered) {
                 filtered.filter { it.kind == "EXPENSE" }
@@ -606,15 +612,52 @@ fun FilterSearchScreen(
                     .groupBy { it.categoryMain.ifBlank { strings.tr("未分類", "Other", "未分類") } }
                     .map { (k, l) -> k to l.sumOf { it.amount } }.sortedByDescending { it.second }
             }
+            com.enwei.ledgerly.ui.components.CollapsingCard(
+                state = summaryState,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                mini = {
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = glassCardTint,
+                        blurRadius = 18.dp,
+                        borderHighlightAlpha = glassBorderAlpha,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .pressableScale(
+                                pressedScale = 0.98f,
+                                shape = CircleShape,
+                                haptic = HapticStyle.TOGGLE,
+                                onClick = { summaryScope.launch { summaryState.expand() } },
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (sumOut > 0.0 || sumIn <= 0.0) {
+                                Text(strings.expense, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                SpoilerMoneyText(amount = sumOut, masked = masked, compact = true, style = MaterialTheme.typography.labelLarge.tabular, color = colors.onSurface)
+                            }
+                            if (sumIn > 0.0) {
+                                Text(strings.income, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                SpoilerMoneyText(amount = sumIn, masked = masked, compact = true, style = MaterialTheme.typography.labelLarge.tabular, color = colors.onSurface)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Icon(Icons.Rounded.ExpandMore, strings.tr("展開圖表", "Show chart", "グラフを表示"), tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+            ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 tint = glassCardTint,
                 blurRadius = 22.dp,
                 borderHighlightAlpha = glassBorderAlpha,
                 shadowElevation = if (ext.isDark) 4.dp else 10.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -631,13 +674,14 @@ fun FilterSearchScreen(
                     }
                 }
             }
+            }
 
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .nestedScroll(summaryState)
                     .verticalScrollbar(listState)
                     .verticalEdgeFeather(
                         topFade = if (listState.canScrollBackward) 14.dp else 0.dp,

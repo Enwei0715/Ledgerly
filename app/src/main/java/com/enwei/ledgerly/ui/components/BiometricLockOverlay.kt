@@ -1,5 +1,6 @@
 package com.enwei.ledgerly.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -192,7 +193,8 @@ fun BiometricLockOverlay(
                         val filled = idx < pin.length
                         Box(
                             modifier = Modifier
-                                .size(if (filled) 14.dp else 12.dp)
+                                .size(14.dp)
+                                .padding(if (filled) 0.dp else 1.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (filled) ext.brandLime else ext.heroCardOnBg.copy(alpha = 0.22f),
@@ -360,16 +362,19 @@ fun BiometricLockOverlay(
                     }
                 }
 
-                if (pin.length >= 4) {
+                // 位置一直留著，只改透明度：輸入到第四碼時鍵盤才不會往上跳
+                val confirmAlpha by androidx.compose.animation.core.animateFloatAsState(if (pin.length >= 4) 1f else 0f, tween(140), label = "pin_confirm")
+                run {
                     Button(
                         onClick = { submitPin(pin) },
-                        enabled = cooldownMs <= 0L,
+                        enabled = cooldownMs <= 0L && pin.length >= 4,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ext.brandLime,
                             contentColor = ext.brandForest,
                         ),
                         modifier = Modifier
+                            .graphicsLayer { alpha = confirmAlpha }
                             .fillMaxWidth()
                             .height(50.dp),
                     ) {

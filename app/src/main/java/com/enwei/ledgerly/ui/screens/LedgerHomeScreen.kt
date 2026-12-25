@@ -233,8 +233,19 @@ fun LedgerHomeScreen(
     val expense = state.monthlyExpense
     val balance = state.monthlyBalance
     val hasFlowData = income > 0.0 || expense > 0.0
-    val spentPct = if (income > 0) ((expense / income) * 100.0).roundToInt().coerceIn(0, 100) else if (expense > 0) 100 else 0
-    val savedPct = if (hasFlowData) (100 - spentPct).coerceIn(0, 100) else 0
+    // 支出佔收入的比例；沒有收入時改和預算比。兩者都沒有就沒有比較的對象，改顯示日均支出
+    val spentBase = if (income > 0.0) income else state.monthlyBudgetCap.toDouble()
+    val hasSpentBase = spentBase > 0.0
+    val spentRealPct = if (hasSpentBase) ((expense / spentBase) * 100.0).roundToInt() else 0
+    val spentPct = spentRealPct.coerceIn(0, 100)
+    val savedPct = if (hasFlowData && hasSpentBase) 100 - spentPct else 0
+    val dailyAvgText = remember(expense, state.selectedYear, state.selectedMonth, strings) {
+        val now = java.time.LocalDate.now()
+        val days = if (state.selectedYear == now.year && state.selectedMonth == now.monthValue) now.dayOfMonth
+        else java.time.YearMonth.of(state.selectedYear, state.selectedMonth.coerceIn(1, 12)).lengthOfMonth()
+        val avg = strings.compact((expense / days).roundToInt().toDouble(), false)
+        strings.tr("日均 $avg", "Avg $avg / day", "1日平均 $avg")
+    }
 
     // 兩段長度加起來固定 100：其中一段很小時至少給 30，文字才放得下、左右有空間
     val barSpentShare = when {
@@ -779,6 +790,22 @@ fun LedgerHomeScreen(
                                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                                                     )
                                                 }
+                                            } else if (!hasSpentBase) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .background(ext.heroCardOnBg.copy(alpha = if (ext.isDark) 0.08f else 0.09f))
+                                                        .border(0.75.dp, if (ext.isDark) ext.heroCardOnBg.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), CircleShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = dailyAvgText,
+                                                        style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp),
+                                                        color = colors.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                             } else {
                                                 if (spentPct > 0) {
                                                     val spentFg = if (ext.isDark) colors.onError else Color.White
@@ -791,7 +818,7 @@ fun LedgerHomeScreen(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         SpoilerText(
-                                                            text = "${strings.spentLabel} $spentPct%",
+                                                            text = "${strings.spentLabel} $spentRealPct%",
                                                             masked = masked,
                                                             style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                                             color = spentFg,
@@ -929,8 +956,10 @@ fun LedgerHomeScreen(
                                                 strings.tr("預算 $p%", "Budget $p%", "予算 $p%")
                                             } else if (savedPct > 0) {
                                                 strings.tr("餘 $savedPct%", "Left $savedPct%", "残 $savedPct%")
+                                            } else if (!hasSpentBase) {
+                                                if (masked) strings.tr("已隱藏", "Hidden", "非表示") else dailyAvgText
                                             } else {
-                                                strings.tr("已支 $spentPct%", "Spent $spentPct%", "支 $spentPct%")
+                                                strings.tr("已支 $spentRealPct%", "Spent $spentRealPct%", "支 $spentRealPct%")
                                             }
                                             Text(
                                                 text = miniBadgeText,

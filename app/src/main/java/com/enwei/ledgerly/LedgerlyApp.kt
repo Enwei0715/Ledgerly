@@ -133,6 +133,11 @@ class LedgerlyApp : Application() {
             })
         }
         // 背景排程延後 1.2s，不阻擋冷啟動首幀；同時在首幀完成後預熱 MapLibre 與商店地圖，消除首次開啟記一筆／地圖時的卡頓
+        // 下次開 App 時資料庫能更快打開（只在第一次或檔案換過時才會真的執行）
+        appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(8_000L)
+            com.enwei.ledgerly.security.DatabaseVault.prepareFastKey(this@LedgerlyApp)
+        }
         appScope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(1_200L)
             com.enwei.ledgerly.work.StockAlertWorker.schedule(this@LedgerlyApp)

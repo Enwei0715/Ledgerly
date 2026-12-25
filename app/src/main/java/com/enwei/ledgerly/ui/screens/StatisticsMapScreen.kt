@@ -1100,13 +1100,6 @@ fun StatisticsMapScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = pickedSlice?.color ?: colors.onSurfaceVariant.copy(alpha = 0.8f),
                                             )
-                                            if (pickedSlice != null) {
-                                                Text(
-                                                    text = if (pickedSubs.isNotEmpty()) strings.tr("點色塊看子分類", "Tap the ring for subcategories", "リングで小分類") else strings.tr("點空白處還原", "Tap blank area to reset", "空白をタップで戻す"),
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                    color = colors.onSurfaceVariant,
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -1409,6 +1402,31 @@ fun StatisticsMapScreen(
                                             }
                                             if (pair.size == 1) {
                                                 Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // 還沒選分類時，下方先列出金額最大的幾筆；點了分類就換成那個分類的明細
+                            val biggest = filteredTx.sortedByDescending { it.amount }.take(5)
+                            if (biggest.size > 1) item(key = "biggest") {
+                                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = if (chartMode == "EXPENSE") strings.tr("花費最多的 ${biggest.size} 筆", "Top ${biggest.size} expenses", "支出の多い ${biggest.size} 件")
+                                        else strings.tr("金額最高的 ${biggest.size} 筆收入", "Top ${biggest.size} income", "収入の多い ${biggest.size} 件"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                    )
+                                    FrostedGlassCard(shape = RoundedCornerShape(22.dp), tint = glassCardTint, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                            biggest.forEachIndexed { idx, tx ->
+                                                TransactionRow(tx = tx, masked = masked, showDateInSubtitle = true, onClick = { onEditTransaction(tx) })
+                                                if (idx < biggest.lastIndex) HorizontalDivider(
+                                                    modifier = Modifier.padding(start = 52.dp, end = 8.dp),
+                                                    thickness = 0.6.dp,
+                                                    color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.30f else 0.40f),
+                                                )
                                             }
                                         }
                                     }
@@ -2552,15 +2570,6 @@ fun StatisticsMapScreen(
                         }
                     }
                 }
-                val moreAlpha by animateFloatAsState(if (catListState.canScrollForward) 1f else 0f, label = "slice_more")
-                val lastVisible = catListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                val more = (catEntries.size - 1 - lastVisible).coerceAtLeast(1)
-                Text(
-                    strings.tr("往下滑還有 $more 筆 ↓", "$more more below ↓", "下にあと $more 件 ↓"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = moreAlpha },
-                )
                 }
             }
         }
@@ -2758,7 +2767,7 @@ private fun SliceBelowPanel(
     val ext = com.enwei.ledgerly.ui.theme.LedgerlyTheme.colors
     val haptics = LocalLedgerlyHaptics.current
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 76.dp.toPx() }
+    val dismissThresholdPx = with(density) { com.enwei.ledgerly.ui.components.PullToClose.thresholdPx(maxHeight.toPx(), density.density) }
     val latestOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
     var dragY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -2812,7 +2821,7 @@ private fun SliceBelowPanel(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragY > dismissThresholdPx || (dragY > 32f && available.y > 550f)) {
+                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx, available.y)) {
                     isDragging = false
                     crossedThreshold = false
                     latestOnDismiss()
@@ -2822,7 +2831,7 @@ private fun SliceBelowPanel(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragY > dismissThresholdPx || (dragY > 32f && available.y > 550f)) {
+                if (com.enwei.ledgerly.ui.components.PullToClose.shouldClose(dragY, dismissThresholdPx, available.y)) {
                     isDragging = false
                     crossedThreshold = false
                     latestOnDismiss()
@@ -2838,7 +2847,7 @@ private fun SliceBelowPanel(
 
     Surface(
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        color = com.enwei.ledgerly.ui.components.themedPanel(0.97f, 0.98f),
+        color = com.enwei.ledgerly.ui.components.themedPanel(1f, 1f),
         shadowElevation = 16.dp,
         border = BorderStroke(
             0.8.dp,

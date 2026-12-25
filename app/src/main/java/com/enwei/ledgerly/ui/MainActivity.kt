@@ -693,7 +693,8 @@ private fun MainRoot(
         }
     }
 
-    val hasModalOverlay = needsUnlock || popupStack.any { it is SheetPopup.PendingReview || it is SheetPopup.QuickAdd }
+    val hasModalOverlay = needsUnlock || popupStack.any { it is SheetPopup.PendingReview || it is SheetPopup.QuickAdd } ||
+        com.enwei.ledgerly.ui.components.PullToClose.pagePulled
     val backdropProgress by animateFloatAsState(
         targetValue = if (hasModalOverlay) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
@@ -1070,7 +1071,7 @@ private fun MainRoot(
                                 onToggleWatchlist = { t -> viewModel.toggleWatchlist(t) },
                                 onSyncNews = { viewModel.refreshMarketAndNews() },
                                 onSetNewsTopics = { t -> viewModel.updateSettings { it.copy(newsTopics = t) } },
-                                onAutoRefreshQuotes = { viewModel.refreshMarketAndNews(silent = true) },
+                                onAutoRefreshQuotes = viewModel::autoRefreshQuotes,
                                 onImportCsv = { uri, done -> viewModel.importBrokerCsv(uri, done) },
                                 onSaveFeeSettings = { discount, minFee, oddMinFee ->
                                     viewModel.updateSettings {

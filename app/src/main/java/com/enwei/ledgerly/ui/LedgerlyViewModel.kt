@@ -2135,10 +2135,45 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
         return trimmed.uppercase().filter { it.isLetterOrDigit() }
     }
 
+    private var fullRefreshJob: kotlinx.coroutines.Job? = null
+    private var quoteRefreshJob: kotlinx.coroutines.Job? = null
+
+    /** 使用者主動按了重新整理：背景更新進行中時，改成顯示進度並在完成後回報 */
+    private var refreshAnnounced = false
+
+    /**
+     * 停在股票頁時的自動更新：只抓報價，不顯示轉圈。
+     * 第一次進來一定更新一次；之後只在持股所在的市場開盤時才更新。新聞隔 30 分鐘才跟著更新。
+     */
+    fun autoRefreshQuotes(first: Boolean) {
+        if (fullRefreshJob?.isActive == true || quoteRefreshJob?.isActive == true) return
+        if (System.currentTimeMillis() - newsState.value.lastSyncMs > 30 * 60_000L) {
+            refreshMarketAndNews(silent = true)
+            return
+        }
+        quoteRefreshJob = viewModelScope.launch {
+            runCatching {
+                val now = java.time.Instant.now()
+                val symbols = withContext(Dispatchers.IO) { repo.allTrades().map { it.symbol.uppercase() } } + repo.settings.value.watchlist
+                if (!first && symbols.none { com.enwei.ledgerly.core.MarketHours.isOpen(it, now) }) return@launch
+                SyncWorker.refreshQuotes(repo)
+                if (first) {
+                    SyncWorker.refreshFx(repo)
+                    refreshStockSparklines()
+                }
+            }
+        }
+    }
+
     fun refreshMarketAndNews(silent: Boolean = false) {
-        if (syncingState.value) return
-        viewModelScope.launch {
+        if (!silent) {
+            refreshAnnounced = true
             syncingState.value = true
+        }
+        if (fullRefreshJob?.isActive == true) return
+        fullRefreshJob = viewModelScope.launch {
+            // 還沒有任何新聞時才需要讓畫面顯示載入中
+            if (newsState.value.items.isEmpty()) syncingState.value = true
             try {
                 val appCtx = getApplication<Application>()
                 val quotesOk = runCatching { SyncWorker.refreshQuotes(repo) }.isSuccess
@@ -2166,7 +2201,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 newsState.value = loadNewsData()
-                if (!silent) {
+                if (refreshAnnounced) {
                     val err = newsRes.exceptionOrNull()
                     statusMsg.value = when {
                         err != null -> friendlyError(err)
@@ -2176,6 +2211,7 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             } finally {
+                refreshAnnounced = false
                 syncingState.value = false
             }
         }
