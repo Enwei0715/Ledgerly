@@ -1466,7 +1466,7 @@ fun SettingsScreen(
                         var showBudgetInput by remember { mutableStateOf(false) }
                         if (showBudgetInput) {
                             // 和帳本首頁同一個預算轉輪：左右滑選常用金額，點中間可直接輸入
-                            var wheelValue by remember { mutableStateOf(cap.toLong().coerceAtLeast(1L)) }
+                            var wheelValue by remember { mutableStateOf(state.budgetPickerStart) }
                             GlassModalSheet(onDismissRequest = { showBudgetInput = false }, dragToClose = false) {
                                 Column(
                                     Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 4.dp),
@@ -1531,7 +1531,7 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Surface(
+                                        if (cap > 0) Surface(
                                             shape = CircleShape,
                                             color = colors.surfaceContainerHigh.copy(alpha = if (ext.isDark) 0.72f else 0.90f),
                                             border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),
@@ -1555,15 +1555,15 @@ fun SettingsScreen(
                                         }
                                         // 點金額直接輸入任意數字
                                         Text(
-                                            text = strings.money(cap.toDouble()),
+                                            text = if (cap > 0) strings.money(cap.toDouble()) else strings.tr("設定預算", "Set Budget", "予算を設定"),
                                             style = MaterialTheme.typography.titleSmall.tabular,
-                                            color = colors.onSurface,
+                                            color = if (cap > 0) colors.onSurface else accentPrimary,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { showBudgetInput = true }
                                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
-                                        Surface(
+                                        if (cap > 0) Surface(
                                             shape = CircleShape,
                                             color = colors.surfaceContainerHigh.copy(alpha = if (ext.isDark) 0.72f else 0.90f),
                                             border = BorderStroke(0.6.dp, glassEdgeBrush(ext.isDark)),

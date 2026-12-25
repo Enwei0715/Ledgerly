@@ -327,7 +327,7 @@ class TodayWidget : BaseWidget() {
                 setTextViewText(R.id.w_title, tr("今日支出"))
                 setTextColor(R.id.w_title, Widgets.chartPalette(context, intArrayOf(Widgets.primary(context)))[0])
                 setTextViewText(R.id.w_total, Widgets.money(spent, s.baseCurrency))
-                setTextViewText(R.id.w_sub, if (todayExp.isEmpty()) tr("今天還沒有支出") else "${today.monthValue}/${today.dayOfMonth} · ${todayExp.size} ${tr("筆")}")
+                setTextViewText(R.id.w_sub, if (todayExp.isEmpty()) tr("今天還沒有支出") else "${today.monthValue}/${today.dayOfMonth} · " + com.enwei.ledgerly.ui.bi("${todayExp.size} 筆", if (todayExp.size == 1) "1 entry" else "${todayExp.size} entries"))
                 if (budget > 0) {
                     // 本月剩下的預算平均分到剩下的天數（含今天）
                     val daysLeft = (java.time.temporal.ChronoUnit.DAYS.between(today, end) + 1).coerceAtLeast(1)

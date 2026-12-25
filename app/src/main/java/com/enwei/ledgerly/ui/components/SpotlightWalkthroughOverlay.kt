@@ -299,7 +299,7 @@ fun SpotlightWalkthroughOverlay(
                 strings.tr("在輸入金額並按下儲存之前，都不會留下紀錄，可以放心關閉。", "Nothing is recorded until you enter an amount and tap Save, so it's safe to close.", "金額を入力して保存するまで記録されないので、安心して閉じられます。"),
                 24f, GestureGuideKind.PULL_DOWN, lookup = "quickadd_map"))
             add(step("home_review",
-                strings.tr("點開待審核看看", "Take a look at Pending", "保留中を開いてみましょう"),
+                strings.tr("點開待審核看看", "Take a look at Review", "保留中を開いてみましょう"),
                 if (!com.enwei.ledgerly.BuildConfig.NOTIF_IMPORT) strings.tr("好友傳來的分帳會先放在這裡，等您確認後才入帳。", "Splits from friends wait here until you confirm them.", "友達からの割り勘はここに入り、確認後に記帳されます。")
                 else strings.tr("開啟通知權限後，銀行、信用卡與 LINE Pay 的消費通知會自動整理成帳，先放在這裡等您確認。", "With notification access on, bank, card and LINE Pay alerts are turned into records and wait here for you to confirm.", "通知を許可すると、銀行・カード・LINE Pay の通知が自動で記録になり、ここで確認を待ちます。"),
                 20f, GestureGuideKind.TAP,

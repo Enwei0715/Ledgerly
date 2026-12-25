@@ -216,7 +216,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val M = com.enwei.ledgerly.core.Money
             val cmp = if (b > 0) {
                 val pct = ((a - b) * 100 / b).toInt()
-                when { pct > 0 -> "，比前一期多 $pct%"; pct < 0 -> "，比前一期少 ${-pct}%"; else -> "，和前一期差不多" }
+                when { pct > 0 -> com.enwei.ledgerly.ui.bi("，比前一期多 $pct%", ", $pct% more than the month before"); pct < 0 -> com.enwei.ledgerly.ui.bi("，比前一期少 ${-pct}%", ", ${-pct}% less than the month before"); else -> com.enwei.ledgerly.ui.bi("，和前一期差不多", ", about the same as the month before") }
             } else ""
             com.enwei.ledgerly.notify.AppNotices.post(context, com.enwei.ledgerly.notify.NoticeKind.BUDGET, 9350,
                 com.enwei.ledgerly.ui.tr("上個月收支整理好了"),

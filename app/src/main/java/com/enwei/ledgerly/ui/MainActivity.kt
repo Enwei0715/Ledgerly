@@ -329,7 +329,7 @@ class MainActivity : FragmentActivity() {
                     }
 
                     crashTrace?.let { trace ->
-                        val isCrashZh = state.settings.language != 2 &&
+                        val isCrashZh = !I18n.isEnglish(state.settings.language) &&
                             (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
                         GlassAlertDialog(
                             onDismissRequest = { crashTrace = null },
@@ -967,7 +967,7 @@ private fun MainRoot(
                                 },
                                 onHeroCollapsed = { heroCollapsedTick++ },
                                 onDeleteTransaction = { uiTx ->
-                                    val isSnackZh = state.settings.language != 2 &&
+                                    val isSnackZh = !I18n.isEnglish(state.settings.language) &&
                                         (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
                                     viewModel.deleteTransaction(uiTx.id) { deletedEntity ->
                                         scope.launch {
@@ -984,7 +984,7 @@ private fun MainRoot(
                                     }
                                 },
                                 onDeleteSplitGroup = { uiTx ->
-                                    val isSnackZh = state.settings.language != 2 &&
+                                    val isSnackZh = !I18n.isEnglish(state.settings.language) &&
                                         (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
                                     viewModel.deleteSplitGroup(uiTx.id) { gone ->
                                         scope.launch {
@@ -1000,7 +1000,7 @@ private fun MainRoot(
                                     }
                                 },
                                 onDeleteMany = { list, includeSplits ->
-                                    val zh = state.settings.language != 2
+                                    val zh = !I18n.isEnglish(state.settings.language)
                                     viewModel.deleteTransactions(list.map { it.id }, includeSplitGroups = includeSplits) { gone ->
                                         scope.launch {
                                             // 復原固定留 8 秒，不受系統無障礙設定縮短
@@ -1018,7 +1018,7 @@ private fun MainRoot(
                                     viewModel.makeRecurringFrom(tx.id) { next ->
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                if (state.settings.language != 2) "已設為每月固定，下次 ${next.monthValue}/${next.dayOfMonth} 自動記"
+                                                if (!I18n.isEnglish(state.settings.language)) "已設為每月固定，下次 ${next.monthValue}/${next.dayOfMonth} 自動記"
                                                 else "Repeats monthly, next ${next.monthValue}/${next.dayOfMonth}",
                                             )
                                         }
@@ -1341,8 +1341,8 @@ private fun MainRoot(
                             viewModel.markPendingAsPromo(item) { words ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
-                                        if (words.isEmpty()) "已移除，之後類似的推播會略過"
-                                        else "已記住「${words.take(3).joinToString("、")}」，之後這類推播不會記帳",
+                                        if (words.isEmpty()) bi("已移除，之後類似的推播會略過", "Removed. Similar promotions will be skipped")
+                                        else bi("已記住「${words.take(3).joinToString("、")}」，之後這類推播不會記帳", "Noted “${words.take(3).joinToString(", ")}”. Promotions like this won't be recorded"),
                                     )
                                 }
                             }
@@ -1526,7 +1526,7 @@ private fun MainRoot(
                         onOpenSplit = { pushPopup(SheetPopup.SplitLedger) },
                         onSyncNews = { viewModel.refreshMarketAndNews() },
                         onExportBackupUri = { uri ->
-                            val isExpZh = state.settings.language != 2 &&
+                            val isExpZh = !I18n.isEnglish(state.settings.language) &&
                                 (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
                             viewModel.exportEncryptedBackupToUri(ctx, uri) { res ->
                                 scope.launch {
@@ -1752,7 +1752,7 @@ private fun MainRoot(
             exit = fadeOut(tween(460, easing = FastOutSlowInEasing)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val isSplashZh = state.settings.language != 2 &&
+            val isSplashZh = !I18n.isEnglish(state.settings.language) &&
                 (state.settings.language == 1 || java.util.Locale.getDefault().language.startsWith("zh"))
             val splashColors = MaterialTheme.colorScheme
 
@@ -1882,7 +1882,7 @@ private fun MainRoot(
         when (val prompt = pendingDriveRestorePrompt) {
             is LedgerlyViewModel.DriveRestorePrompt.NeedsPassword -> {
                 var pwInput by remember(prompt.fileId) { mutableStateOf("") }
-                val isZhPrompt = state.settings.language != 2
+                val isZhPrompt = !I18n.isEnglish(state.settings.language)
                 GlassAlertDialog(
                     onDismissRequest = { viewModel.dismissDriveRestorePrompt() },
                     title = { Text(if (isZhPrompt) "Google 雲端歷史備份已加密" else "Encrypted Drive Backup Found") },
@@ -1925,7 +1925,7 @@ private fun MainRoot(
             }
 
             is LedgerlyViewModel.DriveRestorePrompt.ConfirmOverwrite -> {
-                val isZhPrompt = state.settings.language != 2
+                val isZhPrompt = !I18n.isEnglish(state.settings.language)
                 val dateTxt = remember(prompt.modifiedTime) {
                     if (prompt.modifiedTime > 0L) {
                         java.time.Instant.ofEpochMilli(prompt.modifiedTime)

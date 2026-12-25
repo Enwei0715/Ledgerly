@@ -128,7 +128,7 @@ class WidgetConfigActivity : ComponentActivity() {
             val s = com.enwei.ledgerly.LedgerlyApp.repo.settings.value
             val isDark = com.enwei.ledgerly.ui.isDarkTheme(s.themeMode)
             val palette = LedgerlyThemePalette.fromKey(s.themePreset)
-            val appLocale = if (s.language == 2) AppLocale.EN_TWD else AppLocale.ZH_TW_TWD
+            val appLocale = if (com.enwei.ledgerly.ui.I18n.isEnglish(s.language)) AppLocale.EN_TWD else AppLocale.ZH_TW_TWD
             LedgerlyTheme(darkTheme = isDark, palette = palette, locale = appLocale, fontStyle = s.fontStyle) {
                 ConfigPage(start, onCancel = { finish() }) { cfg ->
                     WidgetConfig.save(this, id, cfg)

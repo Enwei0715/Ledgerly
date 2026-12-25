@@ -1431,8 +1431,8 @@ fun StatisticsMapScreen(
                             .maxByOrNull { (_, rows) -> rows.size.toDouble() * 1_000_000.0 + rows.sumOf { it.amount } }
                         val topMerchantName = topMerchantEntry?.key ?: "—"
                         val topMerchantCount = topMerchantEntry?.value?.size ?: 0
-                        val cap = state.monthlyBudgetCap.toDouble().coerceAtLeast(1.0)
-                        val pacePct = ((rangeExpenseTotal / cap) * 100.0).toFloat()
+                        val cap = state.monthlyBudgetCap.toDouble()
+                        val pacePct = if (cap > 0.0) ((rangeExpenseTotal / cap) * 100.0).toFloat() else 0f
                         val savingsRate = if (rangeIncomeTotal > 0.0) {
                             ((rangeIncomeTotal - rangeExpenseTotal) / rangeIncomeTotal * 100.0).coerceIn(-99.0, 100.0)
                         } else {
@@ -1451,7 +1451,7 @@ fun StatisticsMapScreen(
                         val weekendAvg = if (weekendDays.isEmpty()) 0.0 else weekendDays.sumOf { it.amount } / weekendDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
                         val weekdayAvg = if (weekdayDays.isEmpty()) 0.0 else weekdayDays.sumOf { it.amount } / weekdayDays.map { it.dateIso }.distinct().size.coerceAtLeast(1)
 
-                        item {
+                        if (cap > 0.0) item {
                             FrostedGlassCard(
                                 shape = RoundedCornerShape(22.dp),
                                 tint = glassCardTint,

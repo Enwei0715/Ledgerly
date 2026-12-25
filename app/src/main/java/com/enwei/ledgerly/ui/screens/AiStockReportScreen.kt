@@ -240,7 +240,7 @@ fun AiStockReportScreen(
                                         color = accentPrimary.copy(alpha = if (ext.isDark) 0.18f else 0.14f),
                                     ) {
                                         Text(
-                                            text = report.outlook,
+                                            text = com.enwei.ledgerly.ui.tr(report.outlook),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = accentPrimary,

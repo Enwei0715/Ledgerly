@@ -1803,12 +1803,8 @@ fun StocksScreen(
                 }
 
                 // Quick Discount Preset Pills
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
@@ -1831,7 +1827,7 @@ fun StocksScreen(
                                     color = glassPillTint,
                                     border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha * 0.7f)),
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(32.dp)
                                         .pressableScale(
                                             pressedScale = 0.90f,
                                             shape = CircleShape,
@@ -1840,7 +1836,7 @@ fun StocksScreen(
                                         ),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text("－", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
+                                        Text("−", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                                     }
                                 }
                                 Surface(
@@ -1848,7 +1844,7 @@ fun StocksScreen(
                                     color = glassPillTint,
                                     border = BorderStroke(0.6.dp, Color.White.copy(alpha = glassBorderAlpha * 0.7f)),
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(32.dp)
                                         .pressableScale(
                                             pressedScale = 0.90f,
                                             shape = CircleShape,
@@ -1857,7 +1853,7 @@ fun StocksScreen(
                                         ),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text("＋", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
+                                        Text("+", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                                     }
                                 }
                             }
@@ -1910,7 +1906,7 @@ fun StocksScreen(
                         // Min Fee Steppers (Standard Lot & Odd Lot)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             listOf(
                                 Triple(strings.tr("整股低消", "Lot Min", "単元最低"), minFeeInt, { next: Int -> minFeeInt = next.coerceIn(1, 50) }),
@@ -1919,13 +1915,12 @@ fun StocksScreen(
                                 Surface(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = if (ext.isDark) 0.055f else 0.48f),
-                                    border = BorderStroke(0.55.dp, if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)),
+                                    color = Color.Transparent,
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -1943,7 +1938,7 @@ fun StocksScreen(
                                                 shape = CircleShape,
                                                 color = glassPillTint,
                                                 modifier = Modifier
-                                                    .size(24.dp)
+                                                    .size(32.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.90f,
                                                         shape = CircleShape,
@@ -1953,14 +1948,14 @@ fun StocksScreen(
                                                     },
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Text("−", style = MaterialTheme.typography.labelSmall, color = colors.onSurface)
+                                                    Text("−", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                                                 }
                                             }
                                             Surface(
                                                 shape = CircleShape,
                                                 color = glassPillTint,
                                                 modifier = Modifier
-                                                    .size(24.dp)
+                                                    .size(32.dp)
                                                     .pressableScale(
                                                         pressedScale = 0.90f,
                                                         shape = CircleShape,
@@ -1970,7 +1965,7 @@ fun StocksScreen(
                                                     },
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Text("+", style = MaterialTheme.typography.labelSmall, color = colors.onSurface)
+                                                    Text("+", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                                                 }
                                             }
                                         }
@@ -1981,13 +1976,11 @@ fun StocksScreen(
                     }
                 }
 
+                HorizontalDivider(thickness = 0.75.dp, color = colors.outlineVariant.copy(alpha = if (ext.isDark) 0.40f else 0.50f))
+
                 // Tax mode toggle + Breakeven Summary
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2700,7 +2693,7 @@ private fun StockAddSheet(
         com.enwei.ledgerly.ui.components.ThemedDatePickerDialog(
             initialDate = tradeDate,
             title = strings.tr("交易日期", "Trade date", "取引日"),
-            isZh = state.settings.language != 2,
+            isZh = !com.enwei.ledgerly.ui.I18n.isEnglish(state.settings.language),
             onDismiss = { showDatePicker = false },
             onConfirm = { tradeDate = it; showDatePicker = false },
         )

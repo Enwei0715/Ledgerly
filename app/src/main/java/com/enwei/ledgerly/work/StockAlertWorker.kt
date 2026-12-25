@@ -11,34 +11,35 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.enwei.ledgerly.LedgerlyApp
 import com.enwei.ledgerly.core.Market
-import com.enwei.ledgerly.core.TaiwanHolidays
+import com.enwei.ledgerly.core.MarketHours
 import com.enwei.ledgerly.data.advisorSnapshot
 import com.enwei.ledgerly.data.prefetchScores
 import com.enwei.ledgerly.data.scoreTargets
 import com.enwei.ledgerly.data.saveGuardPeaks
 import com.enwei.ledgerly.data.quoteKey
 import com.enwei.ledgerly.net.QuoteService
+import com.enwei.ledgerly.ui.bi
 import com.enwei.ledgerly.ui.tr
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /**
- * 盤中股價提醒（台股交易日 9:00–13:35，每 15 分鐘）：
+ * 盤中股價提醒（每 15 分鐘，依各交易所自己的開盤時間）：
  * 自己設的目標價／停損價，以及依紀律算出的動態停損、移動停利、分批停利。同一件事一天只通知一次。
  */
 class StockAlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val repo = LedgerlyApp.repo
         val s = repo.settings.value
-        val now = java.time.ZonedDateTime.now(ZoneId.of("Asia/Taipei"))
-        val t = now.toLocalTime()
         // 觀察清單與持股的評分：每個交易日收盤後算一次存起來（已是最新的略過，不會每 15 分鐘重算）
         if (s.featureStocks) runCatching { repo.prefetchScores(repo.scoreTargets()) }
-        if (!TaiwanHolidays.isBusinessDay(now.toLocalDate()) || t.isBefore(LocalTime.of(9, 0)) || t.isAfter(LocalTime.of(13, 40))) return Result.success()
         if (!s.stockAlertsOn && s.priceAlerts.isEmpty()) return Result.success()
-        runCatching { check(applicationContext) }
+        val now = Instant.now()
+        val twOpen = MarketHours.isOpen("2330", now)
+        // 台股盤中也順便補看國外的提醒：手機半夜休眠時，背景工作可能整段沒跑到
+        val alerts = s.priceAlerts.keys.filter { twOpen || MarketHours.isOpen(it, now) }
+        if (twOpen || alerts.isNotEmpty()) runCatching { check(applicationContext, alerts, twOpen) }
         return Result.success()
     }
 
@@ -50,35 +51,44 @@ class StockAlertWorker(context: Context, params: WorkerParameters) : CoroutineWo
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("stock-alerts", ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
-        /** 檢查一次並發出通知（也可在 App 開著時呼叫）。 */
-        suspend fun check(context: Context) {
+        /** 檢查一次並發出通知。[alerts]：這次要看的到價提醒；[holdings]：是否一起檢查台股持股的紀律與除權息。 */
+        private suspend fun check(context: Context, alerts: List<String>, holdings: Boolean) {
             val repo = LedgerlyApp.repo
             val s = repo.settings.value
             if (!s.featureStocks) return
             val today = LocalDate.now().toEpochDay()
-            val snap = repo.advisorSnapshot(fetch = true)
-            val held = snap.holdings.map { it.symbol }
-            val symbols = (held + s.priceAlerts.keys).distinct()
+            val held = if (holdings) repo.advisorSnapshot(fetch = true).holdings else emptyList()
+            val symbols = (held.map { it.symbol } + alerts).distinct()
             if (symbols.isEmpty()) return
             val quotes = QuoteService.fetch(symbols.map { com.enwei.ledgerly.core.marketOf(it) to it })
             if (quotes.isNotEmpty()) repo.saveQuotes(quotes)
             val price = quotes.associate { it.key to it.price }
+            val quotedAt = quotes.associate { it.key to it.updatedAt }
             val fired = s.alertsFired.toMutableMap()
             val out = ArrayList<Triple<String, String, String>>()
-            fun fire(sym: String, kind: String, title: String, text: String) {
+            fun fire(sym: String, kind: String, title: String, text: String, day: Long = today) {
                 val key = "$sym:$kind"
-                if (fired[key] == today) return
-                fired[key] = today
+                if (fired[key] == day) return
+                fired[key] = day
                 out += Triple(sym, title, text)
             }
-            s.priceAlerts.forEach { (sym, a) ->
-                val p = price[quoteKey(com.enwei.ledgerly.core.marketOf(sym), sym)] ?: return@forEach
-                if (a.target != null && p >= a.target) fire(sym, "target", "$sym 達到目標價", "現價 ${"%.2f".format(p)}，已達你設定的目標 ${"%.2f".format(a.target)}。")
-                if (a.stop != null && p <= a.stop) fire(sym, "stop", "$sym 跌破停損價", "現價 ${"%.2f".format(p)}，已低於你設定的停損價 ${"%.2f".format(a.stop)}。")
+            alerts.forEach { sym ->
+                val a = s.priceAlerts[sym] ?: return@forEach
+                val key = quoteKey(com.enwei.ledgerly.core.marketOf(sym), sym)
+                val p = price[key] ?: return@forEach
+                // 以報價當天為準：美股一個交易日跨過台灣午夜、或遇到休市，都不會重複通知
+                val day = MarketHours.tradingDay(sym, Instant.ofEpochMilli(quotedAt.getValue(key))).toEpochDay()
+                val now = "%.2f".format(p)
+                if (a.target != null && p >= a.target) "%.2f".format(a.target).let {
+                    fire(sym, "target", bi("$sym 達到目標價", "$sym reached your target"), bi("現價 $now，已達你設定的目標 $it。", "Now $now, at or above your target of $it."), day)
+                }
+                if (a.stop != null && p <= a.stop) "%.2f".format(a.stop).let {
+                    fire(sym, "stop", bi("$sym 跌破停損價", "$sym fell to your stop price"), bi("現價 $now，已低於你設定的停損價 $it。", "Now $now, at or below your stop price of $it."), day)
+                }
             }
             // 保本＋移動停利：換上即時價重算，跌破停利價／減碼價／60 分 K 均線時通知
             val peaks = HashMap<String, Double?>()
-            if (s.stockAlertsOn && s.investPlan.disciplineOn && s.investPlan.guardOn) snap.holdings.forEach { h ->
+            if (s.stockAlertsOn && s.investPlan.disciplineOn && s.investPlan.guardOn) held.forEach { h ->
                 val gi = h.guardInput ?: return@forEach
                 val p = price[quoteKey(Market.TW, h.symbol)] ?: return@forEach
                 val g = com.enwei.ledgerly.core.ProfitGuard.advise(gi.copy(price = p), s.investPlan.guardRule())
@@ -86,7 +96,7 @@ class StockAlertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 if (g.triggered) fire(h.symbol, "guard-${g.action.name}", "${h.symbol} ${h.name.orEmpty()}：${g.action.label}", "${g.note}，建議賣 ${g.sellShares.toLong()} 股")
             }
             if (peaks.isNotEmpty()) repo.saveGuardPeaks(peaks)
-            if (s.stockAlertsOn && s.investPlan.disciplineOn && !s.investPlan.guardOn) snap.holdings.forEach { h ->
+            if (s.stockAlertsOn && s.investPlan.disciplineOn && !s.investPlan.guardOn) held.forEach { h ->
                 val p = price[quoteKey(Market.TW, h.symbol)] ?: h.price ?: return@forEach
                 val ad = com.enwei.ledgerly.core.Discipline.advise(h.style, h.avgCost, p, maxOf(h.peak ?: p, p), s.investPlan.let {
                     com.enwei.ledgerly.core.DisciplineRule(it.shortStopPct, it.shortTrailPct, it.longTrailPct, it.takeProfitPct)
@@ -97,7 +107,7 @@ class StockAlertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 }
             }
             // 持股即將除權息（3 天內）：提醒一次
-            snap.holdings.forEach { h ->
+            held.forEach { h ->
                 val key = Market.TW to h.symbol.uppercase()
                 if (!repo.dividendCache.containsKey(key)) runCatching { QuoteService.fetchDividends(Market.TW, h.symbol) }.getOrNull()?.let { repo.dividendCache[key] = it }
                 repo.dividendCache[key]?.firstOrNull { it.exEpochDay in today..(today + 3) }?.let { e ->

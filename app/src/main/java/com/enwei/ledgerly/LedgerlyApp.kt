@@ -69,6 +69,8 @@ class LedgerlyApp : Application() {
         com.enwei.ledgerly.notify.AppNotices.createChannels(this)
         appScope.launch {
             repo.ensureSeedData()
+            // 先載入手機裡存的台股清單，股票頁一打開就有中文名稱與上市／上櫃標示
+            if (repo.settings.value.featureStocks) launch { runCatching { com.enwei.ledgerly.net.TwData.stockList(this@LedgerlyApp) } }
             repo.runRecurring()
             repo.runFeeRebates()
             runCatching { repo.moveAutoDividendsToBroker() }

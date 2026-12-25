@@ -40,7 +40,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -414,7 +413,7 @@ fun AccountEditorModal(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = colors.onSurface,
                                         )
-                                        Switch(checked = autopayEnabled, onCheckedChange = { autopayEnabled = it })
+                                        LedgerSwitch(checked = autopayEnabled, onCheckedChange = { autopayEnabled = it })
                                     }
                                     if (autopayEnabled) {
                                         val apListState = rememberLazyListState()
@@ -610,7 +609,7 @@ fun AccountEditorModal(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface,
                                 )
-                                Switch(checked = isDefault, onCheckedChange = { isDefault = it })
+                                LedgerSwitch(checked = isDefault, onCheckedChange = { isDefault = it })
                             }
                             // 例如公司代墊卡、家用共同帳戶：餘額照算，但不算進每月收支與預算
                             val accKey = editing!!.id.toString()
@@ -627,7 +626,7 @@ fun AccountEditorModal(
                                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                                     )
                                 }
-                                Switch(checked = inStats, onCheckedChange = { on ->
+                                LedgerSwitch(checked = inStats, onCheckedChange = { on ->
                                     inStats = on
                                     com.enwei.ledgerly.LedgerlyApp.repo.settings.update { st ->
                                         st.copy(statsExcluded = if (on) st.statsExcluded - accKey else st.statsExcluded + accKey)

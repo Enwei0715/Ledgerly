@@ -4041,7 +4041,7 @@ AI 與投資	AI & investing
 Ledgerly 介面更新	Ledgerly interface update
 記帳、統計、資產、借貸、股票與設定頁面採用新版介面；原有帳務資料與功能保留。	Entry, statistics, assets, debts, stocks and settings now use the refreshed Ledgerly interface. Existing financial data and features are preserved.
 設定過程中的步驟提示	Prompts during setup
-接近預算上限與超支時各提醒一次	Once near the budget limit and once when you go over
+接近預算上限與超支時各提醒一次	Near the limit and when over it
 固定收支	Recurring
 下次	Next
 之後不會再自動記這筆，已經記下的交易會保留。	This won't be logged automatically any more. Entries already recorded are kept.
@@ -4068,3 +4068,31 @@ Ledgerly 介面更新	Ledgerly interface update
 金融	Finance
 AI伺服器	AI servers
 ETF與股利	ETFs & dividends
+從通知記下的交易，可直接改分類	Entries saved from notifications
+好友分帳	Friend splits
+好友傳來的分帳、還款與邀請	Splits, repayments and invites from friends
+卡費繳款、扣款餘額不足、借貸到期	Card payments, low balance and loan due dates
+停利、停損、目標價與除權息	Take-profit, stop-loss, target price and dividends
+投資報告	Investment reports
+自動備份失敗時	When an automatic backup fails
+有新版本時	When a new version is available
+淨收入	Net
+在帳理的備份頁重新授權後就會繼續備份	Backups resume once you reconnect on the Backup page
+備份資料夾無法存取，重新選擇資料夾後就會繼續	The backup folder is unavailable. Backups resume once a folder is chosen again
+卡費扣款餘額不足	Low balance for card payment
+看不懂剛剛的金額，可以再輸入一次	Couldn't read that amount. You can enter it again
+如果是消費，可以直接在這裡輸入金額	If this was a purchase, you can enter the amount here
+－ 支出	− Expense
+本月	This month
+本週	This week
+顯示的數字	Main figure
+統計期間	Period
+分類圓餅圖	Category chart
+收支明細列	Income & expense line
+快捷按鈕（最多 3 個，依點選順序排列）	Shortcuts (up to 3, in the order tapped)
+外觀（所有小工具）	Appearance (all widgets)
+跟著 App	Match app
+待分類	Uncategorized
+代收	Collected
+固定支出	Recurring expense
+好友	Friend

@@ -1745,7 +1745,7 @@ fun LedgerHomeScreen(
     if (showBudgetSheet) {
         val isBudgetZh = strings.locale == AppLocale.ZH_TW_TWD
         var budgetValue by remember(state.monthlyBudgetCap) {
-            mutableStateOf(state.monthlyBudgetCap.toLong().coerceAtLeast(1L))
+            mutableStateOf(state.budgetPickerStart)
         }
         val activeBtnBg = if (ext.isDark) ext.brandLime else ext.brandForest
         val activeBtnFg = if (ext.isDark) ext.brandForest else Color.White

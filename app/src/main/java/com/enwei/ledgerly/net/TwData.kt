@@ -23,6 +23,8 @@ object TwData {
         val industry: String = "",
         val us: Boolean = false,
         val marketCode: String = if (us) "US" else "TW",
+        /** 台股掛牌的市場：TWSE 上市、TPEx 上櫃、ESB 興櫃；空字串表示不確定 */
+        val board: String = "",
     )
 
     /** 一個月的營收（元）；[yoy]、[mom] 為年增率、月增率（%）。 */
@@ -40,7 +42,7 @@ object TwData {
             val cached = if (file.exists()) runCatching {
                 Http.json.decodeFromString(ListSerializer(StockInfo.serializer()), file.readText())
             }.getOrNull() else null
-            val list = if (fresh && !cached.isNullOrEmpty()) cached else fetchList() ?: cached.orEmpty()
+            val list = if (fresh && cached.orEmpty().any { it.board.isNotEmpty() }) cached!! else fetchList() ?: cached.orEmpty()
             if (list.isNotEmpty() && list !== cached) runCatching { file.writeText(Http.json.encodeToString(ListSerializer(StockInfo.serializer()), list)) }
             list.also { if (it.isNotEmpty()) stocks = it }
         }
@@ -50,10 +52,11 @@ object TwData {
         runCatching {
             val root = Http.getJson("https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo")
             val data = root.obj("data") as? JsonArray ?: error("no data")
-            data.mapNotNull { e ->
+            // 轉過市場的股票會有好幾筆，以最新的一筆為準
+            data.sortedByDescending { it.str("date").orEmpty() }.mapNotNull { e ->
                 val code = e.str("stock_id")?.trim() ?: return@mapNotNull null
                 val name = e.str("stock_name")?.trim() ?: return@mapNotNull null
-                if (!code.matches(Regex("[0-9]{4,6}[A-Z]?"))) null else StockInfo(code, name, e.str("industry_category").orEmpty())
+                if (!code.matches(Regex("[0-9]{4,6}[A-Z]?"))) null else StockInfo(code, name, e.str("industry_category").orEmpty(), board = boardLabel(e.str("type")))
             }.distinctBy { it.code }.takeIf { it.size > 500 }
         }.getOrNull()?.let { return it }
         // 備援：證交所（上市）＋櫃買中心（上櫃）
@@ -61,13 +64,13 @@ object TwData {
         runCatching {
             (Http.getJson("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") as? JsonArray)?.forEach { e ->
                 val c = e.str("Code") ?: return@forEach; val n = e.str("Name") ?: return@forEach
-                out += StockInfo(c.trim(), n.trim())
+                out += StockInfo(c.trim(), n.trim(), board = "TWSE")
             }
         }
         runCatching {
             (Http.getJson("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes") as? JsonArray)?.forEach { e ->
                 val c = e.str("SecuritiesCompanyCode") ?: return@forEach; val n = e.str("CompanyName") ?: return@forEach
-                out += StockInfo(c.trim(), n.trim())
+                out += StockInfo(c.trim(), n.trim(), board = "TPEx")
             }
         }
         return out.filter { it.code.matches(Regex("[0-9]{4,6}[A-Z]?")) }.distinctBy { it.code }.takeIf { it.isNotEmpty() }
@@ -145,6 +148,16 @@ object TwData {
 
     /** 代號 → 名稱（清單已載入時才有）。 */
     fun nameOf(code: String): String? = stocks?.firstOrNull { it.code == code }?.name
+
+    /** 台股代號 → 掛牌市場；清單還沒載入或查不到時只寫「TW」，不猜。 */
+    fun boardOf(code: String): String = stocks?.firstOrNull { it.code == code }?.board?.ifBlank { null } ?: "TW"
+
+    internal fun boardLabel(type: String?): String = when (type?.lowercase()) {
+        "twse" -> "TWSE"
+        "tpex" -> "TPEx"
+        "emerging" -> "ESB"
+        else -> ""
+    }
 
     /** 兩個字的股票名稱裡，常當一般詞彙出現的（不當成提到這檔股票）。 */
     private val generic = setOf("台灣", "中華", "全球", "國際", "世界", "亞洲", "中國", "美國", "日本", "第一", "開發", "合作", "聯合", "大眾", "新興", "華夏", "光明", "永續", "未來", "大量")

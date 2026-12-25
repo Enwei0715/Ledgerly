@@ -70,13 +70,13 @@ object ReportSchedule {
 
     /** 給畫面顯示：例如「週一至週五 08:30」 */
     fun describe(s: AppSettings): String {
-        val names = listOf("一", "二", "三", "四", "五", "六", "日")
+        val names = if (com.enwei.ledgerly.ui.I18n.isEnglishNow) listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") else listOf("一", "二", "三", "四", "五", "六", "日")
         val days = (0..6).filter { s.reportDays and (1 shl it) != 0 }
         val d = when {
-            days.size == 7 -> "每天"
-            days == (0..4).toList() -> "週一至週五"
-            days.isEmpty() -> "未選擇"
-            else -> "週" + days.joinToString("、") { names[it] }
+            days.size == 7 -> com.enwei.ledgerly.ui.bi("每天", "Every day")
+            days == (0..4).toList() -> com.enwei.ledgerly.ui.bi("週一至週五", "Mon–Fri")
+            days.isEmpty() -> com.enwei.ledgerly.ui.bi("未選擇", "No days chosen")
+            else -> com.enwei.ledgerly.ui.bi("週" + days.joinToString("、") { names[it] }, days.joinToString(", ") { names[it] })
         }
         return "$d %02d:%02d".format(s.reportTimeMin / 60, s.reportTimeMin % 60)
     }

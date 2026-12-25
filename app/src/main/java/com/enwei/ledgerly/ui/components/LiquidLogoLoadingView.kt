@@ -112,7 +112,7 @@ class LiquidLogoLoadingView @JvmOverloads constructor(
             trackAlpha = a.getFloat(R.styleable.LiquidLogoLoadingView_lll_trackAlpha, trackAlpha)
             a.recycle()
         }
-        if (contentDescription == null) contentDescription = "載入中"
+        if (contentDescription == null) contentDescription = com.enwei.ledgerly.ui.bi("載入中", "Loading")
     }
 
     // ---------- 尺寸 ----------

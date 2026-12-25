@@ -22,6 +22,7 @@
     <string name="widget_sample_salary">11/1  薪資 · 銀行</string>
     <string name="widget_sample_transport">11/1  捷運 · 悠遊卡</string>
     <string name="widget_sample_budget_line">總預算 $ 17,160 / $ 29,590（58%）</string>
+    <string name="widget_sample_today_left">今天約還能花 $ 320</string>
     <string name="widget_sample_cash_btn">－ 現金支出</string>
     <string name="widget_sample_income_btn">＋ 收入</string>
     <string name="widget_sample_stats_btn">統計</string>

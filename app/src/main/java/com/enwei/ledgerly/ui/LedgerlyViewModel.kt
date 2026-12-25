@@ -325,8 +325,13 @@ data class LedgerlyUiState(
     val netWorth: Double
         get() = totalCashAssets + portfolioMarketValue + totalCardDebt + friendsNet
 
+    /** 每月總預算；沒設定時是 0，畫面顯示「設定預算」，不拿預設數字當成使用者的預算 */
     val monthlyBudgetCap: Int
-        get() = ((settings.budgets[0L] ?: 35_000_00L) / 100L).toInt().coerceAtLeast(1)
+        get() = ((settings.budgets[0L] ?: 0L) / 100L).toInt().coerceAtLeast(0)
+
+    /** 開啟預算轉輪時的起始金額：已設定的預算，沒設定就從 30,000 開始挑 */
+    val budgetPickerStart: Long
+        get() = monthlyBudgetCap.toLong().takeIf { it > 0 } ?: 30_000L
 
     val defaultAccountName: String
         get() = accounts.firstOrNull { it.id == settings.defaultAccountId }?.name
@@ -797,8 +802,8 @@ class LedgerlyViewModel(application: Application) : AndroidViewModel(application
                 ticker = sym,
                 name = name,
                 market = market,
-                sector = if (market == Market.TW) (if (sym.startsWith("00")) "ETF" else "TWSE") else stockVenue(sym),
-                exchange = if (market == Market.TW) "TWSE" else stockVenue(sym),
+                sector = if (market == Market.TW) (if (sym.startsWith("00")) "ETF" else TwData.boardOf(sym)) else stockVenue(sym),
+                exchange = if (market == Market.TW) TwData.boardOf(sym) else stockVenue(sym),
                 price = price,
                 previousClose = prev,
                 changePct = chgPct,

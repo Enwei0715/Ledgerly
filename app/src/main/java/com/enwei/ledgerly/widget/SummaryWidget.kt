@@ -82,6 +82,7 @@ class SummaryWidget : AppWidgetProvider() {
                 else -> mStart to mEnd
             }
             val periodLabel = when (if (cfg.metric == 1) 0 else cfg.period) { 1 -> "本週"; 2 -> "今天"; else -> "${month.monthValue} 月" }
+            val periodEn = when (if (cfg.metric == 1) 0 else cfg.period) { 1 -> "This week's"; 2 -> "Today's"; else -> "This month's" }
             val txns = allTx.filter {
                 val d = it.date.toLocalDate()
                 it.status == TxnStatus.CONFIRMED && !d.isBefore(start) && !d.isAfter(end) && it.accountId?.toString() !in s.statsExcluded
@@ -114,27 +115,27 @@ class SummaryWidget : AppWidgetProvider() {
                 when {
                     showBudget -> {
                         val left = budget!! - expenseTotal
-                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.tr("${month.monthValue} 月預算剩餘"))
+                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.bi("${month.monthValue} 月預算剩餘", "Budget left"))
                         setTextViewText(R.id.widget_expense, Widgets.money(left, s.baseCurrency))
                         setTextColor(R.id.widget_expense, if (left >= 0) Widgets.primary(context) else Widgets.expense(context))
                         setTextViewText(R.id.widget_income, com.enwei.ledgerly.ui.tr("已花") + " ${Widgets.money(expenseTotal, s.baseCurrency)}／${Widgets.money(budget, s.baseCurrency)}（${expenseTotal * 100 / budget}%）")
                     }
                     cfg.metric == 2 -> {
-                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.tr("${periodLabel}收入"))
+                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.bi("${periodLabel}收入", "$periodEn income"))
                         setTextViewText(R.id.widget_expense, Widgets.money(incomeTotal, s.baseCurrency))
                         setTextColor(R.id.widget_expense, Widgets.income(context))
                         setTextViewText(R.id.widget_income, com.enwei.ledgerly.ui.tr("支出") + " ${Widgets.money(expenseTotal, s.baseCurrency)}" + (if (twoLines) "\n" else "　") +
                             com.enwei.ledgerly.ui.tr("淨收入") + " ${Widgets.full(netTotal)}")
                     }
                     cfg.metric == 3 -> {
-                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.tr("${periodLabel}淨收入"))
+                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.bi("${periodLabel}淨收入", "$periodEn net"))
                         setTextViewText(R.id.widget_expense, Widgets.full(netTotal))
                         setTextColor(R.id.widget_expense, if (netTotal >= 0) Widgets.income(context) else Widgets.expense(context))
                         setTextViewText(R.id.widget_income, com.enwei.ledgerly.ui.tr("收入") + " ${Widgets.money(incomeTotal, s.baseCurrency)}" + (if (twoLines) "\n" else "　") +
                             com.enwei.ledgerly.ui.tr("支出") + " ${Widgets.money(expenseTotal, s.baseCurrency)}")
                     }
                     else -> {
-                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.tr("${periodLabel}支出"))
+                        setTextViewText(R.id.widget_title, com.enwei.ledgerly.ui.bi("${periodLabel}支出", "$periodEn spending"))
                         setTextViewText(R.id.widget_expense, Widgets.money(expenseTotal, s.baseCurrency))
                         setTextColor(R.id.widget_expense, Widgets.expense(context))
                         setTextViewText(R.id.widget_income, com.enwei.ledgerly.ui.tr("收入") + " ${Widgets.money(incomeTotal, s.baseCurrency)}" + (if (twoLines) "\n" else "　") +

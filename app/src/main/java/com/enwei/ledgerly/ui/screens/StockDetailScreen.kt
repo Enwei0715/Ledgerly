@@ -65,7 +65,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -88,6 +87,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -210,7 +210,7 @@ fun StockDetailScreen(
             val exchTag = when {
                 symUpper.endsWith(".T") -> "TYO"
                 symUpper.endsWith(".KS") || symUpper.endsWith(".KQ") -> "KRX"
-                mkt == Market.TW -> "TWSE"
+                mkt == Market.TW -> com.enwei.ledgerly.net.TwData.boardOf(symUpper)
                 else -> "US"
             }
             UiStock(
@@ -666,7 +666,7 @@ fun StockDetailScreen(
                                     val mktLabel = when {
                                         stock.ticker.endsWith(".T", true) -> "JP"
                                         stock.ticker.endsWith(".KS", true) || stock.ticker.endsWith(".KQ", true) -> "KR"
-                                        stock.market == Market.TW -> "TWSE"
+                                        stock.market == Market.TW -> com.enwei.ledgerly.net.TwData.boardOf(stock.ticker)
                                         else -> "US"
                                     }
                                     val metaSub = if (stock.sector.isNotBlank() && !stock.sector.equals(mktLabel, ignoreCase = true)) {
@@ -1373,11 +1373,14 @@ fun StockDetailScreen(
                                             val y = mapY(v)
                                             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                                         }
-                                        drawPath(
-                                            path = path,
-                                            color = color,
-                                            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
-                                        )
+                                        // 均線可能遠高於畫面上的 K 線：超出圖表的部分不畫，才不會蓋到上方文字
+                                        clipRect {
+                                            drawPath(
+                                                path = path,
+                                                color = color,
+                                                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+                                            )
+                                        }
                                     }
                                     if (showMa1) drawMaLine(ma1Series, Color(0xFFFFB74D))
                                     if (showMa2) drawMaLine(ma2Series, Color(0xFF4FC3F7))
@@ -1638,21 +1641,24 @@ fun StockDetailScreen(
                                         strings.tr("昨收價", "Previous Close", "前日終値"),
                                         if (stock.previousClose > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.previousClose) else "—",
                                     )
-                                    DetailStatRow(
-                                        strings.tr("平均成本", "Avg Cost", "平均取得単価"),
-                                        if (stock.avgCost > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.avgCost) else "—",
-                                        masked = masked && stock.avgCost > 0.0,
-                                    )
-                                    DetailStatRow(
-                                        if (stock.dividends > 0.0) strings.tr("持有成本（已扣股利）", "Cost (net of dividends)", "取得額（配当控除後）") else strings.costBasis,
-                                        strings.money(stock.costBasis, masked = false),
-                                        masked = masked,
-                                    )
-                                    DetailStatRow(
-                                        strings.ytdDividends,
-                                        strings.money(stock.dividends, masked = false),
-                                        masked = masked,
-                                    )
+                                    // 還沒買的股票沒有成本與股利，不列出一排 0
+                                    if (stock.shares > 0.0 || stock.dividends > 0.0) {
+                                        DetailStatRow(
+                                            strings.tr("平均成本", "Avg Cost", "平均取得単価"),
+                                            if (stock.avgCost > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.avgCost) else "—",
+                                            masked = masked && stock.avgCost > 0.0,
+                                        )
+                                        DetailStatRow(
+                                            if (stock.dividends > 0.0) strings.tr("持有成本（已扣股利）", "Cost (net of dividends)", "取得額（配当控除後）") else strings.costBasis,
+                                            strings.money(stock.costBasis, masked = false),
+                                            masked = masked,
+                                        )
+                                        DetailStatRow(
+                                            strings.ytdDividends,
+                                            strings.money(stock.dividends, masked = false),
+                                            masked = masked,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1947,7 +1953,7 @@ fun StockDetailScreen(
                                 text = "${stock.ticker} ${strings.tr("價格警示", "Price Alert", "価格アラート")}",
                                 style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, lineHeight = 30.sp),
                             )
-                            Switch(checked = enabled, onCheckedChange = { enabled = it })
+                            com.enwei.ledgerly.ui.components.LedgerSwitch(checked = enabled, onCheckedChange = { enabled = it })
                         }
                         OutlinedTextField(
                             value = aboveInput,

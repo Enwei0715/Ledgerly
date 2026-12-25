@@ -215,7 +215,7 @@ fun OnboardingScreen(
         mutableStateOf(cloudUser != null)
     }
 
-    val isZh = settings.language != 2
+    val isZh = !com.enwei.ledgerly.ui.I18n.isEnglish(settings.language)
 
     BackHandler(enabled = inWizard) {
         haptics.tap()
@@ -297,6 +297,10 @@ fun OnboardingScreen(
                     },
                     onNext = {
                         haptics.toggle()
+                        // 看過預算這一步、沒有再調整就按下一步：記下畫面上顯示的金額，之後看到的預算才會一致
+                        if (wizardStep == 2 && 0L !in settings.budgets) onUpdateSettings { st ->
+                            if (0L in st.budgets) st else st.copy(budgets = st.budgets + (0L to 48000_00L))
+                        }
                         if (wizardStep < 3) wizardStep++
                     },
                     onSkip = {
