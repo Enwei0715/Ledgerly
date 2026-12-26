@@ -9,6 +9,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import com.enwei.ledgerly.ui.components.FitText
@@ -587,23 +589,13 @@ fun StockDetailScreen(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             val pinDensity = LocalDensity.current
             val pinScope = rememberCoroutineScope()
-            // 往下看資料時：股數、市值先收起來，只留現價和漲跌；分頁列固定在上面，下方整塊留給內容
-            val miniT by remember(listState) {
-                derivedStateOf {
-                    val hero = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
-                    if (hero == null) {
-                        if (listState.firstVisibleItemIndex > 0) 1f else 0f
-                    } else {
-                        ((-hero.offset - listState.layoutInfo.viewportStartOffset - hero.size * 0.45f) / (hero.size * 0.35f)).coerceIn(0f, 1f)
-                    }
-                }
-            }
-            val miniSlotPx = with(pinDensity) { (MiniQuoteHeight + 8.dp).toPx() }
-            val tabsPinned by remember(listState, miniSlotPx) {
+            // 往下看資料時：報價卡縮成一列現價和漲跌（和首頁結餘卡同一種手感，放手只會停在完整或精簡），分頁列固定在它下面
+            val quoteState = com.enwei.ledgerly.ui.components.rememberCollapsingCardState(listState)
+            val tabsPinned by remember(listState) {
                 derivedStateOf {
                     val info = listState.layoutInfo
                     val tab = info.visibleItemsInfo.firstOrNull { it.key == TabsKey }
-                    if (tab == null) listState.firstVisibleItemIndex >= 2 else tab.offset - info.viewportStartOffset <= miniSlotPx
+                    if (tab == null) listState.firstVisibleItemIndex >= 1 else tab.offset <= info.viewportStartOffset
                 }
             }
             var tabsHeightPx by remember { mutableIntStateOf(0) }
@@ -636,30 +628,15 @@ fun StockDetailScreen(
                         selectedTab = it
                         // 點了分頁就是要看它的內容：把內容帶到眼前
                         pinScope.launch {
-                            val at = (listState.layoutInfo.beforeContentPadding - miniSlotPx).toInt()
-                            if (wasPinned) listState.scrollToItem(2, at) else listState.animateScrollToItem(2, at)
+                            val at = listState.layoutInfo.beforeContentPadding
+                            if (wasPinned) listState.scrollToItem(1, at) else listState.animateScrollToItem(1, at)
                         }
+                        pinScope.launch { quoteState.collapse() }
                     },
                 )
             }
-            Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScrollbar(listState)
-                    .verticalEdgeFeather(
-                        topFade = if (listState.canScrollBackward) 14.dp else 0.dp,
-                        bottomFade = 24.dp,
-                        fadeTop = listState.canScrollBackward,
-                        fadeBottom = listState.canScrollForward,
-                    )
-                    .hideBehindPinned { miniSlotPx * miniT + if (tabsPinned) tabsHeightPx + 4.dp.toPx() else 0f },
-                contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
                 // Quote Hero (Translucent Liquid Glass, limit-up/down solid boxes + signed price change)
-                item {
+                val quoteFull: @Composable () -> Unit = {
                     val prevClose = if (stock.previousClose > 0.0) {
                         stock.previousClose
                     } else if (stock.price > 0.0 && (100.0 + stock.changePct) != 0.0) {
@@ -874,6 +851,82 @@ fun StockDetailScreen(
                     }
                 }
 
+            val quoteMini: @Composable () -> Unit = {
+                LiquidGlassSurface(
+                    shape = CircleShape,
+                    tint = glassCardTint,
+                    blurRadius = 18.dp,
+                    borderHighlightAlpha = glassBorderAlpha,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(MiniQuoteHeight)
+                        .pressableScale(
+                            pressedScale = 0.98f,
+                            shape = CircleShape,
+                            haptic = HapticStyle.TOGGLE,
+                            onClick = { pinScope.launch { listState.animateScrollToItem(0) }; pinScope.launch { quoteState.expand() } },
+                        ),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (stock.price > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price) else "—",
+                            style = MaterialTheme.typography.titleMedium.tabular,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = String.format("%+.2f%%", stock.changePct),
+                            style = MaterialTheme.typography.labelMedium.tabular,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pctColor,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (stock.sparkline.size > 1) MiniSparkline(
+                            points = stock.sparkline,
+                            lineColor = colors.onSurfaceVariant,  // 中性色：這是近期走勢，不和今天的漲跌顏色混淆
+                            modifier = Modifier.width(72.dp).height(24.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = strings.tr("展開報價與圖表", "Show quote and chart", "株価とチャートを表示"),
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            Column(Modifier.fillMaxSize()) {
+            com.enwei.ledgerly.ui.components.CollapsingCard(
+                state = quoteState,
+                // 手指放在報價卡上滑，也跟在清單上滑一樣
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).nestedScroll(quoteState)
+                    .scrollable(listState, androidx.compose.foundation.gestures.Orientation.Vertical, reverseDirection = true),
+                mini = quoteMini,
+                full = quoteFull,
+            )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(quoteState)
+                    .verticalScrollbar(listState)
+                    .verticalEdgeFeather(
+                        topFade = if (listState.canScrollBackward) 14.dp else 0.dp,
+                        bottomFade = 24.dp,
+                        fadeTop = listState.canScrollBackward,
+                        fadeBottom = listState.canScrollForward,
+                    )
+                    .hideBehindPinned { if (tabsPinned) tabsHeightPx + 4.dp.toPx() else 0f },
+                contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 // Pro Interactive K-Line Card (Zoom, 2-Finger Long-Press Price Diff, Volume Histogram, Custom RSI & MACD)
                 item {
                     // 說明只在還沒用過雙指手勢時出現
@@ -975,7 +1028,8 @@ fun StockDetailScreen(
                             // 這根 K 棒的日期（只有真實歷史資料才有）
                             val activeDate = fetchedBars?.takeIf { it.close.size == candles.size }?.days?.getOrNull(activeGlobalIdx)?.let { d ->
                                 val ld = java.time.LocalDate.ofEpochDay(d)
-                                if (ld.year == java.time.LocalDate.now().year) "${ld.monthValue}/${ld.dayOfMonth}" else "${ld.year}/${ld.monthValue}/${ld.dayOfMonth}"
+                                if (timeframeIdx == 3) "${ld.year}/${ld.monthValue}"
+                                else if (ld.year == java.time.LocalDate.now().year) "${ld.monthValue}/${ld.dayOfMonth}" else "${ld.year}/${ld.monthValue}/${ld.dayOfMonth}"
                             }
                             // 台股成交量以「張」（1000 股）表示，其他市場用「股」
                             val isTwStock = com.enwei.ledgerly.core.marketOf(stock.ticker) == com.enwei.ledgerly.core.Market.TW
@@ -1139,14 +1193,13 @@ fun StockDetailScreen(
                             }
                             }
 
-                            // 主圖與指標放在同一個框裡，用細線分區；右側固定是刻度欄
-                            val frameLine = if (ext.isDark) Color.White.copy(alpha = 0.13f) else colors.outline.copy(alpha = 0.26f)
+                            // 主圖與指標放在同一塊淡色底板上：靠底色分出範圍，不描外框；中間只留很淡的分隔線，右側固定是刻度欄
+                            val frameLine = if (ext.isDark) Color.White.copy(alpha = 0.08f) else colors.onSurface.copy(alpha = 0.08f)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (ext.isDark) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.40f))
-                                    .border(0.8.dp, frameLine, RoundedCornerShape(12.dp))
+                                    .background(if (ext.isDark) Color.Black.copy(alpha = 0.18f) else colors.onSurface.copy(alpha = 0.035f))
                                     .drawBehind {
                                         val x = size.width - PriceAxisWidth.toPx()
                                         drawLine(frameLine, Offset(x, 0f), Offset(x, size.height), 0.8.dp.toPx())
@@ -1238,6 +1291,9 @@ fun StockDetailScreen(
                                                     // twoFingerMode: 0=PENDING, 1=PINCH_ZOOM, 2=MEASURE_DIFF (strictly mutually exclusive)
                                                     var twoFingerMode = 0
                                                     var twoFingerStartMs = 0L
+                                                    var fingerA = 0f
+                                                    var fingerB = 0f
+                                                    var rebase = false
                                                     var initialSpan = 0f
                                                     var initialMidX = down.position.x
                                                     var initialCount = latestSafeCount
@@ -1260,8 +1316,8 @@ fun StockDetailScreen(
                                                                 twoFingerMode = 2
                                                                 scrubIndex = -1
                                                                 haptics.confirm()
-                                                                val anchorIdx = (latestSafeStart + (initialMidX / size.width.toFloat()) * latestVisibleCount).toInt().coerceIn(0, curLast)
-                                                                measurePair = Pair(anchorIdx, anchorIdx)
+                                                                fun at(x: Float) = (latestSafeStart + (x / size.width.toFloat()) * latestVisibleCount).toInt().coerceIn(0, curLast)
+                                                                measurePair = Pair(at(fingerA), at(fingerB))
                                                             }
                                                             continue
                                                         }
@@ -1271,7 +1327,7 @@ fun StockDetailScreen(
                                                             if (twoFingerMode != 0) markHintSeen()
                                                             if (twoFingerMode == 2) {
                                                                 measurePair = null
-                                                            } else if (twoFingerMode == 0 && !wasDragged && latestVisibleCount > 0) {
+                                                            } else if (twoFingerStartMs == 0L && !wasDragged && latestVisibleCount > 0) {
                                                                 val gIdx = (latestSafeStart + (downX / size.width.toFloat()) * latestVisibleCount).toInt()
                                                                     .coerceIn(0, latestCandles.lastIndex.coerceAtLeast(0))
                                                                 scrubIndex = if (scrubIndex == gIdx) -1 else gIdx
@@ -1290,7 +1346,10 @@ fun StockDetailScreen(
                                                             val curTotal = latestCandles.size
                                                             val curVisCount = latestVisibleCount.coerceAtLeast(1f)
 
+                                                            fingerA = p0.x
+                                                            fingerB = p1.x
                                                             if (twoFingerStartMs == 0L) {
+                                                                scrubIndex = -1
                                                                 twoFingerStartMs = android.os.SystemClock.uptimeMillis()
                                                                 initialSpan = span
                                                                 initialMidX = midX
@@ -1298,9 +1357,10 @@ fun StockDetailScreen(
                                                                 initialStart = latestSafeStart
                                                             } else if (twoFingerMode == 0) {
                                                                 val spanDelta = abs(span - initialSpan)
-                                                                val relDelta = abs(span / initialSpan - 1f)
+                                                                val midDelta = abs(midX - initialMidX)
                                                                 val elapsed = android.os.SystemClock.uptimeMillis() - twoFingerStartMs
-                                                                if (spanDelta > pinchThresholdPx || relDelta > 0.08f) {
+                                                                // 兩指張合或一起移動＝縮放、平移；停住不動＝量區間。手指輕微晃動都不算
+                                                                if (spanDelta > pinchThresholdPx || midDelta > pinchThresholdPx) {
                                                                     twoFingerMode = 1 // PINCH_ZOOM: never enter MEASURE_DIFF
                                                                     // 從判定成縮放的這一刻起算，開頭不會跳一下
                                                                     initialSpan = span
@@ -1315,6 +1375,14 @@ fun StockDetailScreen(
                                                                 }
                                                             }
 
+                                                            if (rebase) {
+                                                                // 放開一指再放回來：從現在的畫面接著縮放，不會跳回去
+                                                                rebase = false
+                                                                initialSpan = span
+                                                                initialMidX = midX
+                                                                initialCount = latestSafeCount
+                                                                initialStart = latestSafeStart
+                                                            }
                                                             if (twoFingerMode == 1 && curTotal > 0) {
                                                                 // Pinch-zoom & pan ONLY — never triggers measurePair
                                                                 val ratio = initialSpan / span
@@ -1356,6 +1424,7 @@ fun StockDetailScreen(
                                                                 ch.consume()
                                                             }
                                                         } else {
+                                                            rebase = true
                                                             pressed.forEach { it.consume() }
                                                         }
                                                     }
@@ -1939,61 +2008,8 @@ fun StockDetailScreen(
                 item(key = "tab_filler") { Spacer(Modifier.height(with(pinDensity) { tabFillerPx.toDp() })) }
             }
 
-            if (miniT > 0.01f) {
-                LiquidGlassSurface(
-                    shape = CircleShape,
-                    tint = glassCardTint,
-                    blurRadius = 18.dp,
-                    borderHighlightAlpha = glassBorderAlpha,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(MiniQuoteHeight)
-                        .graphicsLayer {
-                            alpha = miniT
-                            translationY = (miniT - 1f) * 10.dp.toPx()
-                        }
-                        .pressableScale(
-                            pressedScale = 0.98f,
-                            shape = CircleShape,
-                            haptic = HapticStyle.TOGGLE,
-                            onClick = { pinScope.launch { listState.animateScrollToItem(0) } },
-                        ),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = if (stock.price > 0.0) com.enwei.ledgerly.ui.nativePriceText(stock.market, stock.ticker, stock.price) else "—",
-                            style = MaterialTheme.typography.titleMedium.tabular,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = String.format("%+.2f%%", stock.changePct),
-                            style = MaterialTheme.typography.labelMedium.tabular,
-                            fontWeight = FontWeight.SemiBold,
-                            color = pctColor,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (stock.sparkline.size > 1) MiniSparkline(
-                            points = stock.sparkline,
-                            lineColor = colors.onSurfaceVariant,  // 中性色：這是近期走勢，不和今天的漲跌顏色混淆
-                            modifier = Modifier.width(72.dp).height(24.dp),
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = strings.tr("展開報價與圖表", "Show quote and chart", "株価とチャートを表示"),
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+            if (tabsPinned) detailTabs()
             }
-            if (tabsPinned) Box(Modifier.offset(y = MiniQuoteHeight + 8.dp)) { detailTabs() }
             }
 
             inspectedNews?.let { article ->

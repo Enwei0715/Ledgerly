@@ -120,7 +120,10 @@ object InvestData {
             val opens = q["open"] as? JsonArray ?: closes
             val lows = q["low"] as? JsonArray ?: closes
             val vols = q["volume"] as? JsonArray
-            val zone = java.time.ZoneId.of("Asia/Taipei")
+            // 週、月以交易所當地日期為準：美股月底收盤時台灣已經是下個月 1 日
+            val zone = (((r["meta"] as? JsonObject)?.get("exchangeTimezoneName") as? JsonPrimitive)?.content)
+                ?.takeIf { interval == "1wk" || interval == "1mo" }
+                ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneId.of("Asia/Taipei")
             val d = ArrayList<Long>(); val c = ArrayList<Double>(); val h = ArrayList<Double>()
             val o = ArrayList<Double>(); val l = ArrayList<Double>(); val v = ArrayList<Double>()
             val meta = r["meta"] as? JsonObject
@@ -148,13 +151,24 @@ object InvestData {
             }
             if (c.isEmpty()) return null
             // 60 分 K：Yahoo 的最後半小時（13:00–13:30）常沒有成交量，併進同一天前一根，量才不會每幾根就缺一根
-            if (interval != "1d") {
+            if (interval != "1d" && interval != "1wk" && interval != "1mo") {
                 var i = 1
                 while (i < c.size) {
                     if (v[i] <= 0.0 && d[i] == d[i - 1]) {
                         h[i - 1] = maxOf(h[i - 1], h[i]); l[i - 1] = minOf(l[i - 1], l[i]); c[i - 1] = c[i]
                         d.removeAt(i); c.removeAt(i); h.removeAt(i); o.removeAt(i); l.removeAt(i); v.removeAt(i)
                     } else i++
+                }
+            }
+            // 週 K、月 K：Yahoo 會在最後多附一根「今天」，要併進本週／本月那一根，不能自己算一根
+            if ((interval == "1wk" || interval == "1mo") && c.size >= 2) {
+                val i = c.lastIndex
+                val a = java.time.LocalDate.ofEpochDay(d[i - 1]); val b = java.time.LocalDate.ofEpochDay(d[i])
+                val same = if (interval == "1mo") java.time.YearMonth.from(a) == java.time.YearMonth.from(b)
+                    else a.with(java.time.DayOfWeek.MONDAY) == b.with(java.time.DayOfWeek.MONDAY)
+                if (same) {
+                    h[i - 1] = maxOf(h[i - 1], h[i]); l[i - 1] = minOf(l[i - 1], l[i]); c[i - 1] = c[i]; v[i - 1] = maxOf(v[i - 1], v[i])
+                    d.removeAt(i); c.removeAt(i); h.removeAt(i); o.removeAt(i); l.removeAt(i); v.removeAt(i)
                 }
             }
             val name = (meta?.get("shortName") as? JsonPrimitive)?.content ?: (meta?.get("longName") as? JsonPrimitive)?.content

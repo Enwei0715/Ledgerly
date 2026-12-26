@@ -31,6 +31,10 @@ class CollapsingCardState(private val list: LazyListState) : NestedScrollConnect
     internal var rangePx = 1f
 
     suspend fun expand() = settleTo(0f)
+    suspend fun collapse() = settleTo(1f)
+
+    /** 這一次往下拉是用來展開卡片的：剩下的距離也收下，才不會一路拉到把整頁關掉 */
+    private var expanding = false
 
     private suspend fun settleTo(target: Float) {
         if (progress != target) animate(progress, target, animationSpec = tween(220)) { v, _ -> progress = v }
@@ -48,10 +52,16 @@ class CollapsingCardState(private val list: LazyListState) : NestedScrollConnect
         if (available.y < 0f && progress < 1f && (progress > 0f || list.canScrollForward)) drag(available.y) else Offset.Zero
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (available.y > 0f && progress > 0f) drag(available.y) else Offset.Zero
+        if (available.y > 0f && (progress > 0f || expanding)) {
+            if (source == NestedScrollSource.UserInput) expanding = true
+            drag(available.y)
+            Offset(0f, available.y)
+        } else Offset.Zero
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        if (!between) return Velocity.Zero
+        val swallow = expanding && available.y > 0f
+        expanding = false
+        if (!between) return if (swallow) available else Velocity.Zero
         settleTo(settleTarget(progress, available.y))
         return available
     }

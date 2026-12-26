@@ -30,6 +30,24 @@ class BarsTest {
         assertEquals(2, InvestData.parseBars(json(1798090206), "15m")!!.close.size)
     }
 
+    /** 月 K 最後多出來的「今天」要併進本月，開盤與成交量維持整個月的 */
+    @Test fun todayIsMergedIntoItsMonthAndWeek() {
+        fun at(y: Int, m: Int, day: Int, h: Int, zone: String) = java.time.ZonedDateTime.of(y, m, day, h, 0, 0, 0, java.time.ZoneId.of(zone)).toEpochSecond()
+        fun bars(zone: String, t: List<Long>, interval: String) = InvestData.parseBars(Json.parseToJsonElement(
+            """{"meta":{"exchangeTimezoneName":"$zone"},"timestamp":$t,"indicators":{"quote":[{"open":[3360.0,4300.0,4210.0],"high":[4085.0,4820.0,4305.0],"low":[2665.0,3745.0,3700.0],"close":[3950.0,4130.0,4125.0],"volume":[66,75,3]}]}}""",
+        ).jsonObject, interval)!!
+        val tw = "Asia/Taipei"; val ny = "America/New_York"
+        val m = bars(tw, listOf(at(2026, 11, 1, 0, tw), at(2026, 12, 1, 0, tw), at(2026, 12, 24, 13, tw)), "1mo")
+        assertEquals(listOf(3950.0, 4125.0), m.close)
+        assertEquals(listOf(4300.0, 4820.0, 3700.0, 75.0), listOf(m.open.last(), m.high.last(), m.low.last(), m.volume.last()))
+        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), m.days.last())
+        assertEquals(2, bars(tw, listOf(at(2026, 12, 14, 0, tw), at(2026, 12, 21, 0, tw), at(2026, 12, 24, 13, tw)), "1wk").close.size)
+        // 美股 12/31 收盤是台灣的 1/1，仍屬於 12 月
+        assertEquals(2, bars(ny, listOf(at(2026, 11, 1, 0, ny), at(2026, 12, 1, 0, ny), at(2026, 12, 31, 16, ny)), "1mo").close.size)
+        // 真的是新的一月就保留
+        assertEquals(3, bars(tw, listOf(at(2026, 10, 1, 0, tw), at(2026, 11, 1, 0, tw), at(2026, 12, 1, 0, tw)), "1mo").close.size)
+    }
+
     @Test fun fractionalSharesAreShown() {
         assertEquals("0.5", shareText(0.5))
         assertEquals("1000", shareText(1000.0))
